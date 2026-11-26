@@ -1,0 +1,14 @@
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>PerformanceDaddy</title>
+        <item>
+            <title>0.4.0</title>
+            <pubDate>Thu, 26 Nov 2026 08:30:30 +0000</pubDate>
+            <sparkle:version>38</sparkle:version>
+            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://performance.daddyrad.com/updates/performancedaddy-0.4.0-build38-universal.dmg" length="13740685" type="application/octet-stream" sparkle:edSignature="6lVB4EFOcKLIxJsAd9Btpt7pl5Iibfvem9LdBtcKDbAdKqTDAghCd/n36FMQzk+hE3Qawvx1FYCe5rRZGlkaCQ=="/>
+        </item>
+    </channel>
+</rss>

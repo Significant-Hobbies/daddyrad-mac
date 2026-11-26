@@ -1,0 +1,10 @@
+{
+  "app": "performancedaddy",
+  "version": "0.4.0",
+  "build": 38,
+  "sourceSha": "a22495e39436e1751c4572b3a0a621f15176ed2f",
+  "filename": "performancedaddy-0.4.0-build38-universal.dmg",
+  "sha256": "c02618e6f7fe26440f44780a4684519940989ed2b4904b5a479b887fd79d7e40",
+  "bytes": 13740685,
+  "baseUrl": "https://performance.daddyrad.com/updates/"
+}
