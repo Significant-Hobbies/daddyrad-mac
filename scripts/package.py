@@ -17,6 +17,7 @@ BROWSER = MODULES / "browserdaddy"
 parser = argparse.ArgumentParser()
 parser.add_argument("--configuration", choices=["debug", "release"], default="release")
 parser.add_argument("--identity", required=True, help="codesign identity")
+parser.add_argument("--ccusage", type=Path, help="ContextDaddy offline usage helper version 20.0.24")
 parser.add_argument("--storage-support", type=Path, default=STORAGE / "artifacts")
 parser.add_argument("--output", type=Path, required=True, help="New output path ending in .app")
 parser.add_argument("--filter-extension", type=Path)
@@ -63,6 +64,13 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     sys.path.insert(0, str(STORAGE / "scripts"))
     from sparkle_core import sign as sign_sparkle
     sign_sparkle(app, args.identity, timestamp=args.identity != "-")
+    helper_candidates = [args.ccusage] if args.ccusage else [
+        Path("/Applications/ContextDaddy.app/Contents/Helpers/ccusage"),
+        Path.home() / ".local/bin/ccusage", Path("/opt/homebrew/bin/ccusage"), Path("/usr/local/bin/ccusage")]
+    usage = next((item for item in helper_candidates if item.is_file()), None)
+    if usage is None or subprocess.check_output([usage, "--version"], text=True, timeout=10).strip() != "ccusage 20.0.24":
+        raise SystemExit("Supply the pinned offline helper with --ccusage.")
+    copy(usage, helpers, "ccusage")
     copy(binaries / "storagedaddy-mcp", helpers)
     for name, helper, prefix in [("MemoryPackSupport", "memory-pack", "MemoryPack"), ("FinderSearchSupport", "storage-search", "FinderSearch")]:
         folder = args.storage_support / name
@@ -120,5 +128,6 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     run("codesign", "--force", "--options", "runtime", "--entitlements", entitlements,
         "--timestamp=none" if args.identity == "-" else "--timestamp", "--sign", args.identity, app)
     run("codesign", "--verify", "--deep", "--strict", app)
+    run(helpers / "ccusage", "--version")
     app.rename(output)
 print(output)

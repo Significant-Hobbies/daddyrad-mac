@@ -11,7 +11,7 @@ git submodule update --init --recursive
 swift test
 ```
 
-Packaging needs Xcode command-line tools and Rust for the two storage helpers. Generate the helper bundles from the pinned source before assembling the app.
+Packaging needs Xcode command-line tools, Rust for the two storage helpers and the ccusage 20.0.24 executable distributed with ContextDaddy. Use `--ccusage /path/to/ccusage` to supply it explicitly. Generate the helper bundles from the pinned source before assembling the app.
 
 ```sh
 python3 Modules/storagedaddy/scripts/prepare-memory-pack.py --source Modules/storagedaddy/Vendor/MemoryPack --build

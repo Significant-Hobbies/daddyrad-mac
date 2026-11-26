@@ -24,8 +24,8 @@ import SwiftUI
         guard !started else { return }
         started = true
         storage.start()
-        performance.start { [weak self] in
-            self?.nav.open(.performance, "processes")
+        performance.start { [weak self] route in
+            self?.nav.open(.performance, route.rawValue)
             opener()
         }
         BrowserWorkspaceRuntime.start()
@@ -214,7 +214,7 @@ struct Shell: View {
                 Divider()
                 switch nav.selected.workspace {
                 case .overview: MacOverview(sessions: sessions)
-                case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key)
+                case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
                 case .performance:
                     PerformanceWorkspaceView(session: sessions.performance,
                         route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
