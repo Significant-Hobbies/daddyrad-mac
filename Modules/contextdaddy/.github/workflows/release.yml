@@ -1,0 +1,268 @@
+name: Protected manual release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact v<major>.<minor>.<patch>-<build> tag on the current main commit
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manual-production-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    environment: production-release
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - name: Check out release branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          path: app
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out pinned public validation tooling
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: sass-maker/saas-maker
+          ref: 67dcb59d289c396349244f42778dccbd2953ba41
+          path: .daddy-tooling
+          persist-credentials: false
+      - name: Verify release tag and source commit
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          CALLER_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 .daddy-tooling/tooling/daddy-macos/release_preflight.py \
+            --app contextdaddy \
+            --repository "$CALLER_REPOSITORY" \
+            --root app \
+            --tag "$RELEASE_TAG" \
+            --receipt release-source-receipt.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          source_sha = json.loads(Path('release-source-receipt.json').read_text())['sourceSha']
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'source_sha={source_sha}\n')
+          PY
+      - name: Check out exact release source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.source.outputs.source_sha }}
+          path: app
+          persist-credentials: false
+      - name: Run candidate checks on release source
+        env:
+          CALLER_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 app/scripts/check-daddy-foundation.py --app contextdaddy
+          python3 -m unittest discover -s app/scripts -p 'test_*.py'
+          python3 .daddy-tooling/tooling/daddy-macos/candidate.py \
+            --app contextdaddy \
+            --repository "$CALLER_REPOSITORY" \
+            --root app \
+            --receipt release-candidate-receipt.json
+      - name: Record preflight receipt
+        run: |
+          echo '### Exact source gate' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The exact tagged source passed candidate checks. Packaging and notarization follow in this job.' >> "$GITHUB_STEP_SUMMARY"
+          cat release-source-receipt.json release-candidate-receipt.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Require published shared updater adoption
+        run: |
+          python3 - <<'PYGUARD'
+          import json
+          profile = json.load(open('.daddy-tooling/tooling/daddy-macos/profiles.json'))['apps']['contextdaddy']
+          if profile['updateMode'] != 'sparkle':
+              raise SystemExit('Publish the reviewed shared updater adoption and repin all four apps before releasing ContextDaddy')
+          PYGUARD
+      - name: Require protected signing and notarization inputs
+        env:
+          CERT_READY: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 != '' && secrets.DEVELOPER_ID_CERT_PASSWORD != '' && secrets.DEVELOPER_ID_IDENTITY != '' }}
+          NOTARY_READY: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 != '' && secrets.APPLE_NOTARY_KEY_ID != '' && secrets.APPLE_NOTARY_ISSUER_ID != '' }}
+          SPARKLE_READY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY != '' }}
+          SITE_READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [[ "$CERT_READY" != true || "$NOTARY_READY" != true || "$SPARKLE_READY" != true || "$SITE_READY" != true ]]; then
+            echo 'Protected signing, notary, Sparkle, or Cloudflare inputs are not configured' >&2
+            exit 1
+          fi
+      - name: Resolve exact release version
+        id: version
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          match = re.fullmatch(r"v(\d+\.\d+\.\d+)-([1-9]\d*)", os.environ["RELEASE_TAG"])
+          if not match:
+              raise SystemExit("Invalid release tag")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"version={match.group(1)}\nbuild={match.group(2)}\n")
+          PY
+      - name: Import protected signing inputs
+        env:
+          CERT_P12: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          NOTARY_P8: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+          temp = Path(os.environ["RUNNER_TEMP"])
+          (temp / "signing.p12").write_bytes(base64.b64decode(os.environ["CERT_P12"], validate=True))
+          key = temp / "notary.p8"
+          key.write_bytes(base64.b64decode(os.environ["NOTARY_P8"], validate=True))
+          key.chmod(0o600)
+          PY
+          keychain="$RUNNER_TEMP/daddy-release.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+      - name: Fetch pinned ccusage helper from the npm registry
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/ccusage.tgz" \
+            "https://registry.npmjs.org/@ccusage/ccusage-darwin-arm64/-/ccusage-darwin-arm64-20.0.24.tgz"
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import os
+          from pathlib import Path
+          data = (Path(os.environ["RUNNER_TEMP"]) / "ccusage.tgz").read_bytes()
+          digest = base64.b64encode(hashlib.sha512(data).digest()).decode()
+          if digest != "jdJP78y2SYRSoGcakANRYeqAbwG2FBw5dzyb6bakIM3S08G2LNrBFQVbsQvNB/f2OXbUtQpJzofHJvoDIyVW1Q==":
+              raise SystemExit("Pinned ccusage tarball integrity mismatch")
+          PY
+          mkdir -p "$RUNNER_TEMP/ccusage-pkg"
+          tar -xzf "$RUNNER_TEMP/ccusage.tgz" -C "$RUNNER_TEMP/ccusage-pkg"
+          install -m 0755 "$RUNNER_TEMP/ccusage-pkg/package/bin/ccusage" "$RUNNER_TEMP/ccusage"
+          "$RUNNER_TEMP/ccusage" --version
+      - name: Sign and notarize ContextDaddy candidate
+        env:
+          SIGNING_IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          python3 app/scripts/release-contextdaddy.py --identity "$SIGNING_IDENTITY" \
+            --notary-api-key "$RUNNER_TEMP/notary.p8" --notary-key-id "$NOTARY_KEY_ID" \
+            --notary-issuer-id "$NOTARY_ISSUER_ID" --ccusage "$RUNNER_TEMP/ccusage" \
+            --output "$RUNNER_TEMP/release" --version "$VERSION" --build "$BUILD" \
+            --source-sha "$SOURCE_SHA"
+      - name: Sign qualified Sparkle feed
+        env:
+          SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY }}
+        run: python3 app/scripts/prepare-appcast.py "$RUNNER_TEMP/release" "$RUNNER_TEMP/feed" --ed-key-stdin
+      - name: Validate release metadata
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+          CALLER_REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          python3 .daddy-tooling/tooling/daddy-macos/release_contract.py \
+            --app contextdaddy --repository "$CALLER_REPOSITORY" --tag "$RELEASE_TAG" \
+            --plist "$RUNNER_TEMP/release/image-contents/ContextDaddy.app/Contents/Info.plist" \
+            --dmg "$RUNNER_TEMP/release/ContextDaddy-$VERSION-$BUILD-arm64.dmg" \
+            --sums "$RUNNER_TEMP/release/SHA256SUMS" \
+            --notary-json "$RUNNER_TEMP/release/notarization.json" \
+            --feed "$RUNNER_TEMP/feed/appcast.xml" \
+            --previous-build "$(python3 -c 'import json; print(json.load(open("app/site/release.json"))["build"])')" --source-sha "$SOURCE_SHA" \
+            --receipt "$RUNNER_TEMP/release/release-metadata-receipt.json"
+      - name: Retain qualified release candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: contextdaddy-${{ inputs.tag }}-qualified
+          path: |
+            ${{ runner.temp }}/release/*.dmg
+            ${{ runner.temp }}/release/notarization.json
+            ${{ runner.temp }}/release/release-receipt.json
+            ${{ runner.temp }}/release/SHA256SUMS
+            ${{ runner.temp }}/release/release-metadata-receipt.json
+            ${{ runner.temp }}/feed/appcast.xml
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Check out site source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          path: site-source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage qualified site assets
+        env:
+          CALLER_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          main_at_check = json.load(open("release-source-receipt.json"))["mainShaAtCheck"]
+          site_source = subprocess.check_output(["git", "-C", "site-source", "rev-parse", "HEAD"], text=True).strip()
+          if site_source != main_at_check:
+              raise SystemExit("main changed after release preflight; start a fresh manual release")
+          PY
+          dmg="$(find "$RUNNER_TEMP/release" -maxdepth 1 -name '*.dmg' -print -quit)"
+          python3 .daddy-tooling/tooling/daddy-macos/publish_site.py --app contextdaddy --repository "$CALLER_REPOSITORY" --site site-source/site --dmg "$dmg" --receipt "$RUNNER_TEMP/release/release-metadata-receipt.json" --feed "$RUNNER_TEMP/feed/appcast.xml" --output "$RUNNER_TEMP/publication.json"
+      - name: Select Node.js for the site
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: site-source/site/package-lock.json
+      - name: Install site dependencies
+        working-directory: site-source/site
+        run: npm ci
+      - name: Deploy qualified site
+        working-directory: site-source/site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy
+      - name: Verify live download and update feed
+        run: |
+          dmg="$(find "$RUNNER_TEMP/release" -maxdepth 1 -name '*.dmg' -print -quit)"
+          python3 .daddy-tooling/tooling/daddy-macos/verify_live.py --report "$RUNNER_TEMP/publication.json" --dmg "$dmg" --feed "$RUNNER_TEMP/feed/appcast.xml" --output "$RUNNER_TEMP/live-publication-receipt.json"
+          cat "$RUNNER_TEMP/live-publication-receipt.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          dmg="$(find "$RUNNER_TEMP/release" -maxdepth 1 -name '*.dmg' -print -quit)"
+          gh release create "$RELEASE_TAG" "$dmg" "$RUNNER_TEMP/release/SHA256SUMS" "$RUNNER_TEMP/feed/appcast.xml" "$RUNNER_TEMP/release/release-metadata-receipt.json" "$RUNNER_TEMP/live-publication-receipt.json" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --notes "Developer ID signed and Apple notarized. Source: $SOURCE_SHA. The live download was verified against the qualified artifact."
+      - name: Record published site metadata on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          git -C site-source config user.name 'github-actions[bot]'
+          git -C site-source config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C site-source add -u site
+          if ! git -C site-source diff --cached --quiet; then
+            git -C site-source commit -m "release: record $RELEASE_TAG site publication"
+            gh auth setup-git
+            git -C site-source push origin HEAD:main
+          fi
