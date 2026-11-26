@@ -20,3 +20,5 @@ open dist/daddyrad.app
 ```
 
 The Browser workspace offers to import a previous BrowserDaddy archive or start a new one. Chrome automation and Safari extension access are controlled by macOS. To embed the network filter, supply both a signed filter bundle with `--filter-extension` and an Apple-issued Developer ID profile for `com.significanthobbies.daddyrad` with `--filter-host-profile`. The site-blocking workspace can open the installed BrowserDaddy filter controls on builds without this profile.
+
+Local packages target the build Mac’s architecture. The app records its Git revision in `DRSourceRevision` in Info.plist. Pass `--version` and `--build` to identify a packaged revision.
