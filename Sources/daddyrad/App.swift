@@ -41,7 +41,7 @@ private extension String {
     var nonempty: String? { isEmpty ? nil : self }
 }
 
-@MainActor final class HostDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class HostDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     weak var sessions: Sessions?
 
     private var openMain: (() -> Void)?
@@ -69,7 +69,7 @@ private extension String {
         self.sessions = sessions
         openMain = open
         let center = UNUserNotificationCenter.current()
-        center.delegate = sessions.performance.notificationDelegate
+        center.delegate = self
         center.setNotificationCategories(sessions.performance.notificationCategories)
         sessions.start(opener: open)
         if requestedMain { presentMain() }
@@ -104,10 +104,43 @@ private extension String {
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
+        configuration.activates = true
         NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: configuration) { _, error in
             if error != nil { Task { @MainActor in self.showRoutingError() } }
         }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let delivery = PerformanceNotificationDelivery(response)
+        let request = response.notification.request
+        let destination = Self.notificationRoute(id: request.identifier, title: request.content.title)
+        let isOpen = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        await handleNotification(delivery, destination: destination, isOpen: isOpen)
+    }
+
+    private func handleNotification(_ delivery: PerformanceNotificationDelivery,
+                                    destination: Destination, isOpen: Bool) async {
+        guard let sessions else { return }
+        if await sessions.performance.handleNotification(delivery) { return }
+        if isOpen {
+            sessions.nav.open(destination)
+            presentMain()
+        }
+    }
+
+    nonisolated static func notificationRoute(id: String, title: String) -> Destination {
+        if id.hasPrefix("browserdaddy.alert.") { return Workspace.browser.tools[0] }
+        if UUID(uuidString: id) != nil {
+            let key = title == "Storage scan complete" ? "history" : "drive-monitoring"
+            return Workspace.storage.tools.first { $0.key == key } ?? .home
+        }
+        return .home
     }
 
     private func showRoutingError() {

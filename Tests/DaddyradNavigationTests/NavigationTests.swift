@@ -5,6 +5,13 @@ import XCTest
 
 @MainActor
 final class NavigationTests: XCTestCase {
+    func testNotificationTapsOpenTheirSourceWorkspace() {
+        XCTAssertEqual(HostDelegate.notificationRoute(id: "browserdaddy.alert.1", title: "").workspace, .browser)
+        XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "Storage scan complete").key, "history")
+        XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "External drive").key, "drive-monitoring")
+        XCTAssertEqual(HostDelegate.notificationRoute(id: "unknown", title: "").workspace, .overview)
+    }
+
     func testSidebarReachesEveryTypedModuleDestination() {
         XCTAssertEqual(Set(Workspace.performance.tools.map(\.key)), Set(PerformanceRoute.allCases.map(\.rawValue)))
         XCTAssertEqual(Set(Workspace.agents.tools.map(\.key)), Set(ContextRoute.allCases.map(\.rawValue)))
