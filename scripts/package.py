@@ -68,7 +68,10 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
         Path("/Applications/ContextDaddy.app/Contents/Helpers/ccusage"),
         Path.home() / ".local/bin/ccusage", Path("/opt/homebrew/bin/ccusage"), Path("/usr/local/bin/ccusage")]
     usage = next((item for item in helper_candidates if item.is_file()), None)
-    if usage is None or subprocess.check_output([usage, "--version"], text=True, timeout=10).strip() != "ccusage 20.0.24":
+    # Check the bytes distributed in the verified ContextDaddy release before executing the helper.
+    if usage is None or hashlib.sha256(usage.read_bytes()).hexdigest() != "ca6757b97b4fe4f2cdafc12ca4f23f919c61f264bf7fbccdaef872e27fcec8de":
+        raise SystemExit("Supply the ccusage helper from the signed ContextDaddy release.")
+    if subprocess.check_output([usage, "--version"], text=True, timeout=10).strip() != "ccusage 20.0.24":
         raise SystemExit("Supply the pinned offline helper with --ccusage.")
     copy(usage, helpers, "ccusage")
     copy(binaries / "storagedaddy-mcp", helpers)
