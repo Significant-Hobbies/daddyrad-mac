@@ -1,0 +1,12 @@
+[submodule "Modules/browserdaddy"]
+	path = Modules/browserdaddy
+	url = https://github.com/Significant-Hobbies/browserdaddy
+[submodule "Modules/contextdaddy"]
+	path = Modules/contextdaddy
+	url = https://github.com/Significant-Hobbies/contextdaddy
+[submodule "Modules/performancedaddy"]
+	path = Modules/performancedaddy
+	url = https://github.com/Significant-Hobbies/performancedaddy
+[submodule "Modules/storagedaddy"]
+	path = Modules/storagedaddy
+	url = https://github.com/Significant-Hobbies/storagedaddy

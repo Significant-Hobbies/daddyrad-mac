@@ -1,0 +1,221 @@
+import AppKit
+import BrowserWorkspaceKit
+import ContextWorkspaceKit
+import PerformanceWorkspaceKit
+import StorageWorkspaceKit
+import SwiftUI
+@preconcurrency import UserNotifications
+
+@main enum Entry {
+    @MainActor static func main() {
+        if PerformanceWorkspaceCommands.handle(arguments: Array(CommandLine.arguments.dropFirst())) { return }
+        DaddyradApp.main()
+    }
+}
+
+@MainActor final class Sessions: ObservableObject {
+    let nav = Navigation()
+    let storage = StorageWorkspaceSession()
+    let performance = PerformanceWorkspaceSession()
+    let context = ContextWorkspaceSession()
+    private var started = false
+
+    func start(opener: @escaping () -> Void) {
+        guard !started else { return }
+        started = true
+        storage.start()
+        performance.start { [weak self] in
+            self?.nav.open(.performance, "processes")
+            opener()
+        }
+        BrowserWorkspaceRuntime.start()
+    }
+
+    var activeWork: String? {
+        [storage.activeWorkDescription, performance.activeWorkDescription, context.activeWorkDescription,
+         BrowserWorkspaceRuntime.activeWorkDescription].compactMap { $0 }.joined(separator: "\n").nonempty
+    }
+}
+
+private extension String {
+    var nonempty: String? { isEmpty ? nil : self }
+}
+
+@MainActor final class HostDelegate: NSObject, NSApplicationDelegate {
+    weak var sessions: Sessions?
+
+    private var openMain: (() -> Void)?
+    private var requestedMain = false
+    private var launched = false
+    private var receivedLaunchURL = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self,
+            andSelector: #selector(receiveURL(_:reply:)), forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL))
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        launched = true
+        // LaunchServices delivers the initial open-URL event during launch.
+        // A normal launch presents the overview once SwiftUI's opener is ready.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.receivedLaunchURL else { return }
+            self.presentMain()
+        }
+    }
+
+    func attach(_ sessions: Sessions, open: @escaping () -> Void) {
+        self.sessions = sessions
+        openMain = open
+        let center = UNUserNotificationCenter.current()
+        center.delegate = sessions.performance.notificationDelegate
+        center.setNotificationCategories(sessions.performance.notificationCategories)
+        sessions.start(opener: open)
+        if requestedMain { presentMain() }
+    }
+
+    private func presentMain() {
+        requestedMain = true
+        guard let openMain else { return }
+        requestedMain = false
+        openMain()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows visible: Bool) -> Bool {
+        if !visible { presentMain() }
+        return visible
+    }
+
+    @objc private func receiveURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        if let value = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+           let url = URL(string: value) { route(url) }
+    }
+
+    private func route(_ url: URL) {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        receivedLaunchURL = true
+        if !launched || openMain == nil { requestedMain = false }
+        guard !BrowserWorkspaceRuntime.handleURL(url) else { return }
+        // Setup and archive recovery can precede routing. Safari is an explicit
+        // destination, so the system never sends the URL back to this handler.
+        guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else {
+            showRoutingError()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: configuration) { _, error in
+            if error != nil { Task { @MainActor in self.showRoutingError() } }
+        }
+    }
+
+    private func showRoutingError() {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t open the link"
+        alert.informativeText = "Open Browser → Link router & profiles and choose an installed browser."
+        alert.runModal()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let work = sessions?.activeWork else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit while work is in progress?"
+        alert.informativeText = work
+        alert.addButton(withTitle: "Keep working")
+        alert.addButton(withTitle: "Quit daddyrad")
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { route(url) }
+    }
+
+
+}
+
+struct DaddyradApp: App {
+    @NSApplicationDelegateAdaptor(HostDelegate.self) private var delegate
+    @StateObject private var sessions = Sessions()
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        Window("daddyrad", id: "main") {
+            Shell(sessions: sessions, nav: sessions.nav)
+                .frame(minWidth: 980, minHeight: 650)
+                .preferredColorScheme(.dark)
+        }.defaultSize(width: 1310, height: 835)
+        .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandMenu("Workspaces") {
+                ForEach(Workspace.allCases) { workspace in
+                    Button(workspace.rawValue) { navigate(workspace.tools[0]) }
+                }
+                Divider()
+                Button("System widget") { sessions.storage.showWidget() }
+                Button("Agent session wall") { openWindow(id: "agent-wall") }
+            }
+        }
+        Window("Agent session wall", id: "agent-wall") {
+            PerformanceAgentWall(session: sessions.performance).preferredColorScheme(.dark)
+        }.defaultLaunchBehavior(.suppressed)
+        Settings { BrowserWorkspaceSettings().preferredColorScheme(.dark) }
+        MenuBarExtra {
+            Button("Open daddyrad") { navigate(.home) }
+            Button("Find space to clean") {
+                navigate(Workspace.storage.tools[0])
+                sessions.storage.findSpaceToClean()
+            }
+            Menu("Performance") {
+                PerformanceWorkspaceMenu(session: sessions.performance) { route in
+                    sessions.nav.open(.performance, route.rawValue)
+                    openWindow(id: "main")
+                }
+            }
+            Menu("Browser") { BrowserWorkspaceMenu() }
+            Button("System widget") { sessions.storage.showWidget() }
+            Divider()
+            Button("Quit daddyrad") { NSApp.terminate(nil) }
+        } label: { PerformanceAgentStatusIndicator(session: sessions.performance) }
+    }
+
+    private func navigate(_ destination: Destination) {
+        sessions.nav.open(destination)
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+struct Shell: View {
+    let sessions: Sessions
+    @ObservedObject var nav: Navigation
+    var body: some View {
+        NavigationSplitView {
+            WorkspaceSidebar(nav: nav).navigationSplitViewColumnWidth(min: 218, ideal: 250, max: 310)
+        } detail: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(nav.selected.workspace.rawValue)
+                    Image(systemName: "chevron.right").font(.caption2)
+                    Text(nav.selected.title).foregroundStyle(.primary)
+                    Spacer()
+                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 22).frame(height: 32)
+                Divider()
+                switch nav.selected.workspace {
+                case .overview: MacOverview(sessions: sessions)
+                case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key)
+                case .performance:
+                    PerformanceWorkspaceView(session: sessions.performance,
+                        route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
+                case .agents:
+                    ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage)
+                case .browser: BrowserWorkspaceView(route: nav.selected.key)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color(white: 0.08))
+        }.navigationTitle("daddyrad")
+    }
+}
