@@ -9,6 +9,8 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(HostDelegate.notificationRoute(id: "browserdaddy.alert.1", title: "").workspace, .browser)
         XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "Storage scan complete").key, "history")
         XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "External drive").key, "drive-monitoring")
+        XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "History sync complete").workspace, .browser)
+        XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "Performance diagnosis complete").key, "diagnose")
         XCTAssertEqual(HostDelegate.notificationRoute(id: "unknown", title: "").workspace, .overview)
     }
 
