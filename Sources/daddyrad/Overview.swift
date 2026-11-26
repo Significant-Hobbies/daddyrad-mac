@@ -58,7 +58,7 @@ struct MacOverview: View {
                         Button("Check my Mac", systemImage: "magnifyingglass") {
                             sessions.nav.open(.storage, "cleanup")
                             storage.findSpaceToClean()
-                        }.buttonStyle(.borderedProminent)
+                        }.buttonStyle(PrimaryActionStyle())
                     }.padding(.trailing, 70)
                         .overlay(alignment: .topTrailing) {
                             if let artwork = Self.artwork {
@@ -129,6 +129,16 @@ struct MacOverview: View {
     }
     private func format(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal) }
 }
+private struct PrimaryActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 13).padding(.vertical, 7)
+            .foregroundStyle(Color(white: 0.09))
+            .background(Color(white: configuration.isPressed ? 0.75 : 0.93), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 private struct CapacityStrip: View {
     let used: Double
 
