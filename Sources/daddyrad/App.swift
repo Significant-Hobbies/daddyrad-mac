@@ -42,7 +42,7 @@ private extension String {
 }
 
 @MainActor final class HostDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    weak var sessions: Sessions?
+    let sessions = Sessions()
 
     private var openMain: (() -> Void)?
     private var requestedMain = false
@@ -57,6 +57,12 @@ private extension String {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         launched = true
+        if Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
+            let center = UNUserNotificationCenter.current()
+            center.delegate = self
+            center.setNotificationCategories(sessions.performance.notificationCategories)
+        }
+        sessions.start { [weak self] in self?.presentMain() }
         // LaunchServices delivers the initial open-URL event during launch.
         // A normal launch presents the overview once SwiftUI's opener is ready.
         DispatchQueue.main.async { [weak self] in
@@ -65,14 +71,13 @@ private extension String {
         }
     }
 
-    func attach(_ sessions: Sessions, open: @escaping () -> Void) {
-        self.sessions = sessions
+    func registerWindowOpener(_ open: @escaping () -> Void) {
         openMain = open
-        let center = UNUserNotificationCenter.current()
-        center.delegate = self
-        center.setNotificationCategories(sessions.performance.notificationCategories)
-        sessions.start(opener: open)
-        if requestedMain { presentMain() }
+        if requestedMain {
+            DispatchQueue.main.async { [weak self] in
+                if self?.requestedMain == true { self?.presentMain() }
+            }
+        }
     }
 
     private func presentMain() {
@@ -126,7 +131,6 @@ private extension String {
 
     private func handleNotification(_ delivery: PerformanceNotificationDelivery,
                                     destination: Destination, isOpen: Bool) async {
-        guard let sessions else { return }
         if await sessions.performance.handleNotification(delivery) { return }
         if isOpen {
             sessions.nav.open(destination)
@@ -137,8 +141,14 @@ private extension String {
     nonisolated static func notificationRoute(id: String, title: String) -> Destination {
         if id.hasPrefix("browserdaddy.alert.") { return Workspace.browser.tools[0] }
         if UUID(uuidString: id) != nil {
-            let key = title == "Storage scan complete" ? "history" : "drive-monitoring"
-            return Workspace.storage.tools.first { $0.key == key } ?? .home
+            let source: (Workspace, String)
+            switch title {
+            case "Classification complete", "History sync complete", "History sync needs attention": source = (.browser, "history")
+            case "Performance diagnosis complete": source = (.performance, "diagnose")
+            case "Storage scan complete": source = (.storage, "history")
+            default: source = (.storage, "drive-monitoring")
+            }
+            return source.0.tools.first { $0.key == source.1 } ?? .home
         }
         return .home
     }
@@ -153,7 +163,7 @@ private extension String {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let work = sessions?.activeWork else { return .terminateNow }
+        guard let work = sessions.activeWork else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit while work is in progress?"
         alert.informativeText = work
@@ -171,10 +181,14 @@ private extension String {
 
 struct DaddyradApp: App {
     @NSApplicationDelegateAdaptor(HostDelegate.self) private var delegate
-    @StateObject private var sessions = Sessions()
+    private var sessions: Sessions { delegate.sessions }
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
+        let _ = delegate.registerWindowOpener {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
         Window("daddyrad", id: "main") {
             Shell(sessions: sessions, nav: sessions.nav)
                 .frame(minWidth: 980, minHeight: 650)
@@ -215,12 +229,7 @@ struct DaddyradApp: App {
             Button("Quit daddyrad") { NSApp.terminate(nil) }
         } label: {
             PerformanceAgentStatusIndicator(session: sessions.performance)
-                .onAppear {
-                    delegate.attach(sessions) {
-                        openWindow(id: "main")
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                }
+
         }
     }
 
