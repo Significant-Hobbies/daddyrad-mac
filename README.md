@@ -4,14 +4,13 @@ daddyrad brings StorageDaddy, PerformanceDaddy, ContextDaddy and BrowserDaddy in
 
 ## Build and run
 
-On a Mac with macOS 15 or later and a Swift 6 toolchain, check out the pinned source modules and run the native tests.
+On a Mac with macOS 15 or later and a Swift 6 toolchain, run the native tests. The four workspace packages live in the Modules directory.
 
 ```sh
-git submodule update --init --recursive
 swift test
 ```
 
-Packaging needs Xcode command-line tools, Rust for the two storage helpers and the ccusage 20.0.24 executable distributed with ContextDaddy. Use `--ccusage /path/to/ccusage` to supply it explicitly. Generate the helper bundles from the pinned source before assembling the app.
+Packaging needs Xcode command-line tools, Rust for the two storage helpers and the ccusage 20.0.24 executable distributed with ContextDaddy. Use `--ccusage /path/to/ccusage` to supply it explicitly. Generate the helper bundles from their included sources before assembling the app.
 
 ```sh
 python3 Modules/storagedaddy/scripts/prepare-memory-pack.py --source Modules/storagedaddy/Vendor/MemoryPack --build
