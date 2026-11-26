@@ -1,0 +1,23 @@
+{
+  "originHash" : "23c358f9d771ee2ac258805d26a2f789c9ffe54383500262aef889d6bf738e9d",
+  "pins" : [
+    {
+      "identity" : "sparkle",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sparkle-project/Sparkle",
+      "state" : {
+        "revision" : "ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a",
+        "version" : "2.9.6"
+      }
+    },
+    {
+      "identity" : "ui-library",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sass-maker/ui-library",
+      "state" : {
+        "revision" : "f45faf3eb04af08cff2022710c8b8157a60bf5fa"
+      }
+    }
+  ],
+  "version" : 3
+}

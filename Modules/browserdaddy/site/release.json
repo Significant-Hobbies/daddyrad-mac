@@ -1,0 +1,10 @@
+{
+  "app": "browserdaddy",
+  "version": "0.4.8",
+  "build": 17,
+  "sourceSha": "becaee8aae1136ce5485ab1ef97ee272c112a036",
+  "filename": "browserdaddy-0.4.8-build17-universal.dmg",
+  "sha256": "1a8a36a3b68ac1edf201932f0d419ecb01b51c30336e476736e249f16ee227eb",
+  "bytes": 8432674,
+  "baseUrl": "https://browser.daddyrad.com/updates/"
+}

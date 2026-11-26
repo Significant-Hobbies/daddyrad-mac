@@ -24,8 +24,6 @@ jobs:
         working-directory: Modules/${{ matrix.workspace }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          submodules: recursive
       - run: python3 scripts/check-daddy-foundation.py --app "${{ matrix.workspace }}"
       - if: matrix.workspace == 'storagedaddy'
         run: |
