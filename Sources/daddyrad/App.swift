@@ -1,6 +1,6 @@
 import AppKit
 import BrowserWorkspaceKit
-import ContextWorkspaceKit
+import ContextDaddy
 import PerformanceWorkspaceKit
 import StorageWorkspaceKit
 import SwiftUI
@@ -179,7 +179,15 @@ struct DaddyradApp: App {
             Button("System widget") { sessions.storage.showWidget() }
             Divider()
             Button("Quit daddyrad") { NSApp.terminate(nil) }
-        } label: { PerformanceAgentStatusIndicator(session: sessions.performance) }
+        } label: {
+            PerformanceAgentStatusIndicator(session: sessions.performance)
+                .onAppear {
+                    delegate.attach(sessions) {
+                        openWindow(id: "main")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                }
+        }
     }
 
     private func navigate(_ destination: Destination) {
@@ -211,7 +219,7 @@ struct Shell: View {
                     PerformanceWorkspaceView(session: sessions.performance,
                         route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
                 case .agents:
-                    ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage)
+                    ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage) { nav.open(.agents, $0.rawValue) }
                 case .browser: BrowserWorkspaceView(route: nav.selected.key)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
