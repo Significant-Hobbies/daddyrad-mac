@@ -16,6 +16,8 @@ STORAGE = MODULES / "storagedaddy"
 BROWSER = MODULES / "browserdaddy"
 parser = argparse.ArgumentParser()
 parser.add_argument("--configuration", choices=["debug", "release"], default="release")
+parser.add_argument("--version", default="0.1.0")
+parser.add_argument("--build", type=int, default=1)
 parser.add_argument("--identity", required=True, help="codesign identity")
 parser.add_argument("--ccusage", type=Path, help="ContextDaddy offline usage helper version 20.0.24")
 parser.add_argument("--storage-support", type=Path, default=STORAGE / "artifacts")
@@ -23,6 +25,9 @@ parser.add_argument("--output", type=Path, required=True, help="New output path 
 parser.add_argument("--filter-extension", type=Path)
 parser.add_argument("--filter-host-profile", type=Path)
 args = parser.parse_args()
+if args.build < 1 or not all(piece.isdigit() for piece in args.version.split(".")):
+    parser.error("Supply a numeric version and a positive build number.")
+revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
 
 def run(*cmd, cwd=ROOT):
@@ -103,7 +108,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     info = {
         "CFBundleExecutable": "daddyrad", "CFBundleIdentifier": "com.significanthobbies.daddyrad",
         "CFBundleName": "daddyrad", "CFBundleDisplayName": "daddyrad", "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1", "LSMinimumSystemVersion": "15.0",
+        "DRSourceRevision": revision, "CFBundleShortVersionString": args.version, "CFBundleVersion": str(args.build), "LSMinimumSystemVersion": "15.0",
         "CFBundleIconFile": "daddyrad.icns", "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": True,
         "LSApplicationCategoryType": "public.app-category.utilities",
         "NSAppleEventsUsageDescription": "Read normal Chrome tabs for tab management you enable.",
