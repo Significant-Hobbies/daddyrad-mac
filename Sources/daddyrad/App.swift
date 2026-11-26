@@ -146,7 +146,7 @@ struct DaddyradApp: App {
             Shell(sessions: sessions, nav: sessions.nav)
                 .frame(minWidth: 980, minHeight: 650)
                 .preferredColorScheme(.dark)
-        }.windowStyle(.hiddenTitleBar)
+        }.windowStyle(.titleBar)
         .defaultSize(width: 1310, height: 835)
         .defaultLaunchBehavior(.suppressed)
         .windowResizability(.contentMinSize)
@@ -221,7 +221,27 @@ struct Shell: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color(white: 0.08))
         }
-        .toolbar(.hidden, for: .windowToolbar)
+        .background(WindowChrome())
         .ignoresSafeArea(.container, edges: .top)
     }
+}
+
+
+/// Preserve native window controls and dragging while the workspace draws its own header.
+private struct WindowChrome: NSViewRepresentable {
+    final class Attachment: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            window.styleMask.insert(.fullSizeContentView)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.toolbar = nil
+            window.isMovableByWindowBackground = true
+        }
+    }
+
+    func makeNSView(context: Context) -> Attachment { Attachment() }
+    func updateNSView(_ view: Attachment, context: Context) {}
 }
