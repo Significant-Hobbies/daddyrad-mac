@@ -1,0 +1,14 @@
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>storagedaddy</title>
+        <item>
+            <title>0.1.11</title>
+            <pubDate>Thu, 26 Nov 2026 09:25:06 +0000</pubDate>
+            <sparkle:version>168</sparkle:version>
+            <sparkle:shortVersionString>0.1.11</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://storage.daddyrad.com/updates/storagedaddy-0.1.11-build168-arm64.dmg" length="23081090" type="application/octet-stream" sparkle:edSignature="Tfx562sY7jYt/A1NnANqk/K0/A6HGZeaffUsUBa/fL7jjZkQllR3SN4TvQHSEFWVnv4j4/PEMh8QCh1zFRPODA=="/>
+        </item>
+    </channel>
+</rss>

@@ -1,0 +1,25 @@
+{
+  "twitterDescription": "Open-source Mac storage cleanup for developers. Free forever, including future versions.",
+  "faqLinks": [
+    {
+      "text": "See Apple’s storage guidance.",
+      "href": "https://support.apple.com/102624"
+    },
+    {
+      "text": "download storagedaddy",
+      "href": "/download"
+    },
+    {
+      "text": "Read the code, report an issue, or contribute on GitHub.",
+      "href": "https://github.com/sarthakagrawal927/storagedaddy"
+    },
+    {
+      "text": "Inspect the source-backed decision example.",
+      "href": "/developer-storage-proof.json"
+    },
+    {
+      "text": "Check the current release metadata.",
+      "href": "/release.json"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version": "0.1.11-beta",
+  "filename": "storagedaddy-0.1.11-build168-arm64.dmg",
+  "path": "/storagedaddy/releases/storagedaddy-0.1.11-build168-arm64.dmg",
+  "sha256": "00cc911c567dedde0a7a0ee521b6fe490d9392b3dd6e1369cf618713cfffc68a",
+  "ready": true,
+  "bytes": 23081090,
+  "notarized": true,
+  "build": 168,
+  "sourceSha": "5995c302bd3af5883b32713e68ad386035e90681"
+}
