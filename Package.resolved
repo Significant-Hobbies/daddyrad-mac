@@ -1,0 +1,32 @@
+{
+  "originHash" : "d011116b5ace12dedb6ef7f931adc3053f07de18cd31f56190137af4090a5e0e",
+  "pins" : [
+    {
+      "identity" : "app-health",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sass-maker/app-health",
+      "state" : {
+        "revision" : "5f8ef9e65f2e799ac66dc5ee5931820392fdcc7e",
+        "version" : "0.1.0"
+      }
+    },
+    {
+      "identity" : "sparkle",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sparkle-project/Sparkle",
+      "state" : {
+        "revision" : "ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a",
+        "version" : "2.9.6"
+      }
+    },
+    {
+      "identity" : "ui-library",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sass-maker/ui-library",
+      "state" : {
+        "revision" : "f45faf3eb04af08cff2022710c8b8157a60bf5fa"
+      }
+    }
+  ],
+  "version" : 3
+}

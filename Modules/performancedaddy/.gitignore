@@ -1,0 +1,16 @@
+.build/
+.swiftpm/
+.DS_Store
+DerivedData/
+dist/
+.env*
+*.log
+# Machine-local diagnostic captures are not product source.
+artifacts/
+__pycache__/
+site/node_modules/
+site/.wrangler/
+site/public/updates/*.dmg
+
+# Local Wrangler state from running commands at the repository root.
+.wrangler/

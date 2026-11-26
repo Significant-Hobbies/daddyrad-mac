@@ -1,0 +1,297 @@
+import AppKit
+import BrowserWorkspaceKit
+import ContextDaddy
+import PerformanceWorkspaceKit
+import StorageWorkspaceKit
+import SwiftUI
+@preconcurrency import UserNotifications
+
+@main enum Entry {
+    @MainActor static func main() {
+        if PerformanceWorkspaceCommands.handle(arguments: Array(CommandLine.arguments.dropFirst())) { return }
+        DaddyradApp.main()
+    }
+}
+
+@MainActor final class Sessions: ObservableObject {
+    let nav = Navigation()
+    let storage = StorageWorkspaceSession()
+    let performance = PerformanceWorkspaceSession()
+    let context = ContextWorkspaceSession()
+    private var started = false
+
+    func start(opener: @escaping () -> Void) {
+        guard !started else { return }
+        started = true
+        storage.start()
+        performance.start { [weak self] route in
+            self?.nav.open(.performance, route.rawValue)
+            opener()
+        }
+        BrowserWorkspaceRuntime.start()
+    }
+
+    var activeWork: String? {
+        [storage.activeWorkDescription, performance.activeWorkDescription, context.activeWorkDescription,
+         BrowserWorkspaceRuntime.activeWorkDescription].compactMap { $0 }.joined(separator: "\n").nonempty
+    }
+}
+
+private extension String {
+    var nonempty: String? { isEmpty ? nil : self }
+}
+
+@MainActor final class HostDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    let sessions = Sessions()
+
+    private var openMain: (() -> Void)?
+    private var requestedMain = false
+    private var launched = false
+    private var receivedLaunchURL = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self,
+            andSelector: #selector(receiveURL(_:reply:)), forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL))
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        launched = true
+        if Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
+            let center = UNUserNotificationCenter.current()
+            center.delegate = self
+            center.setNotificationCategories(sessions.performance.notificationCategories)
+        }
+        sessions.start { [weak self] in self?.presentMain() }
+        // LaunchServices delivers the initial open-URL event during launch.
+        // A normal launch presents the overview once SwiftUI's opener is ready.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.receivedLaunchURL else { return }
+            self.presentMain()
+        }
+    }
+
+    func registerWindowOpener(_ open: @escaping () -> Void) {
+        openMain = open
+        if requestedMain {
+            DispatchQueue.main.async { [weak self] in
+                if self?.requestedMain == true { self?.presentMain() }
+            }
+        }
+    }
+
+    private func presentMain() {
+        requestedMain = true
+        guard let openMain else { return }
+        requestedMain = false
+        openMain()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows visible: Bool) -> Bool {
+        if !visible { presentMain() }
+        return visible
+    }
+
+    @objc private func receiveURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        if let value = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+           let url = URL(string: value) { route(url) }
+    }
+
+    private func route(_ url: URL) {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        receivedLaunchURL = true
+        if !launched || openMain == nil { requestedMain = false }
+        guard !BrowserWorkspaceRuntime.handleURL(url) else { return }
+        // Setup and archive recovery can precede routing. Safari is an explicit
+        // destination, so the system never sends the URL back to this handler.
+        guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else {
+            showRoutingError()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: configuration) { _, error in
+            if error != nil { Task { @MainActor in self.showRoutingError() } }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let delivery = PerformanceNotificationDelivery(response)
+        let request = response.notification.request
+        let destination = Self.notificationRoute(id: request.identifier, title: request.content.title)
+        let isOpen = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        await handleNotification(delivery, destination: destination, isOpen: isOpen)
+    }
+
+    private func handleNotification(_ delivery: PerformanceNotificationDelivery,
+                                    destination: Destination, isOpen: Bool) async {
+        if await sessions.performance.handleNotification(delivery) { return }
+        if isOpen {
+            sessions.nav.open(destination)
+            presentMain()
+        }
+    }
+
+    nonisolated static func notificationRoute(id: String, title: String) -> Destination {
+        if id.hasPrefix("browserdaddy.alert.") { return Workspace.browser.tools[0] }
+        if UUID(uuidString: id) != nil {
+            let source: (Workspace, String)
+            switch title {
+            case "Classification complete", "History sync complete", "History sync needs attention": source = (.browser, "history")
+            case "Performance diagnosis complete": source = (.performance, "diagnose")
+            case "Storage scan complete": source = (.storage, "history")
+            default: source = (.storage, "drive-monitoring")
+            }
+            return source.0.tools.first { $0.key == source.1 } ?? .home
+        }
+        return .home
+    }
+
+    private func showRoutingError() {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t open the link"
+        alert.informativeText = "Open Browser → Link router & profiles and choose an installed browser."
+        alert.runModal()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let work = sessions.activeWork else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit while work is in progress?"
+        alert.informativeText = work
+        alert.addButton(withTitle: "Keep working")
+        alert.addButton(withTitle: "Quit daddyrad")
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { route(url) }
+    }
+
+
+}
+
+struct DaddyradApp: App {
+    @NSApplicationDelegateAdaptor(HostDelegate.self) private var delegate
+    private var sessions: Sessions { delegate.sessions }
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        let _ = delegate.registerWindowOpener {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Window("daddyrad", id: "main") {
+            Shell(sessions: sessions, nav: sessions.nav)
+                .frame(minWidth: 980, minHeight: 650)
+                .preferredColorScheme(.dark)
+        }.windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1310, height: 835)
+        .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandMenu("Workspaces") {
+                ForEach(Workspace.allCases) { workspace in
+                    Button(workspace.rawValue) { navigate(workspace.tools[0]) }
+                }
+                Divider()
+                Button("System widget") { sessions.storage.showWidget() }
+                Button("Agent session wall") { openWindow(id: "agent-wall") }
+            }
+        }
+        Window("Agent session wall", id: "agent-wall") {
+            PerformanceAgentWall(session: sessions.performance).preferredColorScheme(.dark)
+        }.defaultLaunchBehavior(.suppressed)
+        Settings { BrowserWorkspaceSettings().preferredColorScheme(.dark) }
+        MenuBarExtra {
+            Button("Open daddyrad") { navigate(.home) }
+            Button("Find space to clean") {
+                navigate(Workspace.storage.tools[0])
+                sessions.storage.findSpaceToClean()
+            }
+            Menu("Performance") {
+                PerformanceWorkspaceMenu(session: sessions.performance) { route in
+                    sessions.nav.open(.performance, route.rawValue)
+                    openWindow(id: "main")
+                }
+            }
+            Menu("Browser") { BrowserWorkspaceMenu() }
+            Button("System widget") { sessions.storage.showWidget() }
+            Divider()
+            Button("Quit daddyrad") { NSApp.terminate(nil) }
+        } label: {
+            PerformanceAgentStatusIndicator(session: sessions.performance)
+
+        }
+    }
+
+    private func navigate(_ destination: Destination) {
+        sessions.nav.open(destination)
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+struct Shell: View {
+    let sessions: Sessions
+    @ObservedObject var nav: Navigation
+    var body: some View {
+        HSplitView {
+            WorkspaceSidebar(nav: nav)
+                .padding(.top, 28)
+                .frame(minWidth: 218, idealWidth: 248, maxWidth: 278, maxHeight: .infinity)
+                .background(Color(white: 0.10))
+            Group {
+                switch nav.selected.workspace {
+                case .overview: MacOverview(sessions: sessions)
+                case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
+                case .performance:
+                    PerformanceWorkspaceView(session: sessions.performance,
+                        route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
+                case .agents:
+                    ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage) { nav.open(.agents, $0.rawValue) }
+                case .browser: BrowserWorkspaceView(route: nav.selected.key)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color(white: 0.08))
+        }
+        .background(WindowChrome())
+        .ignoresSafeArea(.container, edges: .top)
+    }
+}
+
+
+/// Preserve native window controls and dragging while the workspace draws its own header.
+private struct WindowChrome: NSViewRepresentable {
+    final class Attachment: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            DispatchQueue.main.async { [weak window] in
+                guard let window else { return }
+                self.configure(window)
+            }
+        }
+
+        private func configure(_ window: NSWindow) {
+            window.backgroundColor = NSColor(white: 0.08, alpha: 1)
+            window.styleMask.insert(.fullSizeContentView)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.toolbar = nil
+            window.isMovableByWindowBackground = true
+        }
+    }
+
+    func makeNSView(context: Context) -> Attachment { Attachment() }
+    func updateNSView(_ view: Attachment, context: Context) {}
+}

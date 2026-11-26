@@ -1,0 +1,398 @@
+{
+  "$schema": "fleet.design-review.v1",
+  "version": 1,
+  "agentWallReview": {
+    "date": "2026-09-27",
+    "mode": "preserve",
+    "direction": "Owner-supplied Daddy black and mint native system, plus the requested full-screen status wall with RAM-weighted area-filling tiles",
+    "contract": "Show each observed terminal-attached or hook-instrumented local agent family as a full-screen status tile with workspace, host, uptime, last event and an owner-enabled short latest-request label; green only with recent work events, orange for waiting, stopped or unavailable, red for an explicit failure, and remove absent processes. One agent fills the wall.",
+    "evidence": "Native development app AX showed full-screen RAM-weighted tiles for terminal Codex and Devin sessions. Fresh provider hooks changed Devin from Working to Stopped and identified the correct terminal Codex tile with its latest request. Both temporary tiles disappeared when their processes exited. Detached shared Codex hosts remained off the wall.",
+    "checks": "XcodeBuildMCP Release build and full Swift package suite passed: 109 tests, one environment-dependent skip. Native AX review confirmed event transitions, request labels and process-exit disappearance.",
+    "limits": "Provider hooks are opt-in and require a reviewed merge into existing Codex, Claude or Devin configuration. At review time, installed build 10 did not include the wall. Existing sessions without a hook event remain status unavailable until hooks reload or the session restarts. Status and short prompt labels remain in memory and are lost when the app quits. Multiple conversations in one host can share a tile."
+  },
+  "agentMenuReview": {
+    "date": "2026-09-27",
+    "mode": "preserve",
+    "direction": "Owner-selected Signal menu bar direction, refined to an outline-only battery without visible count or filled background",
+    "contract": "Show one colored mark per live agent through twelve sessions inside a fixed-width battery outline; use a proportional strip above twelve. Keep the exact count, state, workspace, available latest-request label, and existing RAM and app controls in the compact panel. Start monitoring as soon as the status item appears, even if no app window opens.",
+    "evidence": "The installed v0.2.7-12 agent wall opened through native UI automation and showed live tiles and lifecycle states. The owner opened its panel and requested removal of the visible count and background. The 33-point outline-only refinement shipped in v0.2.8-13; the installed executable matches the public image byte for byte and runs.",
+    "checks": "XcodeBuildMCP Apple Silicon and Intel Release builds, 18 focused tests, 110 full-package passes with one environment-dependent skip, design-workflow check and git diff --check passed. The v0.2.8-13 protected workflow passed exact-source, signing, notarization, launch smoke, live feed and publication checks. Public and installed Gatekeeper and strict signature checks passed.",
+    "limits": "The native UI provider's pipe failed to start during build 13 inspection. It previously could inspect the reopened build 12 app and agent wall, but not the menu bar popover. The final battery appearance, click-through panel and windowless startup behavior remain visually unverified on the installed build."
+  },
+  "appAccessReview": {
+    "date": "2026-09-26",
+    "mode": "preserve",
+    "direction": "Owner-supplied Daddy-series native black and mint system in DESIGN.md",
+    "contract": "Show bounded startup and app-declared access evidence; guide a dated System Settings review, show native app icons, and provide exact-item review before user launch-file Trash or supported per-app permission reset",
+    "evidence": "Native development bundle showed app logos in list rows and the selected-app header. A user LaunchAgent Trash sheet named the exact path and running-service limits; it was cancelled. System Settings showed Google Chrome Camera enabled, the app saved that dated observation, and the exact-app Camera reset sheet showed its re-prompt warning; it was cancelled.",
+    "checks": "XcodeBuildMCP SwiftPM build and local development-bundle launch passed; native accessibility and screenshots verified logos and both review sheets; design-workflow check passed",
+    "limits": "No launch file was moved or macOS permission reset during UI review. Reset uses Apple's documented per-service tccutil command, may fail for a specific bundle, and may allow a later prompt; System Settings is needed to keep access off. Shared launch files remain a Finder handoff. Minimum-window VoiceOver was not qualified, and no installed release was changed."
+  },
+  "rcaEveryRecordingReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "contract": "Every completed local diagnostic recording exposes domain assessments, measured contributors, coverage, uncertainty and a next discriminating check",
+    "direction": "Owner-approved native Daddy styling and existing NOW WHY NEXT bands",
+    "evidence": "Live recording produced five domain assessments and three named contributors; final dated-history checks recorded in conversation",
+    "review": "Two independent read-only assessments; historical-live wording, CPU threshold disclosure, missing-contributor branch, domain labels and inter-recording rate reset corrected",
+    "checks": "Build and 88 tests pass",
+    "limits": "Root cause is not guaranteed; unavailable domains explicit. Last ten reports in memory only. Legacy base design gate still fails; full VoiceOver and minimum-window not qualified."
+  },
+  "terminalPortsReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "direction": "Owner-supplied exact StorageDaddy native black/mint system",
+    "contract": "Explain an explicitly authorized zsh startup experiment and make listener port numbers easy to find",
+    "evidence": "Native conversation before/after screenshots and AX: leading ports, inspector endpoints, terminal consent disabled by default, minimal baseline result, Escape",
+    "reviews": "Independent process_design_assessment and process_technical_assessment; prior P2 findings fixed and rechecked; no concrete remaining P0/P1",
+    "checks": "XcodeBuildMCP build and 79 tests pass",
+    "limits": "Only baseline run live; personal startup not executed. First prompt, repeated statistics and smallest-window/full VoiceOver unqualified. Swift detector unsupported. Legacy base gate still fails; no overall design qualification claim."
+  },
+  "polishIconReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "ownerDecision": "Polish existing Daddy styling; remove in-app series label",
+    "evidence": "Native conversation screenshots and AX: help popover, Command-F and Clear search, major live pages, diagnostic setup/completion, new icon at row and sidebar sizes",
+    "critique": "Dual independent read-only assessments; 39/40 provisional source-only after duplicate-empty-state fix; no remaining concrete P0/P1/P2 in bounded scope",
+    "checks": "72 tests and build pass; plist and scripts validate; Swift detector unsupported",
+    "limits": "No all-crashes guarantee. Full VoiceOver, minimum-window and legacy base design gate remain unqualified. Unsigned development bundle lacks sealed resource envelope; code-only verification passes. No release signing."
+  },
+  "catalogIdentityExitReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "direction": "Owner-approved exact Daddy black/mint system; no new composition",
+    "contract": "Explain unfamiliar local processes and independently show running-code identity, configured startup policy and confirmed exit evidence",
+    "critique": "Independent source-only 37/40 after four P2 fixes; no remaining concrete P0/P1/P2 in increment",
+    "technical": "Independent read-only review confirmed exec/UID evidence reset, serialized cancellable validation and conservative tri-state exit checks",
+    "checks": "XcodeBuildMCP build and 69 tests pass",
+    "evidence": "Final native conversation AX/screenshots: photo-analysis role search, separate Code identity and Startup headings, Apple photoanalysisd validation, developer Warp validation, collapsed detail disclosure; actual exit checks tested on disposable children only",
+    "remaining": "Whole-app overhead, minimum-window and full VoiceOver unqualified; legacy base design receipt still fails and is not represented as passed",
+    "ownerDecision": "Continue approved process-understanding scope; preserve exact StorageDaddy styling"
+  },
+  "processUnderstandingReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "contract": "Help Mac users understand process duration, ownership hints, configured startup policies and observed returns without unsafe causal claims",
+    "direction": "Owner-approved Daddy black/mint flat list, clickable headers and evidence inspector; no grouped-view overhaul",
+    "critique": "Independent source health 36/40 provisional after fixes; no remaining P0/P1 in scope",
+    "technical": "Independent read-only review confirmed bounded lazy scan and pause-independent expiry fixes; Swift detector does not qualify native UI",
+    "evidence": "Native conversation screenshots and AX: duration sort reversal, persistent Running column with inspector, cfprefsd policy match/disclosure, empty history; startup check 105 ms with scan-limit disclosure",
+    "checks": "XcodeBuildMCP build and 58 tests pass, including owned-child stop-to-journal integration",
+    "remaining": "Minimum-window and full VoiceOver unverified. Existing legacy design receipt gate still fails; no overall design qualification claim",
+    "ownerDecision": "Approved bounded process understanding; preserve exact Daddy styling"
+  },
+  "processResourceHistoryReview": {
+    "date": "2026-09-19",
+    "mode": "preserve-approved-system",
+    "direction": "Existing StorageDaddy flat inspector sections and typography",
+    "critique": "Independent source-only 35/40 provisional; no P0/P1 identified",
+    "technicalReview": "Fixed omitted partial-sample thermal worsening and overstated growth wording; added header traits",
+    "evidence": "Root native UI verified real RSS history, physical footprint, cumulative disk counters and lower inspector scrolling; build and 50 tests passed",
+    "remaining": "Minimum-window, full VoiceOver, physical sleep/wake, whole-app overhead and legacy design receipt remain unqualified",
+    "ownerDecision": "preserve exact Daddy-series system"
+  },
+  "configurationReview": {
+    "date": "2026-09-19",
+    "mode": "preserve-approved-system",
+    "direction": "Owner supplied exact StorageDaddy patterns; applied unchanged to configuration inventory",
+    "contract": "Help Mac developers locate relevant known configuration metadata without reading contents or claiming a file is loaded or junk",
+    "critique": "Independent source review 36/40 after fixes; native root screenshots confirm bounded layout",
+    "technicalReview": "First-sample readiness fixed; no new findings after review; no-follow tests cover existing and broken targets",
+    "evidence": "Native conversation screenshots: nine real files, .zshrc metadata, sort reversal and search/detail hiding",
+    "remaining": "Minimum-window, full VoiceOver and legacy broader design-receipt qualification remain open",
+    "ownerDecision": "keep exact Daddy-series system"
+  },
+  "resourceEvidenceReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "direction": "Owner-approved exact StorageDaddy Daddy-series styling",
+    "reviewers": [
+      "thermal_design_review",
+      "thermal_native_review"
+    ],
+    "critique": "34/40 provisional source assessment; native root inspection supplements source review",
+    "technicalReview": "Pause continuity finding fixed and re-reviewed. No remaining confirmed P0/P1 in this increment.",
+    "checks": "33 tests passed; Swift package build passed",
+    "evidence": "Native screenshots and AX in conversation: real VM values, swap rates, unavailable CPU allowances and fan coverage; scrollbar reaches lower content and Escape dismisses popover",
+    "detector": "Swift unsupported, empty detector output is not qualification",
+    "remaining": "Minimum-window, full VoiceOver, physical sleep/wake and release-overhead checks; no raw fan sensor implementation; legacy broader design gate remains unpassed"
+  },
+  "dailyWorkflowReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "direction": "Owner-approved exact StorageDaddy Daddy-series styling",
+    "critique": "36/40, independent polish_design_review",
+    "technicalReview": "No material correctness/privacy regressions; two scope/overlap disclosures clarified",
+    "checks": "26 tests passed and native build passed",
+    "evidence": "Native header reversal, grouped Devin workloads, context-menu contents, export save-panel cancellation and Memory screenshot with observer metrics",
+    "remaining": "Minimum-window, full VoiceOver and release overhead qualification; broader design gate not claimed passed"
+  },
+  "daddySeriesReview": {
+    "date": "2026-09-19",
+    "mode": "overhaul",
+    "approval": "approved",
+    "selected": "owner-supplied-storagedaddy-exact",
+    "ownerDirection": "Please follow the exact styling and patterns from StorageDaddy. We will be calling it the Daddy series soon.",
+    "ownerFeedback": "it automatically looks much better",
+    "reference": "../storagedaddy/DESIGN.md and Sources/StorageDaddy/{ExplorerView,StorageButtonStyle,Workspaces,DoodleArt}.swift",
+    "scope": "Exact family style, original assets reused unchanged; local runtime capabilities remain separate from storage cleanup.",
+    "critique": "35/40, independent polish_design_review",
+    "audit": "15/20, independent polish_native_audit; no confirmed P0/P1, native coverage limits remain",
+    "evidence": "Native conversation screenshots of Processes and Agent sessions. AX verified Devin family, exact-target stop review and Cancel without stopping agents.",
+    "checks": "XcodeBuildMCP build passed; 18 tests passed",
+    "limitations": "Full VoiceOver and minimum-window acceptance pending; Swift unsupported by web detector. Earlier web-only receipt fields below are historical and do not qualify this native revision."
+  },
+  "refinementReview": {
+    "date": "2026-09-19",
+    "mode": "preserve",
+    "target": "LiveWorkloadsView.swift daily table refinement",
+    "scope": "Owner-requested clickable headers and StorageDaddy pattern reuse; no broad visual-system replacement.",
+    "reuse": "StorageDaddy native icon caching and readable location labels; source product unchanged.",
+    "assessments": [
+      "/root/polish_design_review",
+      "/root/polish_native_audit"
+    ],
+    "critiqueScore": "34/40",
+    "auditStatus": "provisional source-only; minimum-window risks identified, minimum raised to 980x800",
+    "evidence": "Native conversation screenshots: Processes and Ports at 1180x740; RAM header ascending/descending; final PID labels and Memory layout after relaunch.",
+    "checks": "XcodeBuildMCP build passed; 15 tests passed",
+    "detector": "Exit 0, empty results, but Swift unsupported: not accepted as native evidence.",
+    "remaining": "Minimum-width inspector, full VoiceOver, light appearance and stop-sheet acceptance not verified. Broader design gate remains open."
+  },
+  "project": "performancedaddy",
+  "target": "Native macOS performance investigation workspace",
+  "surfaceMode": "operate",
+  "mode": "preserve",
+  "register": "product",
+  "context": {
+    "product": "PRODUCT.md",
+    "design": "DESIGN.md"
+  },
+  "direction": {
+    "references": [
+      "StorageDaddy native application",
+      "PerformanceDaddy DESIGN.md"
+    ],
+    "probes": [],
+    "selected": "owner-supplied-storagedaddy-exact",
+    "approval": "not-required",
+    "before": "artifacts/design/direction-c-calm-triage.png",
+    "library": {
+      "strategy": "upstream-first",
+      "primary": "existing-project-system",
+      "sources": [
+        "https://support.apple.com/guide/activity-monitor/welcome/mac",
+        "https://developer.apple.com/documentation/xcode/analyzing-the-performance-of-your-metal-app",
+        "https://etrecheck.com/en/welcome.html"
+      ],
+      "runtime": "none",
+      "customReplacement": {
+        "used": false,
+        "authorization": "not-required",
+        "reason": ""
+      }
+    },
+    "contract": {
+      "purpose": "Explain why a Mac feels slow and provide one safe, evidence-backed next step.",
+      "purposeSource": "PRODUCT.md",
+      "canonicalPurpose": "PerformanceDaddy helps Mac users investigate slowdowns, understand active workloads, find regressions against known-good evidence and optimize repeatable workflows through bounded native measurement and comparable verification.",
+      "purposeAlignment": "match",
+      "driftNote": "",
+      "audience": "Mac users, especially developers, who do not want to interpret raw system metrics.",
+      "job": "Turn a slowdown captured now into a trustworthy cause and safe next action.",
+      "thesis": "A calm plain-language verdict should lead; technical evidence should earn confidence through progressive disclosure.",
+      "system": "Owner-approved Daddy-series black canvas, mint actions, quiet typography, flat evidence tables, progressive disclosure and restrained doodle artwork; diagnosis retains NOW, WHY and NEXT narrative bands.",
+      "signature": "A calm black-and-mint evidence workspace turns live workload data into an inspectable next action.",
+      "risk": "Dense evidence can become visually noisy, so secondary detail stays behind inspectors and disclosures while primary measurements remain sortable."
+    }
+  },
+  "evidence": {
+    "screenshots": [
+      {
+        "width": 390,
+        "path": "artifacts/design/after-390.png"
+      },
+      {
+        "width": 768,
+        "path": "artifacts/design/after-768.png"
+      },
+      {
+        "width": 1440,
+        "path": "artifacts/design/after-1440.png"
+      }
+    ],
+    "projectCheck": {
+      "command": "XcodeBuildMCP swift_package_test and swift_package_build",
+      "status": "pass"
+    },
+    "critique": {
+      "score": 36,
+      "maximum": 40
+    },
+    "audit": {
+      "score": 18,
+      "maximum": 20
+    },
+    "unresolved": {
+      "p0": 0,
+      "p1": 0
+    },
+    "detector": {
+      "posture": "advisory",
+      "findings": [],
+      "note": "The web-oriented detector does not support Swift; native source and live AX review were used instead."
+    },
+    "comprehension": {
+      "status": "not-applicable",
+      "reviewer": "",
+      "answers": {
+        "product": "",
+        "audience": "",
+        "value": "",
+        "mechanism": "",
+        "proof": "",
+        "nextAction": ""
+      },
+      "purposeScore": {
+        "product": 0,
+        "audience": 0,
+        "value": 0,
+        "mechanism": 0,
+        "proof": 0,
+        "nextAction": 0,
+        "total": 0
+      },
+      "mismatches": []
+    }
+  },
+  "ownerFeedback": {
+    "decision": "keep",
+    "note": "The owner explicitly selected exact StorageDaddy styling and patterns for the Daddy series; this release preserves that approved system."
+  },
+  "knownGoodReview": {
+    "date": "2026-09-27",
+    "mode": "preserve",
+    "direction": "Existing owner-approved Daddy-series black and mint diagnosis bands",
+    "contract": "Save one user-selected known-good diagnostic capture; compare a later check; review and independently delete recent runs or the baseline",
+    "evidence": "Native development app showed the saved-baseline control on an existing report and the exact recent-run deletion confirmation; deletion was cancelled. Persistence and independent deletion passed focused tests.",
+    "checks": "XcodeBuildMCP Release build and 106 package tests, two Sparkle tests, six Worker tests, design-workflow check passed",
+    "limits": "No personal capture was saved or deleted during UI review. This compares bounded CPU, memory and thermal evidence, not app versions or workflow timing. No installed release was changed."
+  },
+  "fanInvestigationReview": {
+    "date": "2026-10-01",
+    "mode": "overhaul",
+    "surfaceMode": "operate",
+    "approval": "delegated",
+    "target": "Fans & heat timed fan-incident investigation",
+    "purpose": "Help Mac users investigate user-reported fan noise through bounded measured CPU, thermal and power evidence, with explicit fan/GPU coverage gaps.",
+    "purposeSource": "PRODUCT.md",
+    "canonicalPurpose": "PerformanceDaddy helps developers inspect local processes, ports and measured slowdown signals before taking action.",
+    "canonicalSource": "../site-health/apps/backend/config/projects.json presentation.directory purpose contract for performancedaddy",
+    "purposeAlignment": "repository-override",
+    "driftNote": "Repository PRODUCT.md covers wider Mac performance investigation. Canonical contract remains narrower and its release proof is historical; no landing page or production configuration is changed in this task.",
+    "audience": "Mac users hearing fan noise, especially developers with active builds and background workloads.",
+    "job": "Explain possible measured heat contributors without substituting CPU or thermal state for a fan-speed reading.",
+    "system": "Existing black canvas, mint actions, pale-mint secondary text, amber confidence, system typography and 7pt controls. Layout and information hierarchy await owner selection.",
+    "directions": [
+      {
+        "id": "a",
+        "preview": "artifacts/design/fan-direction-archive/fan-direction-a.png",
+        "thesis": "Explanation first, with NOW / WHY / NEXT narrative bands.",
+        "layout": "Large verdict and a single vertically sequenced investigation.",
+        "typography": "34pt leading verdict, 20pt band titles, quiet evidence rows.",
+        "interaction": "Progressive evidence disclosure and one equal-length recapture action.",
+        "signature": "User-reported fan incident becomes a measured explanation and discriminating next check.",
+        "risk": "Experts may need to expand the detail."
+      },
+      {
+        "id": "b",
+        "preview": "artifacts/design/fan-direction-archive/fan-direction-b.png",
+        "thesis": "Temporal change leads the investigation.",
+        "layout": "Summary strip, resource readings and a wide CPU timeline with contributor detail.",
+        "typography": "Short large title, compact verdict, numeric resource readings.",
+        "interaction": "Inspect the measured time window and repeat a comparable capture.",
+        "signature": "Activity settling is visible without implying measured fan settling.",
+        "risk": "A chart may imply causal timing; fan/GPU non-measurement stays explicit."
+      },
+      {
+        "id": "c",
+        "preview": "artifacts/design/fan-direction-archive/fan-direction-c.png",
+        "thesis": "Measured coverage and ranked explanations share the screen.",
+        "layout": "Dense evidence table and process contributors beside a numbered investigation rail.",
+        "typography": "Resource labels and aligned numerical rows, smaller explanatory paragraphs.",
+        "interaction": "Inspect resource coverage and process evidence before recapture.",
+        "signature": "Unknown sensor coverage is as visible as available measurements.",
+        "risk": "More demanding for casual users; plain-language investigation stays adjacent."
+      }
+    ],
+    "selected": "a",
+    "antiPattern": "No decorative fan animation, implied RPM, health score or automatic workload termination.",
+    "evidence": "Isolated development bundle verified through native AX and screenshots: setup, real 15-second capture, five contributors, cancellation restoring report, equal-length follow-up resource comparison, unavailable power disclosure and observer CPU evidence. Captures reopened after app restart from the existing recent-run menu.",
+    "checks": "XcodeBuildMCP build passed; 10 focused core/native-render tests passed; all 126 package tests passed; final two native-render tests passed after adding observer coverage. git diff --check and design-workflow check passed.",
+    "implementation": "Explanation-first native Fans & heat sidebar surface implemented, sharing DiagnosisViewModel recording and history. Equal-length normal recaptures compare resources with the open capture; no saved slowdown baseline is silently substituted.",
+    "limits": "Fan RPM, raw temperature and GPU activity remain unmeasured. CPU/thermal/power evidence cannot prove the physical fan cause or fan-noise improvement. Native AX was inspected, but full VoiceOver and physical cooling/fan validation were not performed. Installed release unchanged.",
+    "ownerDecision": "delegated",
+    "ownerFeedback": "Anything is fine.",
+    "review": {
+      "method": "Manual bounded source, native AX and screenshot review; Impeccable skill not installed.",
+      "critique": {
+        "score": 35,
+        "maximum": 40,
+        "basis": "Explanation hierarchy, clear signal-versus-cause wording, progressive evidence, consistent native tokens. Dense contributor section requires scrolling."
+      },
+      "audit": {
+        "score": 17,
+        "maximum": 20,
+        "basis": "Headers, controls, native accessibility values, cancellation, unavailable domains, supported-size rendering and resource comparison inspected. Full VoiceOver and physical fan validation unqualified."
+      },
+      "unresolved": {
+        "p0": 0,
+        "p1": 0
+      },
+      "comprehension": "not-applicable-operate-surface",
+      "screenshots": [
+        "artifacts/design/fan-native-final.png",
+        "artifacts/design/fan-native-comparison.png",
+        "artifacts/design/fan-native-sizes/fan-report-content-760.png",
+        "artifacts/design/fan-native-sizes/fan-report-content-1220.png"
+      ]
+    },
+    "cleanup": "Direction previews archived outside the product; temporary localhost comparison server stopped. No comparison navigation or runtime dependency added."
+  },
+  "workloadAttributionReview": {
+    "date": "2026-10-01",
+    "mode": "preserve-selected-fan-direction-a",
+    "scope": "App and agent attribution, CPU share, explicit measured and unresolved links, same-workload follow-up comparison",
+    "evidence": "artifacts/design/attribution; native live recording verified workload rows, 14/15 CPU coverage, nominal thermal state, 69 percent accounted CPU and explicit fan/GPU gaps. Final native follow-up: system CPU 3.16 to 2.07 cores while OrbStack 0.30 to 0.33; correctly refused to credit that workload for the reduction. Screenshot: artifacts/design/attribution/live-follow-up.png",
+    "checks": "XcodeBuildMCP CLI build passed; full suite 136 passed; focused attribution/fan/render suite 20 passed",
+    "limitations": "Fan RPM and GPU remain unavailable; physical fan correlation and full VoiceOver not verified. Peak observer CPU in live quick recording was 0.24 cores; no release overhead qualification claim."
+  },
+  "agentSessionCountReview": {
+    "date": "2026-10-01",
+    "mode": "preserve",
+    "scope": "Correct top-level session eligibility and clarify menu status labels; keep idle and unverified root sessions visible",
+    "cause": "Codex PTY below Devin desktop process was counted as a separate top-level session. Native ancestry confirmed codex -> zsh -> Devin Helper -> Devin. Terminal attachment does not establish independent session ownership.",
+    "evidence": [
+      "artifacts/design/agent-count/before.png",
+      "artifacts/design/agent-count/after-table-six.png",
+      "artifacts/design/agent-count/after-wall-six.png"
+    ],
+    "verification": "Native table and wall each show six including unverified roots. Regression fixture tests six idle roots plus a nested Codex, nested hooks, independent siblings, confirmed exits, SessionEnd and turn Stop. Menu uses the same eligible wall population.",
+    "checks": "XcodeBuildMCP CLI: 46 focused tests and 144 full-suite tests passed. git diff --check passed.",
+    "limitations": "No new visual system or layout. Menu native popup and full VoiceOver not verified; menu summary tested. Local development preview only, no public release."
+  },
+  "agentWallViewportReview": {
+    "date": "2026-10-02",
+    "mode": "preserve",
+    "direction": "Existing owner-approved RAM-weighted Daddy black/mint tiles",
+    "contract": "Fit all agent tiles to the available fullscreen viewport without scrolling; scale text and disclose less secondary detail in compact tiles",
+    "evidence": [
+      "artifacts/design/agent-wall-fit/agent-wall-1.png",
+      "artifacts/design/agent-wall-fit/agent-wall-6.png",
+      "artifacts/design/agent-wall-fit/agent-wall-20.png"
+    ],
+    "checks": "Native NSHostingView renders at 1440x900 for 1, 6 and 20 sessions; no NSScrollView present. Focused session and artwork regressions pass. Design workflow check passed.",
+    "review": "Root manually inspected sparse and dense native renders with working, stopped and needs-input fixture states. Dense tiles retain status, name and CPU/RAM; request labels truncate when needed. No new visual system.",
+    "limits": "Offscreen fixture rendering, not the installed app. Native UI provider startup failed with Sky Computer Use native pipe startup failed. Fullscreen transition, live hook behavior and full VoiceOver remain unverified; no installed release changed."
+  }
+}
