@@ -146,7 +146,8 @@ struct DaddyradApp: App {
             Shell(sessions: sessions, nav: sessions.nav)
                 .frame(minWidth: 980, minHeight: 650)
                 .preferredColorScheme(.dark)
-        }.defaultSize(width: 1310, height: 835)
+        }.windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1310, height: 835)
         .defaultLaunchBehavior(.suppressed)
         .windowResizability(.contentMinSize)
         .commands {
@@ -201,17 +202,12 @@ struct Shell: View {
     let sessions: Sessions
     @ObservedObject var nav: Navigation
     var body: some View {
-        NavigationSplitView {
-            WorkspaceSidebar(nav: nav).navigationSplitViewColumnWidth(min: 218, ideal: 250, max: 310)
-        } detail: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text(nav.selected.workspace.rawValue)
-                    Image(systemName: "chevron.right").font(.caption2)
-                    Text(nav.selected.title).foregroundStyle(.primary)
-                    Spacer()
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 22).frame(height: 32)
-                Divider()
+        HSplitView {
+            WorkspaceSidebar(nav: nav)
+                .padding(.top, 28)
+                .frame(minWidth: 218, idealWidth: 248, maxWidth: 310, maxHeight: .infinity)
+                .background(Color(white: 0.10))
+            Group {
                 switch nav.selected.workspace {
                 case .overview: MacOverview(sessions: sessions)
                 case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
@@ -224,6 +220,8 @@ struct Shell: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color(white: 0.08))
-        }.navigationTitle("daddyrad")
+        }
+        .toolbar(.hidden, for: .windowToolbar)
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
