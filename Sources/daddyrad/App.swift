@@ -179,7 +179,7 @@ struct DaddyradApp: App {
             Shell(sessions: sessions, nav: sessions.nav)
                 .frame(minWidth: 980, minHeight: 650)
                 .preferredColorScheme(.dark)
-        }.windowStyle(.titleBar)
+        }.windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1310, height: 835)
         .defaultLaunchBehavior(.suppressed)
         .windowResizability(.contentMinSize)
@@ -238,7 +238,7 @@ struct Shell: View {
         HSplitView {
             WorkspaceSidebar(nav: nav)
                 .padding(.top, 28)
-                .frame(minWidth: 218, idealWidth: 248, maxWidth: 310, maxHeight: .infinity)
+                .frame(minWidth: 218, idealWidth: 248, maxWidth: 278, maxHeight: .infinity)
                 .background(Color(white: 0.10))
             Group {
                 switch nav.selected.workspace {
@@ -266,6 +266,14 @@ private struct WindowChrome: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
+            DispatchQueue.main.async { [weak window] in
+                guard let window else { return }
+                self.configure(window)
+            }
+        }
+
+        private func configure(_ window: NSWindow) {
+            window.backgroundColor = NSColor(white: 0.08, alpha: 1)
             window.styleMask.insert(.fullSizeContentView)
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
