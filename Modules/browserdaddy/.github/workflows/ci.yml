@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/check-daddy-foundation.py --app browserdaddy
+      - run: swift test
+      - run: xcodebuild -project SafariTabsExtension/SafariTabsExtension.xcodeproj -target SafariTabsExtension -configuration Release CODE_SIGNING_ALLOWED=NO build -quiet
+      - run: xcodebuild -project FilterExtension/BrowserDaddyFilter.xcodeproj -scheme BrowserDaddyFilter -configuration Release CODE_SIGNING_ALLOWED=NO build -quiet
+      - run: node --test scripts/blocking-lists.test.mjs
+      - run: node --test scripts/notary-candidate.test.mjs
+      - run: swift build -c release
+      - run: python3 -m unittest test_sparkle_support
+        working-directory: scripts
+      - run: python3 -m unittest test_package_release
+        working-directory: scripts
+      - run: node --test worker.test.mjs
+        working-directory: site
+
+  shared_candidate:
+    uses: sass-maker/saas-maker/.github/workflows/daddy-macos-candidate.yml@67dcb59d289c396349244f42778dccbd2953ba41
+    with:
+      app: browserdaddy
+      tooling-ref: 67dcb59d289c396349244f42778dccbd2953ba41

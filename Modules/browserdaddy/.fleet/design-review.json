@@ -1,0 +1,123 @@
+{
+  "$schema": "fleet.design-review.v1",
+  "version": 1,
+  "historyExplorationReview": {
+    "date": "2026-09-20",
+    "mode": "preserve",
+    "contract": "Make archived visits explorable and retaggable with composable local filters without weakening the optional-network consent boundary",
+    "direction": "Preserved owner-approved Tab Scout identity and black/mint Daddy-series controls",
+    "evidence": "Synthetic native AX and visual inspection covered five filter menus, active-filter count and clear action, row disclosure, exact evidence fields, retag sheet scope switching, and a saved local tag disappearing from the untagged result set",
+    "critique": "37/40; compact filters remain readable at the supported native window and expanded evidence stays aligned with the visit content",
+    "audit": "18/20; parameterized filters, deterministic precedence, local override persistence and no-network retag path covered by tests",
+    "checks": "XcodeBuildMCP: 30 tests passed; synthetic preview build and interaction passed",
+    "unresolved": {"p0": 0, "p1": 0},
+    "limits": "Synthetic archive only; no personal browsing data or real classifier request was used during review"
+  },
+  "project": "browserdaddy",
+  "target": "BrowserDaddy identity, mascot, icon, native shell and landing artwork",
+  "surfaceMode": "operate",
+  "mode": "overhaul",
+  "register": "brand",
+  "context": {
+    "product": "PRODUCT.md",
+    "design": "DESIGN.md"
+  },
+  "direction": {
+    "references": ["Owner-owned StorageDaddy mascot and existing Daddy family theme"],
+    "probes": [{"id":"tab-scout","path":".fleet/brand-directions-v1.png"},{"id":"archivist","path":".fleet/brand-directions-v1.png"},{"id":"focus-lens","path":".fleet/brand-directions-v1.png"}],
+    "selected": "tab-scout",
+    "approval": "delegated",
+    "before": "",
+    "library": {
+      "strategy": "upstream-first",
+      "primary": "existing-project-system",
+      "sources": [],
+      "runtime": "none",
+      "customReplacement": {
+        "used": false,
+        "authorization": "not-required",
+        "reason": ""
+      }
+    },
+    "contract": {
+      "purpose": "BrowserDaddy helps Mac users understand and revisit their browsing by combining a unified history archive with measured frontmost-app attention.",
+      "purposeSource": "PRODUCT.md and PROJECT_STATUS.md; native source verification",
+      "canonicalPurpose": "BrowserDaddy helps people understand their browsing history and attention locally across browsers.",
+      "purposeAlignment": "match",
+      "driftNote": "Purpose contract reviewed in the canonical project dossier. The scoped-folder permission flow preserves the approved native design and makes the privacy boundary explicit without changing the product purpose.",
+      "audience": "Mac users reviewing their browsing history and attention",
+      "job": "Recognize BrowserDaddy distinctly while retaining the owner-approved Daddy family",
+      "thesis": "Browser-specific character and symbols, never the reused storage box",
+      "system": "Tab Scout implemented within existing black/mint SwiftUI and Editorial landing. Browser access uses the existing band, row and button vocabulary for per-browser Connect, Change and Disconnect actions. Small marks use a simple face/browser-tab icon; large illustration preserves aspect ratio and alpha. No new UI library or runtime dependency.",
+      "signature": "Tab-carrying scout, mint backpack and attention compass; own simplified browser-tab icon.",
+      "risk": "Generated mockups are illustrative, not release evidence. The scoped-folder flow was inspected in a synthetic sandbox probe; final release qualification still requires signed migration and launch verification."
+    }
+  },
+  "evidence": {
+    "screenshots": [{"width":390,"path":".fleet/brand-evidence/landing-390.png"},{"width":768,"path":".fleet/brand-evidence/landing-768.png"},{"width":1440,"path":".fleet/brand-evidence/landing-1440.png"}],
+    "projectCheck": {
+      "command": "XcodeBuildMCP swift_package_test: 26 passed; scoped-folder onboarding and disconnect inspected in a synthetic sandbox probe; ios-landings pnpm check: 21 tests and 11 product builds/checks passed",
+      "status": "pass"
+    },
+    "critique": {
+      "score": 36.7,
+      "maximum": 40
+    },
+    "audit": {
+      "score": 18,
+      "maximum": 20
+    },
+    "unresolved": {
+      "p0": 0,
+      "p1": 0
+    },
+    "detector": {
+      "posture": "advisory",
+      "findings": []
+    },
+    "comprehension": {
+      "status": "not-applicable",
+      "reviewer": "",
+      "answers": {
+        "product": "",
+        "audience": "",
+        "value": "",
+        "mechanism": "",
+        "proof": "",
+        "nextAction": ""
+      },
+      "purposeScore": {
+        "product": 0,
+        "audience": 0,
+        "value": 0,
+        "mechanism": 0,
+        "proof": 0,
+        "nextAction": 0,
+        "total": 0
+      },
+      "mismatches": []
+    }
+  },
+  "ownerFeedback": {
+    "decision": "delegated",
+    "note": "Owner said any if fine after three directions. Selected A — Tab Scout for family continuity and browser-specific meaning; preserve established dark UI and Editorial landing. The later scoped-folder permission work remains within that approved system."
+  },
+  "tabsRouterPolishReview": {
+    "date": "2026-09-26",
+    "mode": "preserve",
+    "ownerDirection": "Keep the current Mac utility design and polish its components; reject dashboard-style replacements.",
+    "before": "Installed BrowserDaddy 0.4.0-5 showed a repeated AppleScript parse error in Tabs, cryptic window/tab indices, and empty striped list rows. Clicking links could surface the app window.",
+    "after": "Isolated unsigned fixture build visually inspected through native UI: open-tab rows, grouping, search, no-results state, and clear-search action. Search state kept its header aligned; plain list removed empty striped rows.",
+    "checks": "swift test --filter TabInventoryTests: 1 passed; swift test --filter LinkRouterTests: 11 passed; Swift package app build passed.",
+    "limits": "The installed app was left untouched. Real Automation permission and clicked-link background behavior require a signed app build for device verification."
+  },
+  "backgroundRouterReview": {
+    "date": "2026-09-26",
+    "mode": "preserve",
+    "direction": "Keep the owner-approved Tab Scout native utility system and existing floating picker.",
+    "interaction": "Clicked links route without a visible app window; copied links show the existing target menu and require selection.",
+    "privacy": "Safari extension checks Private Browsing before reading any page URL or title; uncertain pages are excluded.",
+    "checks": "11 focused routing tests, 2 tab inventory tests, 44 total Swift tests, Release Swift build, Xcode 26.6 universal extension build, isolated native copy-and-cancel check.",
+    "limits": "Default-handler cold launch and enabled Safari extension await signed release runtime verification."
+  }
+}
