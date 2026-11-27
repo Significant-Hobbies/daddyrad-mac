@@ -27,7 +27,7 @@ struct ExplorerView: View {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     scopeBar
-                    if m.busy { HStack { ProgressView().controlSize(.small); Text(m.progress).lineLimit(1); Spacer(); Button("cancel") { m.cancel() }.accessibilityLabel("Cancel") }.padding(12).background(AppColors.canvas) }
+                    if m.busy { HStack { ProgressView().controlSize(.small).tint(Tints.cyan); Text(m.progress).lineLimit(1); Spacer(); Button("cancel") { m.cancel() }.accessibilityLabel("Cancel") }.padding(12).background(AppColors.canvas) }
                     if !m.busy, m.exclusionResultsStale {
                         HStack {
                             Label("Exclusions changed. Rescan to update these results.", systemImage: "folder.badge.minus")
@@ -61,7 +61,7 @@ struct ExplorerView: View {
                     else { content }
                     Divider().overlay(Tints.secondaryText.opacity(0.18))
                     HStack(spacing: 14) {
-                        Text(statusText).lineLimit(1)
+                        if !(m.busy && m.workspace == .cleanup) { Text(statusText).lineLimit(1) }
                         Spacer()
                         if m.workspace == .explore, !m.busy, m.scan != nil, let rss = m.scanPeakRSS {
                             Text("Peak RSS \(DiskFormat.bytes(Int64(clamping: rss)))")

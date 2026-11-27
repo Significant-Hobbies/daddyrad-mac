@@ -182,8 +182,8 @@ struct DeveloperCleanupView: View {
                     }
                 }
             } else {
-                if model.busy || measuringLargeItems || inventory == nil {
-                    HStack { ProgressView().controlSize(.small); Text(model.busy ? model.progress : "Checking large files…") }
+                if !model.busy && (measuringLargeItems || inventory == nil) {
+                    HStack { ProgressView().controlSize(.small).tint(Tints.cyan); Text("Checking large files…") }
                         .font(.callout).foregroundStyle(Tints.secondaryText)
                 }
                 ScrollView {
@@ -204,7 +204,7 @@ struct DeveloperCleanupView: View {
                         ForEach(ranked) { culprit in
                             switch culprit {
                             case .ready(let item):
-                                if let plan { row(item, planID: plan.id) }
+                                if let plan { row(item, planID: plan.id, largest: ranked.first?.bytes) }
                             case .review(let entry):
                                 HStack(alignment: .top, spacing: 12) {
                                     Image(systemName: "eye").foregroundStyle(Tints.secondaryText)
@@ -215,7 +215,7 @@ struct DeveloperCleanupView: View {
                                     }
                                     Spacer()
                                     VStack(alignment: .trailing) {
-                                        Text(DiskFormat.bytes(entry.bytes)).monospacedDigit()
+                                        measuredSize(entry.bytes, largest: ranked.first?.bytes)
                                         if entry.vm != nil {
                                             Button("Review VM…") { openLargeReview(usingCodex: false) }
                                                 .disabled(!model.canEditCleanupReview)
@@ -382,7 +382,7 @@ struct DeveloperCleanupView: View {
         }.disabled(model.busy)
     }
 
-    private func row(_ item: DeveloperCleanupReview.Item, planID: UUID) -> some View {
+    private func row(_ item: DeveloperCleanupReview.Item, planID: UUID, largest: Int64? = nil) -> some View {
         let outcome = model.developerCleanupOutcome
         let reason = outcome?.kept[item.id] ?? item.keptReason
         let url = URL(fileURLWithPath: item.path)
@@ -441,7 +441,7 @@ struct DeveloperCleanupView: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
-                Text(DiskFormat.bytes(item.allocatedBytes)).monospacedDigit()
+                measuredSize(item.allocatedBytes, largest: largest)
                 if reason != nil { Text((cache != nil || item.recoveryPath != nil) && outcome != nil ? "Check result" : "Kept").foregroundStyle(Tints.yellow).font(.caption) }
                 else if let outcome {
                     Text(outcome.deleted.contains(item.id) ? (item.recoveryPath == nil ? "Deleted" : "Packages cleaned") : outcome.trashed.contains(item.id) ? "In Trash" : "Unchanged")
@@ -451,6 +451,19 @@ struct DeveloperCleanupView: View {
                 }
             }
         }.padding(.vertical, 10).padding(.horizontal, 16)
+    }
+
+    private func measuredSize(_ bytes: Int64, largest: Int64?) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(DiskFormat.bytes(bytes)).monospacedDigit()
+            if let largest, largest > 0 {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Tints.electricBlue.opacity(0.18))
+                    Capsule().fill(Tints.electricBlue)
+                        .frame(width: 74 * CGFloat(bytes) / CGFloat(largest))
+                }.frame(width: 74, height: 3).accessibilityHidden(true)
+            }
+        }
     }
 
     private func bytes(_ items: [DeveloperCleanupReview.Item]) -> String {
@@ -481,6 +494,7 @@ struct DeveloperCleanupView: View {
             Button(permanentCount == 0 ? "Move \(countLabel) to Trash" : permanentCount == count ? "Delete \(countLabel) Permanently" : "Clean Up \(countLabel)") {
                 model.confirmDeveloperCleanup(planID: plan.id, ids: selected, permanently: permanently)
             }.buttonStyle(SMMacButtonStyle(.primary))
+                .environment(\.smPalette, DaddyTheme.palette.brand(permanentCount > 0 ? Tints.coral : Tints.electricBlue, foreground: .black))
                 .disabled(count == 0 || !model.canEditCleanupReview)
         }
     }
