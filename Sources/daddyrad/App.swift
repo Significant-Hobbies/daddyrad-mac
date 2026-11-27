@@ -26,7 +26,7 @@ import SwiftUI
         // Carry workspace choices, while leaving privacy grants to the operating system.
         let keys = ["expandedWorkspaces", "NSWindow Frame main", "developerCleanupFolders", "developerCleanupFolder",
                     "cleanupRefreshPaths", "automaticallySaveScans", "scanWorkerCount", "binaryStorageUnits",
-                    "colorBlindMap", "startMinimized", "driveMonitoringEnabled", "driveMonitoringAlerts",
+                    "colorBlindMap", "startMinimized", "driveMonitoringEnabled",
                     "driveMonitoringIntervalMinutes", "driveMonitoringRequireIdle", "driveMonitoringIdleMinutes",
                     "driveMonitoringThresholdGB", "driveMonitoringThresholdPercent", "driveMonitoringExcludedIDs",
                     "skillCleanupKeptDecisions", "skillLibraryFavorites", "skillLibraryTags",

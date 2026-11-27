@@ -478,7 +478,9 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
             self.pendingApproval = false
             self.activationVerified = false
             self.ruleDelivery = .failed
-            self.finish(error)
+            self.busy = false
+            self.error = "The site filter could not be activated. \(error.localizedDescription)"
+            self.refresh()
         }
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
