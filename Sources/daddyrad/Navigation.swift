@@ -2,7 +2,7 @@ import SwiftUI
 import SaaSMakerUI
 
 enum Workspace: String, CaseIterable, Identifiable {
-    case overview = "Overview", storage = "Storage", performance = "Performance", agents = "Agents", browser = "Browser"
+    case overview = "Overview", storage = "Storage", performance = "Performance", network = "Network", agents = "Agents", browser = "Browser"
     var id: Self { self }
 
     var symbol: String {
@@ -10,6 +10,7 @@ enum Workspace: String, CaseIterable, Identifiable {
         case .overview: "rectangle.grid.2x2"
         case .storage: "internaldrive"
         case .performance: "waveform.path.ecg"
+        case .network: "wifi"
         case .agents: "terminal"
         case .browser: "macwindow.on.rectangle"
         }
@@ -20,6 +21,7 @@ enum Workspace: String, CaseIterable, Identifiable {
         case .overview: ["overview"]
         case .storage: ["cleanup", "worktrees", "explore"]
         case .performance: ["culprits", "diagnose", "processes"]
+        case .network: ["wifi"]
         case .agents: ["usage", "skills", "projects"]
         case .browser: ["attention", "tabs", "history"]
         }
@@ -42,6 +44,8 @@ enum Workspace: String, CaseIterable, Identifiable {
                        ("memory", "Memory pressure"), ("thermals", "Thermals & power"), ("ports", "Ports & network"),
                        ("agents", "Agent session wall"), ("follow-up", "Record a follow-up"), ("traces", "Traces & export"),
                        ("access", "Application access"), ("configuration", "Configuration"), ("alerts", "Performance alerts")]
+        case .network:
+            entries = [("wifi", "Wi-Fi signal monitor")]
         case .agents:
             entries = [("usage", "Usage & allowances"), ("skills", "Skills & invocation"), ("cleanup", "Skill cleanup & recovery"),
                        ("memory", "Memory & instructions"), ("projects", "Project context"), ("telemetry", "Run telemetry"),
@@ -138,17 +142,19 @@ struct WorkspaceSidebar: View {
     }
 
     private func matches(_ item: Destination) -> Bool {
-        nav.query.isEmpty || (item.title + " " + item.workspace.rawValue).localizedCaseInsensitiveContains(nav.query)
+        let searchable = [item.title, item.key, item.workspace.rawValue].joined(separator: " ")
+        return nav.query.isEmpty || searchable.localizedCaseInsensitiveContains(nav.query)
     }
 
     private func section(_ workspace: Workspace, tools: [Destination]) -> some View {
-        let home = workspace == .overview
-        let open = !home && (nav.expanded.contains(workspace) || !nav.query.isEmpty)
+        let direct = workspace.tools.count == 1
+        let selected = direct && nav.selected.workspace == workspace
+        let open = !direct && (nav.expanded.contains(workspace) || !nav.query.isEmpty)
         let extra = workspace.tools.filter { !workspace.shortcuts.contains($0.key) }
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 2) {
                 Button {
-                    if home { nav.open(.home) }
+                    if direct, let destination = workspace.tools.first { nav.open(destination) }
                     else {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                             nav.query = ""
@@ -160,16 +166,17 @@ struct WorkspaceSidebar: View {
                         Image(systemName: workspace.symbol).frame(width: 17)
                         Text(workspace.rawValue).font(.system(size: 13, weight: .semibold))
                         Spacer(minLength: 2)
-                        if !home {
+                        if !direct {
                             Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                                 .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
                         }
                     }.padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .background(fill(workspace.rawValue, selected: home && nav.selected == .home), in: RoundedRectangle(cornerRadius: 6))
+                    .background(fill(workspace.rawValue, selected: selected), in: RoundedRectangle(cornerRadius: 6))
                     .onHover { track($0, id: workspace.rawValue) }
-                    .accessibilityValue(home ? "" : open ? "Expanded" : "Collapsed")
-                    .accessibilityAddTraits(home && nav.selected == .home ? .isSelected : [])
+                    .accessibilityHint(workspace == .network ? "Open Wi-Fi signal monitor" : "")
+                    .accessibilityValue(direct ? "" : open ? "Expanded" : "Collapsed")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 if open && nav.query.isEmpty && !extra.isEmpty {
                     Menu {
                         ForEach(extra) { item in Button(item.title) { nav.open(item) } }
