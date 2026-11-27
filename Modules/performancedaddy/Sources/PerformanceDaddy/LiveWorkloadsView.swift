@@ -692,7 +692,7 @@ struct LiveWorkloadsView: View {
     }
 }
 
-private struct StopReviewView: View {
+struct StopReviewView: View {
     @ObservedObject var model: LiveViewModel
     let review: LiveViewModel.Review
     @State private var force = false

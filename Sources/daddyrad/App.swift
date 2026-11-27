@@ -8,9 +8,32 @@ import SwiftUI
 
 @main enum Entry {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--verify-site-blocking"]) {
+            BrowserWorkspaceRuntime.runFilterCheck()
+        }
         if PerformanceWorkspaceCommands.handle(arguments: Array(CommandLine.arguments.dropFirst())) { return }
+        if Bundle.main.bundleIdentifier == "com.significanthobbies.browserdaddy" {
+            importWorkspacePreferences()
+        }
         DaddyradApp.main()
     }
+
+    private static func importWorkspacePreferences() {
+        let defaults = UserDefaults.standard
+        let marker = "daddyradImportedWorkspacePreferencesV1"
+        guard !defaults.bool(forKey: marker),
+              let prior = defaults.persistentDomain(forName: "com.significanthobbies.daddyrad") else { return }
+        // Only presentation, scan scopes and reviewed keep decisions cross the host identity.
+        let keys = ["expandedWorkspaces", "NSWindow Frame main", "developerCleanupFolders", "developerCleanupFolder",
+                    "cleanupRefreshPaths", "automaticallySaveScans", "scanWorkerCount", "binaryStorageUnits",
+                    "colorBlindMap", "skillCleanupKeptDecisions", "skillLibraryFavorites", "skillLibraryTags",
+                    "contextDaddySessionTimeZone", "skillLibraryGuideCompleted", "storageAccessIntroductionSeen"]
+        for key in keys {
+            if let value = prior[key] { defaults.set(value, forKey: key) }
+        }
+        defaults.set(true, forKey: marker)
+    }
+
 }
 
 @MainActor final class Sessions: ObservableObject {

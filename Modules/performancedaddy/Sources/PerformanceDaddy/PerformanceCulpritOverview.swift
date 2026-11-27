@@ -24,9 +24,10 @@ public struct PerformanceCulpritOverview: View {
         }
     }
 
-    private let live: LiveViewModel
+    @ObservedObject private var live: LiveViewModel
     @State private var reading: Reading?
     @State private var paused = false
+    @State private var reviewedProcess: ProcessIdentity?
     @State private var ranking = Ranking.memory
     public init(session: PerformanceWorkspaceSession) { live = session.live }
 
@@ -51,6 +52,7 @@ public struct PerformanceCulpritOverview: View {
                         Text("Process")
                         Text("CPU").help("100% equals one fully occupied CPU core.")
                         Text("Resident RAM")
+                        Text("Action")
                     }.font(.caption).foregroundStyle(.secondary)
                     ForEach(rows) { process in
                         GridRow {
@@ -67,9 +69,20 @@ public struct PerformanceCulpritOverview: View {
                                 .accessibilityLabel(process.cpu.map { String(format: "CPU %.1f percent", $0) } ?? "CPU not yet measured")
                             Text(LiveViewModel.bytes(process.memory)).monospacedDigit().gridColumnAlignment(.trailing)
                                 .accessibilityLabel("Resident memory \(LiveViewModel.bytes(process.memory))")
+                            if let reason = process.stopRestriction {
+                                Label("Protected", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
+                                    .help(reason).accessibilityLabel(reason)
+                            } else {
+                                Button("Stop…") {
+                                    reviewedProcess = process.id
+                                    live.prepareRowStop(process, on: .processes)
+                                }.buttonStyle(.bordered)
+                                    .disabled(live.performingAction)
+                                    .accessibilityLabel("Review stop for \(process.name), PID \(String(process.id.pid))")
+                            }
                         }
                         .font(.callout)
-                        .accessibilityElement(children: .combine)
+                        .accessibilityElement(children: .contain)
                     }
                 }
             } else if ranking == .cpu, reading != nil {
@@ -79,6 +92,12 @@ public struct PerformanceCulpritOverview: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
+        .safeAreaInset(edge: .bottom, alignment: .leading, spacing: 4) {
+            if let reviewedProcess, let result = live.outcomes.first(where: { $0.process.id == reviewedProcess }) {
+                Text("\(result.process.name) · \(result.message)").font(.caption)
+            }
+        }
+        .sheet(item: $live.review) { review in StopReviewView(model: live, review: review) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("performance-culprit-overview")
         .background(MonitoringSurface(model: live))
