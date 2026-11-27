@@ -19,11 +19,11 @@ enum Workspace: String, CaseIterable, Identifiable {
     var shortcuts: Set<String> {
         switch self {
         case .overview: ["overview"]
-        case .storage: ["cleanup", "worktrees", "explore"]
-        case .performance: ["culprits", "diagnose", "processes"]
+        case .storage: ["cleanup", "worktrees"]
+        case .performance: ["culprits", "processes"]
         case .network: ["wifi"]
-        case .agents: ["usage", "skills", "projects"]
-        case .browser: ["attention", "tabs", "history"]
+        case .agents: ["usage", "skills"]
+        case .browser: ["attention", "blocking"]
         }
     }
 
@@ -150,44 +150,31 @@ struct WorkspaceSidebar: View {
         let direct = workspace.tools.count == 1
         let selected = direct && nav.selected.workspace == workspace
         let open = !direct && (nav.expanded.contains(workspace) || !nav.query.isEmpty)
-        let extra = workspace.tools.filter { !workspace.shortcuts.contains($0.key) }
         return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 2) {
-                Button {
-                    if direct, let destination = workspace.tools.first { nav.open(destination) }
-                    else {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                            nav.query = ""
-                            nav.toggle(workspace)
-                        }
+            Button {
+                if direct, let destination = workspace.tools.first { nav.open(destination) }
+                else {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        nav.query = ""
+                        nav.toggle(workspace)
                     }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: workspace.symbol).frame(width: 17)
-                        Text(workspace.rawValue).font(.system(size: 13, weight: .semibold))
-                        Spacer(minLength: 2)
-                        if !direct {
-                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
-                                .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
-                        }
-                    }.padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .background(fill(workspace.rawValue, selected: selected), in: RoundedRectangle(cornerRadius: 6))
-                    .onHover { track($0, id: workspace.rawValue) }
-                    .accessibilityHint(workspace == .network ? "Open Wi-Fi signal monitor" : "")
-                    .accessibilityValue(direct ? "" : open ? "Expanded" : "Collapsed")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                if open && nav.query.isEmpty && !extra.isEmpty {
-                    Menu {
-                        ForEach(extra) { item in Button(item.title) { nav.open(item) } }
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: 25, height: 28).contentShape(Rectangle())
-                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .foregroundStyle(.secondary)
-                        .help("More " + workspace.rawValue.lowercased() + " tools")
-                        .accessibilityLabel("More " + workspace.rawValue.lowercased() + " tools")
                 }
-            }
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: workspace.symbol).frame(width: 17)
+                    Text(workspace.rawValue).font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 2)
+                    if !direct {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
+                    }
+                }.padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .background(fill(workspace.rawValue, selected: selected), in: RoundedRectangle(cornerRadius: 6))
+                .onHover { track($0, id: workspace.rawValue) }
+                .accessibilityHint(workspace == .network ? "Open Wi-Fi signal monitor" : "")
+                .accessibilityValue(direct ? "" : open ? "Expanded" : "Collapsed")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             if open {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }) { item in
