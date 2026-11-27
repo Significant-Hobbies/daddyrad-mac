@@ -75,7 +75,7 @@ public struct PerformanceCulpritOverview: View {
                             } else {
                                 Button("Stop…") {
                                     reviewedProcess = process.id
-                                    live.prepareRowStop(process, on: .processes)
+                                    live.prepareRowStop(process, on: .workloads)
                                 }.buttonStyle(.bordered)
                                     .disabled(live.performingAction)
                                     .accessibilityLabel("Review stop for \(process.name), PID \(String(process.id.pid))")
