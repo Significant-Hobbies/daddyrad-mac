@@ -22,7 +22,6 @@ let package = Package(
         .target(
             name: "BrowserDaddy",
             dependencies: [.product(name: "SaaSMakerUI", package: "ui-library"), "BrowserCore", .product(name: "Sparkle", package: "Sparkle")],
-            exclude: ["Resources/StorageDaddy.png", "Resources/PageDoodles.png"],
             resources: [.process("Resources")]
         ),
         .target(name: "BrowserWorkspaceKit", dependencies: ["BrowserDaddy"]),

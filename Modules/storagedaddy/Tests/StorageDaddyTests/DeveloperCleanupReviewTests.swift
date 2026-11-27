@@ -4,6 +4,13 @@ import Testing
 @testable import StorageDaddy
 
 struct DeveloperCleanupReviewTests {
+    @MainActor @Test func selectionMessageDescribesTheReviewedDisposition() {
+        #expect(DeveloperCleanupView.selectionConsequence(count: 0, permanentCount: 0) == "Select an item to clean up.")
+        #expect(DeveloperCleanupView.selectionConsequence(count: 1, permanentCount: 0).contains("restore items from Trash"))
+        #expect(DeveloperCleanupView.selectionConsequence(count: 1, permanentCount: 1).contains("cannot be undone"))
+        #expect(DeveloperCleanupView.selectionConsequence(count: 3, permanentCount: 1).contains("1 to delete permanently · 2 to Trash"))
+    }
+
     @MainActor @Test func largePersonalFilesCanBeReviewedAndTrashedWithoutCapacityOrADeveloperPlan() async throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()

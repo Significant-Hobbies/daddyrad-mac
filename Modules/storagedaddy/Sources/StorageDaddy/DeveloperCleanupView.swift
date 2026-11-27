@@ -478,6 +478,13 @@ struct DeveloperCleanupView: View {
         DiskFormat.bytes(items.reduce(0) { $0 + $1.allocatedBytes })
     }
 
+    static func selectionConsequence(count: Int, permanentCount: Int) -> String {
+        if count == 0 { return "Select an item to clean up." }
+        if permanentCount == 0 { return "You can restore items from Trash. Empty Trash to free space." }
+        if permanentCount == count { return "Permanent deletion skips Trash and cannot be undone." }
+        return "\(permanentCount) to delete permanently · \(count - permanentCount) to Trash. Empty Trash to free its space."
+    }
+
     private func confirmation(_ plan: DeveloperCleanupReview) -> some View {
         let selected = model.developerCleanupSelectedIDs
         let items = plan.items.filter { selected.contains($0.id) }
@@ -490,13 +497,7 @@ struct DeveloperCleanupView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(count) selected · \(allocation) on disk").font(.callout.weight(.semibold))
-                if model.isFindingStorageCulprits {
-                    Text("Deletes selected checkouts, dependencies and caches permanently. Merged worktree history stays in Git.")
-                } else if permanentCount > 0 {
-                    Text("\(permanentCount) permanent · \(count - permanentCount) to Trash. Permanent deletion cannot be undone.")
-                } else {
-                    Text("Items in Trash use disk space until you empty it.")
-                }
+                Text(Self.selectionConsequence(count: count, permanentCount: permanentCount))
             }.font(.caption).foregroundStyle(Tints.secondaryText)
             Spacer(minLength: 8)
             Button(permanentCount == 0 ? "Move \(countLabel) to Trash" : permanentCount == count ? "Delete \(countLabel) Permanently" : "Clean Up \(countLabel)") {

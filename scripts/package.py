@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import tempfile
 
+from native_resources import required_resource_bundles
+
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ROOT / "Modules"
 STORAGE = MODULES / "storagedaddy"
@@ -68,7 +70,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     for folder in (macos, resources, helpers, frameworks):
         folder.mkdir(parents=True)
     copy(binaries / "daddyrad", macos)
-    for bundle in binaries.glob("*.bundle"):
+    for bundle in required_resource_bundles(binaries):
         copy(bundle, resources)
     copy(binaries / "Sparkle.framework", frameworks)
     sys.path.insert(0, str(STORAGE / "scripts"))

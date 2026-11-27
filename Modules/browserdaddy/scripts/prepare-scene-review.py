@@ -68,7 +68,6 @@ let package = Package(
                 .product(name: "BrowserCore", package: IDENTITY),
                 .product(name: "SaaSMakerUI", package: "ui-library"),
                 .product(name: "Sparkle", package: "Sparkle")],
-                exclude: ["Resources/StorageDaddy.png", "Resources/PageDoodles.png"],
                 resources: [.process("Resources")],
                 linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
               .executableTarget(name: "SceneReviewRunner")]
