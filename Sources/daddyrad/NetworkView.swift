@@ -6,6 +6,8 @@ struct NetworkView: View {
     @State private var history: [WiFiReadings] = []
     @State private var paused = false
 
+    @StateObject private var speedTest = InternetSpeedTest()
+
     private var latest: WiFiReadings? { history.last }
 
     var body: some View {
@@ -23,13 +25,27 @@ struct NetworkView: View {
 
                 if let reading = latest {
                     connectionHeader(reading)
+                    let traffic = reading.traffic(since: history.dropLast().last)
+                    HStack(spacing: 16) {
+                        speed("Wi-Fi link speed", reading.transmitMbps)
+                        speed("Download now", traffic?.down)
+                        speed("Upload now", traffic?.up)
+                    }
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Internet speed").font(.headline)
+                            Text(speedTest.status).font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(speedTest.running ? "Cancel test" : "Test internet speed") {
+                            if speedTest.running { speedTest.reset() }
+                            else if let name = reading.interfaceName { speedTest.start(name) }
+                        }.buttonStyle(SMMacButtonStyle(.secondary))
+                            .disabled(!speedTest.running && (reading.state != .connected || reading.interfaceName == nil || paused))
+                    }
                     signalPanel(reading)
                     HStack(alignment: .top, spacing: 16) {
                         metric("Signal to noise", reading.signalToNoiseDB.map { "\($0) dB" })
-                        Divider()
-                        metric("Transmit rate", reading.transmitMbps.map {
-                            $0.formatted(.number.precision(.fractionLength(0...1))) + " Mbps"
-                        })
                         Divider()
                         metric("Security", reading.security)
                     }.fixedSize(horizontal: false, vertical: true)
@@ -49,6 +65,10 @@ struct NetworkView: View {
             .frame(maxWidth: 1400, alignment: .leading)
         }
         .environment(\.smPalette, SMPalette.ink.dark)
+        .onDisappear { speedTest.reset() }
+        .onChange(of: latest?.interfaceName) { speedTest.reset() }
+        .onChange(of: latest?.networkName) { speedTest.reset() }
+        .onChange(of: latest?.state) { speedTest.reset() }
         .task(id: paused) {
             guard !paused else { return }
             for await reading in WiFiReadings.samples() {
@@ -114,6 +134,17 @@ struct NetworkView: View {
         .padding(18)
         .background(Color(white: 0.115), in: RoundedRectangle(cornerRadius: 10))
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(white: 0.22)) }
+    }
+
+    private func speed(_ title: String, _ rate: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(rate.map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? "—")
+                    .font(.title.weight(.semibold)).monospacedDigit()
+                Text("Mbps").font(.caption).foregroundStyle(.secondary)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
 
     private func metric(_ title: String, _ value: String?) -> some View {

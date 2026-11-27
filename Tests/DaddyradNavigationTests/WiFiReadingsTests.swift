@@ -30,6 +30,20 @@ final class WiFiReadingsTests: XCTestCase {
         XCTAssertEqual(reading.security, "WPA2 Personal")
     }
 
+    func testTrafficUsesElapsedTimeAndRejectsResetCountersAndNetworkChanges() {
+        var first = WiFiReadings.read(route: "Wi-Fi", radio: Radio())
+        first.counters = .init(received: 100, sent: 50, uptime: 10)
+        var next = first
+        next.counters = .init(received: 1_000_100, sent: 500_050, uptime: 12)
+        XCTAssertEqual(next.traffic(since: first)?.down, 4)
+        XCTAssertEqual(next.traffic(since: first)?.up, 2)
+        next.networkName = "another network"
+        XCTAssertNil(next.traffic(since: first))
+        next.networkName = first.networkName
+        next.counters = .init(received: 0, sent: 100, uptime: 13)
+        XCTAssertNil(next.traffic(since: first))
+    }
+
     func testCoreWLANUnavailableSentinelsStayMissing() {
         let reading = WiFiReadings.read(route: "Wi-Fi", radio: Radio(signal: 0, noise: 0, rate: 0))
         XCTAssertNil(reading.signalDBm)

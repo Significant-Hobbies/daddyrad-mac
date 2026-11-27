@@ -1,4 +1,5 @@
 import CoreWLAN
+import Darwin
 import Foundation
 import Network
 
@@ -32,6 +33,18 @@ struct WiFiReadings: Sendable {
     var channelWidthMHz: Int?
     var transmitMbps: Double?
     var security: String?
+    var counters: WiFiByteCounts?
+
+    func traffic(since previous: WiFiReadings?) -> (down: Double, up: Double)? {
+        guard let previous, state == .connected, previous.state == .connected,
+              interfaceName == previous.interfaceName, networkName == previous.networkName,
+              channel == previous.channel, let a = previous.counters, let b = counters,
+              b.received >= a.received, b.sent >= a.sent else { return nil }
+        let seconds = b.uptime - a.uptime
+        guard seconds >= 0.2, seconds <= 10 else { return nil }
+        let factor = 8 / seconds / 1_000_000
+        return (Double(b.received - a.received) * factor, Double(b.sent - a.sent) * factor)
+    }
 
     var signalToNoiseDB: Int? {
         guard let signalDBm, let noiseDBm else { return nil }
@@ -64,7 +77,11 @@ struct WiFiReadings: Sendable {
     }
 
     private static func read(_ path: NWPath) -> WiFiReadings {
-        read(route: routeDescription(path), radio: CWWiFiClient.shared().interface())
+        var reading = read(route: routeDescription(path), radio: CWWiFiClient.shared().interface())
+        if reading.state == .connected, let name = reading.interfaceName {
+            reading.counters = WiFiByteCounts.read(name)
+        }
+        return reading
     }
 
     static func read(route: String, radio: WiFiRadio?) -> WiFiReadings {
@@ -143,6 +160,38 @@ struct WiFiReadings: Sendable {
             let active = types.filter { path.usesInterfaceType($0.0) }.map(\.1)
             return active.isEmpty ? "Available" : active.joined(separator: " + ")
         @unknown default: return "Unavailable"
+        }
+    }
+}
+
+struct WiFiByteCounts: Sendable {
+    let received: UInt64
+    let sent: UInt64
+    let uptime: Double
+
+    static func read(_ interface: String) -> Self? {
+        let index = if_nametoindex(interface)
+        guard index > 0 else { return nil }
+        var mib = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, Int32(index)]
+        var length = 0
+        guard sysctl(&mib, 6, nil, &length, nil, 0) == 0, length > 0 else { return nil }
+        var bytes = Data(count: length)
+        return bytes.withUnsafeMutableBytes { buffer in
+            guard sysctl(&mib, 6, buffer.baseAddress, &length, nil, 0) == 0 else { return nil }
+            var offset = 0
+            while offset + 4 <= length {
+                let size = Int(buffer.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
+                guard size >= 4, offset + size <= length else { break }
+                if buffer[offset + 3] == RTM_IFINFO2, size >= MemoryLayout<if_msghdr2>.size {
+                    let header = buffer.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
+                    if UInt32(header.ifm_index) == index {
+                        return Self(received: header.ifm_data.ifi_ibytes, sent: header.ifm_data.ifi_obytes,
+                                    uptime: ProcessInfo.processInfo.systemUptime)
+                    }
+                }
+                offset += size
+            }
+            return nil
         }
     }
 }

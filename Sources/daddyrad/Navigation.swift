@@ -19,11 +19,11 @@ enum Workspace: String, CaseIterable, Identifiable {
     var shortcuts: Set<String> {
         switch self {
         case .overview: ["overview"]
-        case .storage: ["cleanup", "worktrees"]
-        case .performance: ["culprits", "processes"]
+        case .storage: ["cleanup", "worktrees", "explore"]
+        case .performance: ["culprits", "diagnose", "processes"]
         case .network: ["wifi"]
-        case .agents: ["usage", "skills"]
-        case .browser: ["attention", "blocking"]
+        case .agents: ["usage", "skills", "memory", "projects"]
+        case .browser: ["attention", "history", "tabs", "blocking"]
         }
     }
 
@@ -108,6 +108,7 @@ struct WorkspaceSidebar: View {
         palette.mutedForeground = Color(white: 0.75)
         return palette
     }()
+    @State private var browsingTools = false
     @State private var hovered: String?
 
     var body: some View {
@@ -137,6 +138,36 @@ struct WorkspaceSidebar: View {
                     }
                 }.padding(.bottom, 16)
             }
+            Divider()
+            Button("Browse all tools", systemImage: "square.grid.2x2") { browsingTools = true }
+                .buttonStyle(.plain).padding(.vertical, 12)
+                .sheet(isPresented: $browsingTools) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack {
+                            Text("All tools").font(.title2.bold())
+                            Spacer()
+                            Button("Done") { browsingTools = false }.keyboardShortcut(.cancelAction)
+                        }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 20) {
+                                ForEach(Workspace.allCases) { workspace in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Label(workspace.rawValue, systemImage: workspace.symbol).font(.headline)
+                                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), alignment: .leading) {
+                                            ForEach(workspace.tools) { tool in
+                                                SMSidebarTool(tool.title, selected: nav.selected == tool) {
+                                                    browsingTools = false
+                                                    nav.open(tool)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }.padding(20).frame(width: 540, height: 470)
+                        .preferredColorScheme(.dark)
+                }
         }.padding(.horizontal, 14).background(Color(white: 0.10))
             .environment(\.smPalette, Self.palette)
     }
