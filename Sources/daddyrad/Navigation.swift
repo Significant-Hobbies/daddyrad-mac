@@ -94,69 +94,104 @@ struct Destination: Identifiable, Hashable {
 
 struct WorkspaceSidebar: View {
     @ObservedObject var nav: Navigation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered: String?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 11) {
                 Text("DR").font(.system(size: 15, weight: .heavy)).foregroundStyle(.black)
                     .frame(width: 34, height: 34).background(.white, in: RoundedRectangle(cornerRadius: 8))
                 Text("daddyrad").font(.system(size: 19, weight: .semibold)).tracking(-0.7)
-            }.padding(.top, 16)
-            HStack {
+            }.padding(.top, 16).padding(.bottom, 18)
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Find a tool…", text: $nav.query).textFieldStyle(.plain)
-            }.padding(8).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityLabel("Find a tool")
+            }.padding(.horizontal, 10).frame(height: 32)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.bottom, 16)
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(Workspace.allCases) { workspace in
-                        let tools = workspace.tools.filter { nav.query.isEmpty || ($0.title + " " + workspace.rawValue).localizedCaseInsensitiveContains(nav.query) }
-                        if !tools.isEmpty {
-                            let open = nav.expanded.contains(workspace) || !nav.query.isEmpty
-                            Button {
-                                nav.query = ""
-                                nav.toggle(workspace)
-                            } label: {
-                                HStack {
-                                    Image(systemName: workspace.symbol).frame(width: 19)
-                                    Text(workspace.rawValue).fontWeight(.semibold)
-                                    Spacer()
-                                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2)
-                                }.padding(.vertical, 8).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
-                            if open {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    let visible = tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }
-                                    ForEach(visible) { item in
-                                        Button { nav.open(item) } label: {
-                                            Text(item.title).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
-                                                .padding(.horizontal, 9).padding(.vertical, 6)
-                                                .background(nav.selected == item ? Color.white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                                        }.buttonStyle(.plain).accessibilityAddTraits(nav.selected == item ? .isSelected : [])
-                                    }
-                                    let more = tools.filter { !workspace.shortcuts.contains($0.key) }
-                                    if nav.query.isEmpty && !more.isEmpty {
-                                        Menu {
-                                            ForEach(more) { item in
-                                                Button(item.title) { nav.open(item) }
-                                            }
-                                        } label: {
-                                            Label("More tools", systemImage: "ellipsis.circle")
-                                                .font(.system(size: 12))
-                                                .foregroundStyle(.secondary)
-                                                .padding(.horizontal, 9).padding(.vertical, 6)
-                                        }
-                                        .menuStyle(.borderlessButton)
-                                        .fixedSize()
-                                        .accessibilityLabel("More " + workspace.rawValue.lowercased() + " tools")
-                                    }
-                                }.padding(.leading, 18)
-                            }
+                        let tools = workspace.tools.filter(matches)
+                        if !tools.isEmpty { section(workspace, tools: tools) }
+                    }
+                    if !Workspace.allCases.flatMap(\.tools).contains(where: matches) {
+                        Text("No matching tools").foregroundStyle(.secondary).padding(8)
+                    }
+                }.padding(.bottom, 16)
+            }
+        }.padding(.horizontal, 14).background(Color(white: 0.10))
+    }
+
+    private func matches(_ item: Destination) -> Bool {
+        nav.query.isEmpty || (item.title + " " + item.workspace.rawValue).localizedCaseInsensitiveContains(nav.query)
+    }
+
+    private func section(_ workspace: Workspace, tools: [Destination]) -> some View {
+        let home = workspace == .overview
+        let open = !home && (nav.expanded.contains(workspace) || !nav.query.isEmpty)
+        let extra = workspace.tools.filter { !workspace.shortcuts.contains($0.key) }
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 2) {
+                Button {
+                    if home { nav.open(.home) }
+                    else {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                            nav.query = ""
+                            nav.toggle(workspace)
                         }
                     }
-                    if !nav.query.isEmpty && !Workspace.allCases.flatMap(\.tools).contains(where: { ($0.title + " " + $0.workspace.rawValue).localizedCaseInsensitiveContains(nav.query) }) {
-                        Text("No matching tools").foregroundStyle(.secondary).padding(.top)
-                    }
-                }.padding(.trailing, 3)
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: workspace.symbol).frame(width: 17)
+                        Text(workspace.rawValue).font(.system(size: 13, weight: .semibold))
+                        Spacer(minLength: 2)
+                        if !home {
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                                .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
+                        }
+                    }.padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .background(fill(workspace.rawValue, selected: home && nav.selected == .home), in: RoundedRectangle(cornerRadius: 6))
+                    .onHover { track($0, id: workspace.rawValue) }
+                    .accessibilityValue(home ? "" : open ? "Expanded" : "Collapsed")
+                    .accessibilityAddTraits(home && nav.selected == .home ? .isSelected : [])
+                if open && nav.query.isEmpty && !extra.isEmpty {
+                    Menu {
+                        ForEach(extra) { item in Button(item.title) { nav.open(item) } }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 25, height: 28).contentShape(Rectangle())
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .foregroundStyle(.secondary)
+                        .help("More " + workspace.rawValue.lowercased() + " tools")
+                        .accessibilityLabel("More " + workspace.rawValue.lowercased() + " tools")
+                }
             }
-        }.padding(.horizontal, 16).background(Color(white: 0.10))
+            if open {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }) { item in
+                        Button { nav.open(item) } label: {
+                            Text(item.title).font(.system(size: 12))
+                                .foregroundStyle(nav.selected == item ? Color.primary : Color(white: 0.75))
+                                .padding(.horizontal, 9).frame(maxWidth: .infinity, minHeight: 27, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .background(fill(item.id, selected: nav.selected == item), in: RoundedRectangle(cornerRadius: 5))
+                            .onHover { track($0, id: item.id) }
+                            .accessibilityAddTraits(nav.selected == item ? .isSelected : [])
+                    }
+                }.padding(.leading, 25).padding(.bottom, 5)
+            }
+        }
+    }
+
+    private func fill(_ id: String, selected: Bool) -> Color {
+        .white.opacity(selected ? 0.10 : hovered == id ? 0.055 : 0)
+    }
+
+    private func track(_ inside: Bool, id: String) {
+        if inside { hovered = id } else if hovered == id { hovered = nil }
     }
 }
