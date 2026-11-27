@@ -18,7 +18,7 @@ struct AgentAccessView: View {
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Toggle("Allow local AI agents", isOn: Binding(get: { agents.enabled }, set: { agents.setEnabled($0) }))
-                        .tint(Tints.mint).font(.headline)
+                        .tint(AppColors.ink).font(.headline)
                     Text(agents.listening ? "Listening locally for Codex OAuth and the private stdio bridge." : "Off. Nothing listens until you turn this on.")
                         .foregroundStyle(Tints.secondaryText)
                     Text("Each client needs your approval. File contents are never exposed. Every removal stays in native review until you decide.")

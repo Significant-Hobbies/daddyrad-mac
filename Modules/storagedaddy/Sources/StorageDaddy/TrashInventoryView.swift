@@ -161,7 +161,7 @@ struct TrashInventoryView: View {
         }
         .onDisappear { inventory.cancel() }
         .padding(14)
-        .background(Tints.mint.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Tints.mint.opacity(0.22)))
+        .background(AppColors.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColors.ink.opacity(0.22)))
     }
 }

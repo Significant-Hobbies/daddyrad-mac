@@ -32,6 +32,7 @@ extension EnvironmentValues {
 
 /// One cached sprite sheet supplies all decorative page artwork.
 struct DoodleArt: View {
+    @Environment(\.colorScheme) private var colorScheme
     let topic: DoodleTopic
     @Environment(\.storageArtworkDirectory) private var artworkDirectory
     var body: some View {
@@ -42,14 +43,15 @@ struct DoodleArt: View {
                     .offset(x: -CGFloat(topic.rawValue % 3) * g.size.width,
                             y: -CGFloat(topic.rawValue / 3) * g.size.height)
             }
-        }.environment(\.layoutDirection, .leftToRight).clipped().allowsHitTesting(false).accessibilityHidden(true)
+        }.environment(\.layoutDirection, .leftToRight).clipped().blendMode(colorScheme == .dark ? .lighten : .normal).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
 struct WelcomeIllustration: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.storageArtworkDirectory) private var artworkDirectory
     var body: some View {
-        if let image = StorageArtwork.image("Welcome", directory: artworkDirectory) { Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true) }
+        if let image = StorageArtwork.image("Welcome", directory: artworkDirectory) { Image(nsImage: image).resizable().scaledToFit().blendMode(colorScheme == .dark ? .lighten : .normal).accessibilityHidden(true) }
     }
 }
 
@@ -71,8 +73,8 @@ struct ScanWelcomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack {
-                    Label("welcome to storagedaddy", systemImage: "sparkle").accessibilityLabel("Welcome to storagedaddy")
-                        .font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(Tints.mint)
+                    Label("Disk explorer", systemImage: "internaldrive")
+                        .font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(Tints.secondaryText)
                     Spacer()
                     if let later { Button("explore tools first", action: later).accessibilityLabel("Explore tools first").font(.caption) }
                 }

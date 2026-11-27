@@ -67,7 +67,7 @@ struct ApplicationsView: View {
                     .textFieldStyle(.plain)
                     .accessibilityLabel("Search applications by name, path or category")
                 Toggle("Group by category", isOn: $groupByCategory)
-                    .toggleStyle(.checkbox).tint(Tints.mint).font(.caption).fixedSize()
+                    .toggleStyle(.checkbox).tint(AppColors.ink).font(.caption).fixedSize()
                     .help("Group installed apps by category. Turn off to compare all apps in one list.")
                 if !searchText.isEmpty {
                     Button("clear") { searchText = "" }.accessibilityLabel("Clear")
@@ -76,7 +76,7 @@ struct ApplicationsView: View {
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Tints.mint.opacity(0.28)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppColors.ink.opacity(0.28)))
             if applications.loading && applications.apps.isEmpty {
                 StorageEmptyView("Finding installed apps…", systemImage: "app.dashed", description: Text("Reading app locations without scanning the selected folder."))
             } else if applications.apps.isEmpty {
@@ -147,7 +147,7 @@ struct ApplicationsView: View {
                     }
                     .padding(.vertical, 8)
                     .padding(.horizontal, 4)
-                    .overlay(alignment: .bottom) { Divider().overlay(Tints.mint.opacity(0.15)) }
+                    .overlay(alignment: .bottom) { Divider().overlay(AppColors.ink.opacity(0.15)) }
                 }
                             }
                         }
@@ -568,7 +568,7 @@ struct CleanupView: View {
                     }
                 }
             }.font(.caption).padding(.leading, 72).padding(.trailing, 16).padding(.bottom, 14)
-        }.background(Tints.mint.opacity(0.045)).help(path).accessibilityElement(children: .contain)
+        }.background(AppColors.ink.opacity(0.045)).help(path).accessibilityElement(children: .contain)
     }
 
     private func cleanupControls(permanentIDs: Set<Int>) -> some View {

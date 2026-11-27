@@ -519,7 +519,7 @@ struct DashboardView: View {
                         if device.isSolidState {
                             Text("SSD").font(.caption2)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Tints.mint.opacity(0.12), in: Capsule())
+                                .background(AppColors.ink.opacity(0.12), in: Capsule())
                         }
                         Spacer()
                         if let health {

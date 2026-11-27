@@ -81,7 +81,7 @@ struct SavedHistoryView: View {
                                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(Tints.mint)
                                 }.padding(.vertical, 16).contentShape(Rectangle())
                             }.buttonStyle(.plain)
-                            Divider().overlay(Tints.mint.opacity(0.18))
+                            Divider().overlay(AppColors.ink.opacity(0.18))
                         }
                     }
                     ListPagination(page: $page, total: m.savedSnapshots.count, pageSize: 12, noun: "snapshots")

@@ -282,6 +282,6 @@ struct ScanScheduleSettingsView: View {
                     .font(.caption).foregroundStyle(Tints.secondaryText).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }.padding(28)
-        }.tint(Tints.mint).buttonStyle(SMMacButtonStyle(.secondary)).background(AppColors.canvas).foregroundStyle(AppColors.ink)
+        }.tint(AppColors.ink).buttonStyle(SMMacButtonStyle(.secondary)).background(AppColors.canvas).foregroundStyle(AppColors.ink)
     }
 }

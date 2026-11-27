@@ -184,7 +184,7 @@ struct AISessionsView: View {
                     .textFieldStyle(.plain)
                     .padding(9)
                     .frame(minWidth: 180, maxWidth: 300)
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Tints.mint.opacity(0.38)))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(AppColors.ink.opacity(0.38)))
                     .accessibilityLabel("Search AI sessions by project, provider, session ID or filename")
                 Text("Provider").font(.caption).foregroundStyle(Tints.secondaryText)
                 Button("all") { provider = nil }.accessibilityLabel("All").buttonStyle(SMMacButtonStyle((provider == nil) ? .primary : .secondary))
@@ -330,7 +330,7 @@ struct AISessionsView: View {
         .padding(.vertical, 11)
         .padding(.horizontal, 4)
         .background((session.provider == .claude ? Tints.coral : Tints.electricBlue).opacity(0.025))
-        .overlay(alignment: .bottom) { Divider().overlay(Tints.mint.opacity(0.15)) }
+        .overlay(alignment: .bottom) { Divider().overlay(AppColors.ink.opacity(0.15)) }
     }
 
     private func projectName(_ session: AISessionRecord) -> String {

@@ -3,15 +3,15 @@ import SaaSMakerUI
 
 enum PerformanceTheme {
     // Daddy series: exact StorageDaddy Tints and app-owned black surfaces.
-    static let fog = DaddyPalette.canvas
-    static let surface = DaddyPalette.canvas
-    static let ink = Color(red: 0.94, green: 0.96, blue: 0.95)
-    static let secondaryInk = Color(red: 0.59, green: 0.64, blue: 0.61)
+    static let fog = Color(white: 0.08)
+    static let surface = Color(white: 0.12)
+    static let ink = Color(white: 0.94)
+    static let secondaryInk = Color(white: 0.66)
     static let coral = DaddyPalette.coral
     static let coralWash = coral.opacity(0.12)
     static let mintInk = DaddyPalette.mint
     static let mint = mintInk.opacity(0.18)
-    static let action = mintInk
+    static let action = Color(white: 0.94)
     static let blue = DaddyPalette.blue
     static let cyan = DaddyPalette.cyan
     static let amber = DaddyPalette.amber
@@ -20,10 +20,10 @@ enum PerformanceTheme {
     /// Library roles with Daddy surfaces and measured-evidence semantics.
     static let palette: SMPalette = {
         var palette = SMPalette.ink.dark.brand(
-            Color(.sRGB, red: 107 / 255, green: 201 / 255, blue: 158 / 255, opacity: 1),
+            action,
             foreground: .black)
         palette.background = fog
-        palette.surface = Color(red: 0.025, green: 0.032, blue: 0.028)
+        palette.surface = surface
         palette.card = surface
         palette.foreground = ink
         palette.mutedForeground = secondaryInk
@@ -32,7 +32,7 @@ enum PerformanceTheme {
         palette.success = mintInk
         palette.warning = amber
         palette.destructive = coral
-        palette.accent = mintInk.opacity(0.11)
+        palette.accent = palette.foreground.opacity(0.11)
         palette.radius = 10
         palette.displayFont = "Figtree"
         palette.input = divider

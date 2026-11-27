@@ -4,12 +4,12 @@ import SwiftUI
 import SaaSMakerUI
 
 enum DaddyTheme {
-    static let canvas = DaddyPalette.canvas
-    static let panel = DaddyPalette.canvas
-    static let raised = Color(red: 0.055, green: 0.075, blue: 0.066)
-    static let ink = Color(red: 0.94, green: 0.96, blue: 0.95)
+    static let canvas = Color(white: 0.08)
+    static let panel = Color(white: 0.12)
+    static let raised = Color(white: 0.14)
+    static let ink = Color(white: 0.94)
     static let line = Color.white.opacity(0.12)
-    static let muted = Color(red: 0.59, green: 0.64, blue: 0.61)
+    static let muted = Color(white: 0.66)
     static let mint = DaddyPalette.mint
     static let blue = DaddyPalette.blue
     static let amber = DaddyPalette.amber
@@ -17,7 +17,7 @@ enum DaddyTheme {
 
     /// Daddy identity over the library's dark preset; evidence keeps its own roles.
     static let palette: SMPalette = {
-        var palette = SMPalette.ink.dark.brand(mint, foreground: .black)
+        var palette = SMPalette.ink.dark.brand(ink, foreground: .black)
         palette.background = canvas
         palette.surface = panel
         palette.card = panel
@@ -31,7 +31,7 @@ enum DaddyTheme {
         palette.radius = 10
         palette.sansFont = "Figtree"
         palette.displayFont = "Figtree"
-        palette.accent = mint.opacity(0.11)
+        palette.accent = palette.foreground.opacity(0.11)
         palette.input = line
         palette.displayWeight = 600
         palette.displayTracking = -0.025
@@ -132,6 +132,7 @@ struct ContextDoodleArt: View {
             }
         }
         .clipped()
+        .blendMode(.lighten)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -158,7 +159,7 @@ struct ContextHeroArt: View {
     var body: some View {
         Group {
             if let image = Self.image {
-                Image(nsImage: image).resizable().scaledToFit()
+                Image(nsImage: image).resizable().scaledToFit().blendMode(.lighten)
             } else {
                 ContextDoodleArt(topic: .skills)
             }

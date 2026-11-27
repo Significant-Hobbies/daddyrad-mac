@@ -235,8 +235,8 @@ struct DeveloperView: View {
             }
         }
         .padding(16)
-        .background(Tints.mint.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tints.mint.opacity(0.22)))
+        .background(AppColors.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColors.ink.opacity(0.22)))
     }
     private var header: some View {
         HStack(alignment: .top) {
@@ -284,7 +284,7 @@ struct DeveloperView: View {
                             .frame(width: max(0, (proxy.size.width - CGFloat(max(0, m.developerGroups.filter { $0.allocatedBytes > 0 }.count - 1)) * 3) * CGFloat(item.allocatedBytes) / CGFloat(max(1, total))))
                     }
                 }
-            }.frame(height: 12).background(Tints.mint.opacity(0.15)).clipShape(RoundedRectangle(cornerRadius: 4))
+            }.frame(height: 12).background(AppColors.ink.opacity(0.15)).clipShape(RoundedRectangle(cornerRadius: 4))
                 .accessibilityLabel("Recognized developer storage: \(DiskFormat.bytes(total)). Category totals below.")
             HStack {
                 Label("Metadata only · no AI calls", systemImage: "lock.shield").foregroundStyle(Tints.secondaryText)
@@ -372,7 +372,7 @@ struct DeveloperView: View {
                                 .disabled(m.busy || m.monitoring || m.staged.contains(id))
                         }
                     }.padding(.vertical, 10).contextMenu { StorageItemMenu(node: scan.nodes[id]) }
-                    Divider().overlay(Tints.mint.opacity(0.15))
+                    Divider().overlay(AppColors.ink.opacity(0.15))
                 }
                 if group.rootIDs.count > 30 { Text("Showing the 30 largest of \(group.rootIDs.count.formatted()) matches.").font(.caption).foregroundStyle(Tints.secondaryText) }
             } else {

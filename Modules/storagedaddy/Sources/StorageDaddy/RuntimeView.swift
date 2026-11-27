@@ -277,7 +277,7 @@ struct RuntimeView: View {
             Text("GPU / VRAM and per-process disk I/O are unavailable in this view. Disk I/O above covers physical storage drivers.")
                 .font(.caption).foregroundStyle(Tints.secondaryText)
         }
-        .padding(28).background(AppColors.canvas).foregroundStyle(AppColors.ink).tint(Tints.mint)
+        .padding(28).background(AppColors.canvas).foregroundStyle(AppColors.ink).tint(AppColors.ink)
         .background(RuntimeVisibilityObserver(model: model).frame(width: 0, height: 0))
         .onChange(of: model.grouping) { _, _ in expandedGroups.removeAll() }
         .confirmationDialog(pendingAction.map { "\($0.force ? "Force quit" : "End") \($0.process.name) (PID \($0.process.id.pid))?" } ?? "End process?",
@@ -376,7 +376,7 @@ struct RuntimeView: View {
                     Text(runtimePercent(model.displayCPU(group.cpuPercent))).frame(width: 78, alignment: .trailing)
                     Text(group.residentBytes.map(runtimeBytes) ?? "—").frame(width: 100, alignment: .trailing)
                 }.monospacedDigit().padding(10).contentShape(Rectangle())
-                    .background(model.selectedID == group.representative.id ? Tints.mint.opacity(0.14) : AppColors.ink.opacity(0.025))
+                    .background(model.selectedID == group.representative.id ? AppColors.ink.opacity(0.14) : AppColors.ink.opacity(0.025))
             }.buttonStyle(.plain).help(group.members.count > 1 ? "Expand to inspect every process. Click to show the representative process." : "Show process details")
                 .contextMenu {
                     Button("Show Process Details") { showDetails(group.representative) }
@@ -400,7 +400,7 @@ struct RuntimeView: View {
                 Text(runtimePercent(model.displayCPU(process.cpuPercent))).frame(width: 78, alignment: .trailing)
                 Text(process.residentBytes.map(runtimeBytes) ?? "—").frame(width: 100, alignment: .trailing)
             }.monospacedDigit().padding(10).contentShape(Rectangle())
-                .background(model.selectedID == process.id ? Tints.mint.opacity(0.14) : AppColors.ink.opacity(0.025))
+                .background(model.selectedID == process.id ? AppColors.ink.opacity(0.14) : AppColors.ink.opacity(0.025))
         }.buttonStyle(.plain).contextMenu {
             Button("Show Details") { showDetails(process) }
             processActions(process)
@@ -485,7 +485,7 @@ private struct RuntimeTrendLine: View {
                     context.stroke(path, with: .color(Tints.mint), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                 }
             }
-        }.background(Tints.mint.opacity(0.035))
+        }.background(AppColors.ink.opacity(0.035))
     }
 }
 
@@ -499,7 +499,7 @@ private struct RuntimeTrendChart: View {
             HStack { Text(title).font(.caption).foregroundStyle(Tints.secondaryText); Spacer(); Text(currentValue).font(.caption).monospacedDigit() }
             RuntimeTrendLine(values: values, minimumCeiling: minimumCeiling).frame(height: 80)
                 .accessibilityLabel(title).accessibilityValue(currentValue)
-        }.padding(12).overlay(Rectangle().stroke(Tints.mint.opacity(0.15)))
+        }.padding(12).overlay(Rectangle().stroke(AppColors.ink.opacity(0.15)))
     }
 }
 
@@ -515,7 +515,7 @@ private struct RuntimeSummary: View {
             runtimeMetric("Disk read", value: runtimeRate(model.snapshot?.diskIO.read), hint: "Aggregate drivers")
             runtimeMetric("Disk write", value: runtimeRate(model.snapshot?.diskIO.write), hint: "Aggregate drivers")
             Spacer(minLength: 0)
-        }.padding(18).background(Tints.mint.opacity(0.055)).overlay(Rectangle().stroke(Tints.mint.opacity(0.2)))
+        }.padding(18).background(AppColors.ink.opacity(0.055)).overlay(Rectangle().stroke(AppColors.ink.opacity(0.2)))
     }
 }
 
@@ -677,7 +677,7 @@ struct DriveMonitoringView: View {
                 SMSectionHeader("Drive Monitoring", size: 26)
                 Text("Watch free space across local drives without scanning file contents. Events stay on this Mac.")
                     .foregroundStyle(Tints.secondaryText)
-                Toggle("Monitor free space", isOn: $model.monitoringEnabled).tint(Tints.mint)
+                Toggle("Monitor free space", isOn: $model.monitoringEnabled).tint(AppColors.ink)
                 Picker("Check frequency", selection: $model.monitoringIntervalMinutes) {
                     ForEach([1, 5, 10, 15, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
                 }.frame(maxWidth: 320).disabled(!model.monitoringEnabled)
@@ -800,7 +800,7 @@ private struct RuntimeWidgetView: View {
             if model.paused { Text("Process sampling paused").font(.caption2).foregroundStyle(Tints.yellow) }
             Text("GPU / per-process disk I/O unavailable on macOS").font(.caption2).foregroundStyle(Tints.secondaryText)
         }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(AppColors.ink).background(AppColors.canvas).preferredColorScheme(.dark).tint(Tints.mint)
+            .foregroundStyle(AppColors.ink).background(AppColors.canvas).preferredColorScheme(.dark).tint(AppColors.ink)
             .task { await model.refreshWidgetDrives() }
     }
 }

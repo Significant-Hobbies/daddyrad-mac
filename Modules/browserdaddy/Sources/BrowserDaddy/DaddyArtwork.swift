@@ -15,7 +15,7 @@ struct DaddyArtwork: View {
             } else if let image = Self.sheet {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
             }
-        }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+        }.clipped().blendMode(.lighten).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

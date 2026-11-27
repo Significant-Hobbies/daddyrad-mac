@@ -510,7 +510,7 @@ private struct MapHoverDetails: ViewModifier {
                     .padding(12)
                     .frame(maxWidth: 260, alignment: .leading)
                     .background(Color.black, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Tints.mint.opacity(0.6)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColors.ink.opacity(0.6)))
                     .padding(8)
                     .allowsHitTesting(false)
                 }

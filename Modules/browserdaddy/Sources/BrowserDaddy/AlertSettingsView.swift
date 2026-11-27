@@ -18,7 +18,7 @@ struct AlertSettingsView: View {
                            model.setAlertConfig(c) }))
                     .labelsHidden()
                     .accessibilityLabel("Notify on attention thresholds")
-                    .tint(BrowserTheme.mintInk)
+                    .tint(BrowserTheme.action)
             }
             if model.alertConfig.enabled {
                 capRow("Focused minutes per day", \.dailyMinutes)

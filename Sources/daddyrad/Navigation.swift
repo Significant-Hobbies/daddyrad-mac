@@ -14,6 +14,16 @@ enum Workspace: String, CaseIterable, Identifiable {
         }
     }
 
+    var shortcuts: Set<String> {
+        switch self {
+        case .overview: ["overview"]
+        case .storage: ["cleanup", "worktrees", "explore"]
+        case .performance: ["culprits", "diagnose", "processes"]
+        case .agents: ["usage", "skills", "projects"]
+        case .browser: ["attention", "tabs", "history"]
+        }
+    }
+
     var tools: [Destination] {
         let entries: [(String, String)]
         switch self {
@@ -109,14 +119,31 @@ struct WorkspaceSidebar: View {
                             }.buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
                             if open {
                                 VStack(alignment: .leading, spacing: 1) {
-                                    ForEach(tools) { item in
+                                    let visible = tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }
+                                    ForEach(visible) { item in
                                         Button { nav.open(item) } label: {
                                             Text(item.title).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
                                                 .padding(.horizontal, 9).padding(.vertical, 6)
                                                 .background(nav.selected == item ? Color.white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 5))
                                         }.buttonStyle(.plain).accessibilityAddTraits(nav.selected == item ? .isSelected : [])
                                     }
-                                }.padding(.leading, 9).overlay(alignment: .leading) { Divider() }.padding(.leading, 9)
+                                    let more = tools.filter { !workspace.shortcuts.contains($0.key) }
+                                    if nav.query.isEmpty && !more.isEmpty {
+                                        Menu {
+                                            ForEach(more) { item in
+                                                Button(item.title) { nav.open(item) }
+                                            }
+                                        } label: {
+                                            Label("More tools", systemImage: "ellipsis.circle")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(.secondary)
+                                                .padding(.horizontal, 9).padding(.vertical, 6)
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
+                                        .accessibilityLabel("More " + workspace.rawValue.lowercased() + " tools")
+                                    }
+                                }.padding(.leading, 18)
                             }
                         }
                     }
