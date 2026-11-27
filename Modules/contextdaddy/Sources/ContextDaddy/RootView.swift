@@ -57,18 +57,8 @@ struct RootView: View {
                     }
                     }
                     VStack(spacing: 0) {
-                        SMWorkspaceScopeBar(pageTitle, systemImage: pageIcon,
-                            detail: "Local to this Mac") {
-                            if embedded && !model.configurationHealth.issues.isEmpty {
-                                Button {
-                                    model.showEvidence(.diagnostics)
-                                } label: {
-                                    Label("\(model.configurationHealth.issues.count.formatted()) configuration \(model.configurationHealth.issues.count == 1 ? "issue" : "issues")",
-                                          systemImage: "exclamationmark.triangle")
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(model.configurationHealth.errorCount > 0 ? DaddyTheme.coral : DaddyTheme.amber)
-                            }
+                        if !embedded {
+                            SMWorkspaceScopeBar(pageTitle, systemImage: pageIcon, detail: "Local to this Mac") { EmptyView() }
                         }
                         Group {
                             if model.evidenceOpen {
@@ -88,8 +78,17 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
                 HStack(spacing: 8) {
-                    Image(systemName: "lock.shield").foregroundStyle(DaddyTheme.mint)
-                    Text("Private by design. Changes stay in your control.")
+                    if !embedded {
+                        Label("Private by design. Changes stay in your control.", systemImage: "lock.shield")
+                    } else if !model.configurationHealth.issues.isEmpty {
+                        Button {
+                            model.showEvidence(.diagnostics)
+                        } label: {
+                            Label("\(model.configurationHealth.issues.count.formatted()) configuration \(model.configurationHealth.issues.count == 1 ? "issue" : "issues")", systemImage: "exclamationmark.triangle")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(model.configurationHealth.errorCount > 0 ? DaddyTheme.coral : DaddyTheme.amber)
+                    }
                     Spacer(minLength: 12)
                     if model.isLoading { ProgressView().controlSize(.mini) }
                     Text(model.contextMenuStatus).lineLimit(1)

@@ -903,7 +903,7 @@ struct SkillLibraryView: View {
             TextField("Tags, separated by commas", text: Binding(get: { tags[skill.id, default: ""] }, set: {
                 tags[skill.id] = $0; UserDefaults.standard.set(tags, forKey: "skillLibraryTags")
             })).textFieldStyle(.roundedBorder)
-            Text("Tags and favorites stay in ContextDaddy.").font(.caption2).foregroundStyle(DaddyTheme.muted)
+            Text("Tags and favorites stay on this Mac.").font(.caption2).foregroundStyle(DaddyTheme.muted)
             Divider()
             SMDisplay("where this skill appears", size: 13).accessibilityLabel("Where this skill appears")
             ForEach(skill.exposures) { exposure in
@@ -1118,7 +1118,7 @@ struct SkillLibraryView: View {
     private var historySheet: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Change history & recovery").font(.title2.bold())
-            Text("Only changes made through ContextDaddy appear here. Restoring never overwrites newer edits.").foregroundStyle(DaddyTheme.muted)
+            Text("Only changes made through this workspace appear here. Restoring never overwrites newer edits.").foregroundStyle(DaddyTheme.muted)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if receipts.isEmpty { Text("No changes yet.") }
@@ -1240,7 +1240,7 @@ private struct SkillShareSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Share \(skill.name)").font(.title2.bold())
-            Text("Choose an agent and scope. ContextDaddy creates a link to the existing definition.").foregroundStyle(DaddyTheme.muted)
+            Text("Choose an agent and scope. The app creates a link to the existing definition.").foregroundStyle(DaddyTheme.muted)
             Picker("Agent", selection: $runtime) { ForEach(AgentRuntime.allCases) { Text($0.rawValue).tag($0) } }
             Toggle("Only inside a project", isOn: $projectOnly)
             if projectOnly {

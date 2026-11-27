@@ -9,7 +9,7 @@ struct PermissionsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                BrowserPageHeader(title: "Permissions", subtitle: "Choose what BrowserDaddy can read and collect.", icon: "lock.shield")
+                BrowserPageHeader(title: "Permissions", subtitle: "Choose which browser folders and activity to share.", icon: "lock.shield")
                 access
                 automation
                 collection
@@ -31,7 +31,7 @@ struct PermissionsView: View {
         BrowserBand(label: "HISTORY",
                     subtitle: "Read-only access to browser folders you choose") {
             VStack(alignment: .leading, spacing: 13) {
-                Text("BrowserDaddy does not need Full Disk Access. Connect only the "
+                Text("Full Disk Access is optional for the wider app and unnecessary for browser history. Connect only the "
                      + "browser folders you want archived. Access is read-only and revocable; "
                      + "disconnecting a folder stops future reads but keeps existing archive rows.")
                     .font(.callout).foregroundStyle(BrowserTheme.secondaryInk)

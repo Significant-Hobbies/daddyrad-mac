@@ -457,7 +457,7 @@ struct RootView: View {
 
     private var statusBar: some View {
         HStack(spacing: 14) {
-            Text(statusText).lineLimit(1)
+            if !embedded { Text(statusText).lineLimit(1) }
             if let last = model.extractLog.last {
                 Text(last).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(last.hasPrefix("✗")
@@ -478,7 +478,7 @@ struct RootView: View {
             SMStatusPill(model.watcher.isRunning ? "watching focus" : "watcher off",
                          tone: model.watcher.isRunning ? .success : .danger)
                 .accessibilityLabel(model.watcher.isRunning ? "Watching focus" : "Watcher off")
-            Text("Local archive · optional external tagging").foregroundStyle(BrowserTheme.secondaryInk)
+            if !embedded { Text("Local archive · optional external tagging").foregroundStyle(BrowserTheme.secondaryInk) }
         }
         .font(.caption).padding(10)
     }

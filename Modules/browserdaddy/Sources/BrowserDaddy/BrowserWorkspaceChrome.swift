@@ -64,22 +64,27 @@ struct BrowserWorkspaceChrome<Content: View, Footer: View>: View {
                         }
                     }
                     VStack(spacing: 0) {
-                        SMWorkspaceScopeBar(workspace.rawValue, systemImage: workspace.icon,
-                                            detail: scopeDetail) {
-                            if workspace != .blocking {
-                                Button { model.runExtract() } label: {
-                                    Label(model.extracting ? "Syncing…" : "Sync history", systemImage: "arrow.triangle.2.circlepath")
+                        if !embedded {
+                            SMWorkspaceScopeBar(workspace.rawValue, systemImage: workspace.icon,
+                                                detail: scopeDetail) {
+                                if workspace != .blocking {
+                                    Button { model.runExtract() } label: {
+                                        Label(model.extracting ? "Syncing…" : "Sync history", systemImage: "arrow.triangle.2.circlepath")
+                                    }
+                                    .buttonStyle(SMMacButtonStyle(.quiet))
+                                    .disabled(model.extracting || reviewOnly)
                                 }
-                                .buttonStyle(SMMacButtonStyle(.quiet))
-                                .disabled(model.extracting || reviewOnly)
                             }
                         }
-                        content.disabled(reviewOnly).allowsHitTesting(!reviewOnly)
+                        content.environment(\.showsBrowserSync, embedded && [.history, .dashboard].contains(workspace))
+                            .disabled(reviewOnly).allowsHitTesting(!reviewOnly)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                Rectangle().fill(BrowserTheme.divider).frame(height: 1)
-                footer.frame(maxWidth: .infinity, alignment: .leading)
+                if !embedded || workspace != .blocking {
+                    Rectangle().fill(BrowserTheme.divider).frame(height: 1)
+                    footer.frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }

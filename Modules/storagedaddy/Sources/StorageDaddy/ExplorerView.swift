@@ -26,7 +26,7 @@ struct ExplorerView: View {
             if !embedded { sidebar }
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if !(embedded && m.workspace == .cleanup && m.isFindingStorageCulprits) { scopeBar }
+                    if !embedded || (m.workspace == .explore && m.scan != nil) { scopeBar }
                     if m.busy { HStack { ProgressView().controlSize(.small).tint(Tints.cyan); Text(m.progress).lineLimit(1); Spacer(); Button("cancel") { m.cancel() }.accessibilityLabel("Cancel") }.padding(12).background(AppColors.canvas) }
                     if !m.busy, m.exclusionResultsStale {
                         HStack {
@@ -59,31 +59,33 @@ struct ExplorerView: View {
                     else if m.isScanning, (m.workspace == .explore && m.storageSection == .explore) || (embedded && m.workspace.requiresScan), let live = m.liveProgress { LiveScanView(progress: live) }
                     else if m.scan == nil, m.workspace.requiresScan || m.workspace == .explore { emptyState }
                     else { content }
-                    Divider().overlay(Tints.secondaryText.opacity(0.18))
-                    HStack(spacing: 14) {
-                        if !(m.busy && m.workspace == .cleanup) { Text(statusText).lineLimit(1) }
-                        Spacer()
-                        if m.workspace == .explore, !m.busy, m.scan != nil, let rss = m.scanPeakRSS {
-                            Text("Peak RSS \(DiskFormat.bytes(Int64(clamping: rss)))")
-                                .monospacedDigit().foregroundStyle(Tints.secondaryText)
-                                .help("App memory sampled every 50 ms during the scan and analysis. Includes the interface and retained results; brief spikes may be missed.")
-                        }
-                        if m.workspace == .explore, m.busy, let live = m.liveProgress {
-                            Text(SpeedFormat.entriesPerSecond(entries: live.entries, elapsed: live.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.mint)
-                            Text(processDiskReadRateText(bytesRead: live.processDiskReadBytes, elapsed: live.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.secondaryText)
-                                .help(processDiskReadRateHelp)
-                        } else if m.workspace == .explore, let scan = m.scan {
-                            Text(SpeedFormat.entriesPerSecond(entries: scan.nodes.count, elapsed: scan.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.mint)
-                            Text(processDiskReadRateText(bytesRead: scan.processDiskReadBytes, elapsed: scan.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.secondaryText)
-                                .help(processDiskReadRateHelp)
-                        }
-                        if embedded, let scan = m.scan, scan.skipped > 0 { skippedDetails(scan) }
-                        Text("On-device only").foregroundStyle(Tints.secondaryText)
-                    }.font(.custom(DaddyTheme.palette.sansFont, size: 10)).lineLimit(1).padding(.horizontal, 24).frame(height: 30)
+                    if !embedded || (m.workspace == .explore && m.scan != nil) || (m.workspace.requiresScan && (m.scan?.skipped ?? 0) > 0) {
+                        Divider().overlay(Tints.secondaryText.opacity(0.18))
+                        HStack(spacing: 14) {
+                            if !(m.busy && m.workspace == .cleanup) { Text(statusText).lineLimit(1) }
+                            Spacer()
+                            if m.workspace == .explore, !m.busy, m.scan != nil, let rss = m.scanPeakRSS {
+                                Text("Peak RSS \(DiskFormat.bytes(Int64(clamping: rss)))")
+                                    .monospacedDigit().foregroundStyle(Tints.secondaryText)
+                                    .help("App memory sampled every 50 ms during the scan and analysis. Includes the interface and retained results; brief spikes may be missed.")
+                            }
+                            if m.workspace == .explore, m.busy, let live = m.liveProgress {
+                                Text(SpeedFormat.entriesPerSecond(entries: live.entries, elapsed: live.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.mint)
+                                Text(processDiskReadRateText(bytesRead: live.processDiskReadBytes, elapsed: live.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.secondaryText)
+                                    .help(processDiskReadRateHelp)
+                            } else if m.workspace == .explore, let scan = m.scan {
+                                Text(SpeedFormat.entriesPerSecond(entries: scan.nodes.count, elapsed: scan.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.mint)
+                                Text(processDiskReadRateText(bytesRead: scan.processDiskReadBytes, elapsed: scan.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.secondaryText)
+                                    .help(processDiskReadRateHelp)
+                            }
+                            if embedded, let scan = m.scan, scan.skipped > 0 { skippedDetails(scan) }
+                            if !embedded { Text("On-device only").foregroundStyle(Tints.secondaryText) }
+                        }.font(.custom(DaddyTheme.palette.sansFont, size: 10)).lineLimit(1).padding(.horizontal, 24).frame(height: 30)
+                    }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if inspector, !m.busy, m.scan != nil, m.workspace == .explore, m.storageSection == .explore {
                     Divider().overlay(Tints.secondaryText.opacity(0.18)); InspectorView().frame(width: 250)
@@ -170,6 +172,7 @@ struct ExplorerView: View {
     }
     private var accessIntroduction: some View {
         ScanWelcomeView(
+            embedded: embedded,
             canFindCulprits: m.canStartDeveloperCleanup,
             findCulprits: { accessIntroductionSeen = true; m.showWelcome = false; m.openSpaceTarget($0) },
             scanDisk: { accessIntroductionSeen = true; m.showWelcome = false; choosingDisk = true },
@@ -330,6 +333,7 @@ struct ExplorerView: View {
 
     private var scanWelcome: some View {
         ScanWelcomeView(
+            embedded: embedded,
             canFindCulprits: m.canStartDeveloperCleanup,
             findCulprits: { m.openSpaceTarget($0) },
             scanDisk: { choosingDisk = true },

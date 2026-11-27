@@ -30,7 +30,7 @@ struct PluginActionSheet: View {
                         Text(([plan.executable] + plan.arguments).joined(separator: " ")).font(.caption.monospaced()).textSelection(.enabled)
                         Text("The owner may update its settings and registration. No dependency pruning or custom cache deletion is requested.").font(.caption).foregroundStyle(DaddyTheme.muted)
                     } else {
-                        Text("Use the owning manager from ContextDaddy. Preview the exact action and scope before applying.")
+                        Text("Use the plugin’s own manager. Preview the exact action and scope before applying.")
                         Picker("Action", selection: $action) {
                             ForEach(entry.owner == .claude ? PluginAction.allCases : [.uninstall]) { Text($0.rawValue).tag($0) }
                         }

@@ -50,20 +50,13 @@ struct DashboardView: View {
                     .accessibilityIdentifier("workspace-sidebar")
             }
             VStack(spacing: 0) {
-                SMWorkspaceScopeBar(LivePage(rawValue: destination) == nil ? "Investigation" : "Live diagnostics",
-                                    systemImage: "waveform.path.ecg", detail: "Local to this Mac") {
-                    if embedded {
-                        Picker("Symptom", selection: $model.selectedSymptom) {
-                            ForEach(ReportedSymptom.allCases, id: \.self) { Text(symptomLabel($0)).tag($0) }
-                        }.fixedSize().disabled(model.isRecording)
-                        Button("Feels slow now") {
-                            destination = "Diagnose"
-                            model.markSlowMoment()
-                        }.disabled(model.isRecording)
+                if !embedded {
+                    SMWorkspaceScopeBar(LivePage(rawValue: destination) == nil ? "Investigation" : "Live diagnostics",
+                                        systemImage: "waveform.path.ecg", detail: "Local to this Mac") {
+                        Button("Find CPU & RAM culprits") { showingLeaders = true }
+                            .buttonStyle(SMMacButtonStyle(.primary))
+                            .accessibilityIdentifier("find-resource-culprits")
                     }
-                    Button("Find CPU & RAM culprits") { showingLeaders = true }
-                        .buttonStyle(SMMacButtonStyle(.primary))
-                        .accessibilityIdentifier("find-resource-culprits")
                 }
             ZStack {
                 if let page = LivePage(rawValue: destination) {
@@ -130,6 +123,16 @@ struct DashboardView: View {
                             }
                           }
                         }.padding(.horizontal, 30).padding(.top, 24)
+                        if embedded {
+                            HStack {
+                                Picker("Symptom", selection: $model.selectedSymptom) {
+                                    ForEach(ReportedSymptom.allCases, id: \.self) { Text(symptomLabel($0)).tag($0) }
+                                }.fixedSize()
+                                Button("Record slowdown") { model.markSlowMoment() }
+                                    .buttonStyle(SMMacButtonStyle(.primary))
+                                Spacer()
+                            }.disabled(model.isRecording).padding(.horizontal, 30).padding(.top, 8)
+                        }
                         AppResponseSettingsView(live: live).padding(.horizontal, 30).padding(.vertical, 10)
                         if let error = model.errorMessage, model.report != nil {
                             Text(error).font(.callout).foregroundStyle(PerformanceTheme.coral).padding(.horizontal, 30)

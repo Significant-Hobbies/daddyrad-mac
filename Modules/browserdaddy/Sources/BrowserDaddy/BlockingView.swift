@@ -260,7 +260,7 @@ struct BlockingView: View {
                 Text("The filter checks domain names supplied by macOS without inspecting page content or looking up categories online. Connections without an identifiable domain, including IP-only and local app connections, pass through. Existing connections may continue until closed.")
                 Text("The filter applies to identifiable connections in regular and private windows, and other apps. It does not save visited domains, URLs or a blocked-visit log.")
                 Text("Sites missing from the category lists, and adult content on shared sites, may remain accessible. Unidentified destinations are allowed so ordinary networking keeps working. Encrypted DNS, browser networking, VPNs and connection reuse can limit coverage.")
-                Text("A device administrator can disable or remove the system extension through macOS or Recovery. BrowserDaddy does not change those operating-system controls.")
+                Text("A device administrator can disable or remove the system extension through macOS or Recovery. These operating-system controls remain available.")
                 Text("Cross-browser protection has not been verified on this Mac. Saved rule changes are sent to macOS when the filter is configured. Delivery and enforcement require runtime verification.")
                 Divider()
                 Text("Schedules follow this Mac’s local clock and time zone. Days identify the start of a window; overnight windows end the following day. After adding a rule, close and reopen existing tabs or connections so the filter can track them. Active scheduled connections are checked every second.")
@@ -278,7 +278,7 @@ struct BlockingView: View {
     private var protectionCheckBand: some View {
         SMCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Only when you click Check protection, BrowserDaddy sends one HTTPS HEAD request to each destination below. These hosts receive your IP address and standard connection metadata. No browsing history is read or sent; responses are not saved.")
+                Text("Only when you click Check protection, the app sends one HTTPS HEAD request to each destination below. These hosts receive your IP address and standard connection metadata. No browsing history is read or sent; responses are not saved.")
                     .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 ForEach(ProtectionCheckTarget.allCases) { target in
                     HStack {
@@ -304,7 +304,7 @@ struct BlockingView: View {
                     }
                 }
                 protectionCheckResult
-                Text("A failed request never proves blocking. This checks BrowserDaddy only, not Chrome, private windows, other apps or all content. Results can change as rules, connections and networks change.")
+                Text("A failed request never proves blocking. This checks requests from this app. Other browsers and private windows require separate checks. Results can change as rules, connections and networks change.")
                     .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
             }
         }
