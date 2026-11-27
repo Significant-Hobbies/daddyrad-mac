@@ -361,7 +361,7 @@ struct ExplorerView: View {
         case .snapshots: SavedHistoryView()
         case .dashboard: DashboardView(dashboard: m.dashboard)
         case .cleanup:
-            if m.showsDeveloperCleanupReview { DeveloperCleanupView() }
+            if m.showsDeveloperCleanupReview { DeveloperCleanupView(embedded: embedded) }
             else { CleanupView() }
         case .duplicates:
             if let scan = m.scan {

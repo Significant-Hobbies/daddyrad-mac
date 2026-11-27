@@ -3,6 +3,7 @@ import SaaSMakerUI
 import SwiftUI
 
 struct DeveloperCleanupView: View {
+    var embedded = false
     @EnvironmentObject private var model: ExplorerModel
     @StateObject private var worktreeReview = GitWorktreeReviewModel()
     @State private var worktreesExpanded = false
@@ -20,7 +21,7 @@ struct DeveloperCleanupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if !(model.isFindingStorageCulprits && model.developerCleanupOutcome != nil) {
+            if !(embedded && model.isFindingStorageCulprits && model.developerCleanupOutcome != nil) {
                 SMWorkspaceHeader(model.isFindingStorageCulprits ? "Storage culprits" : "Developer Cleanup", subtitle: subtitle) {
                     Button("Other Cleanup", action: model.openQuickCleanup)
                         .disabled(model.busy)
