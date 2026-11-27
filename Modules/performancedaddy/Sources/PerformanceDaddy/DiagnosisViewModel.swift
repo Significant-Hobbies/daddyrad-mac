@@ -41,10 +41,10 @@ final class DiagnosisViewModel: ObservableObject {
     private weak var liveSource: LiveViewModel?
     func attach(to live: LiveViewModel) { liveSource = live }
 
-    func markSlowMoment() {
+    func markSlowMoment(duration: TimeInterval = 30) {
         guard !isRecording else { return }
         let marker = IncidentMarker(date: Date(), symptom: selectedSymptom.rawValue, foreground: liveSource?.lastExternalApp)
-        beginRecording(comparingTo: nil, fromSavedBaseline: false, marker: marker)
+        beginRecording(comparingTo: nil, fromSavedBaseline: false, marker: marker, markedDuration: duration)
     }
 
     private let recorder: DiagnosticRecorder
@@ -162,7 +162,7 @@ final class DiagnosisViewModel: ObservableObject {
         }
     }
 
-    private func beginRecording(comparingTo baseline: DiagnosticReport?, fromSavedBaseline: Bool, marker: IncidentMarker? = nil, followUp: FollowUpEvidence? = nil) {
+    private func beginRecording(comparingTo baseline: DiagnosticReport?, fromSavedBaseline: Bool, marker: IncidentMarker? = nil, markedDuration: TimeInterval = 30, followUp: FollowUpEvidence? = nil) {
         recordingTask?.cancel()
         let previousReport = report
         baselineReport = baseline
@@ -172,7 +172,7 @@ final class DiagnosisViewModel: ObservableObject {
         progress = 0
         errorMessage = nil
         report = nil
-        let duration = followUp.map { min(120, max(3, $0.baseline.capture.duration)) } ?? (marker == nil ? selectedLength.seconds : 30)
+        let duration = followUp.map { min(120, max(3, $0.baseline.capture.duration)) } ?? (marker == nil ? selectedLength.seconds : markedDuration)
 
         recordingTask = Task { [weak self] in
             guard let self else { return }

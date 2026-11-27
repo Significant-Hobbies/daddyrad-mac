@@ -30,7 +30,7 @@ struct DashboardView: View {
         switch entryAction {
         case .traces: "Traces and recent runs"
         case .followUp: "Compare a follow-up"
-        default: "Root-cause analysis"
+        default: embedded ? "Diagnose a slowdown" : "Root-cause analysis"
         }
     }
 
@@ -38,7 +38,7 @@ struct DashboardView: View {
         switch entryAction {
         case .traces: "Import a stack profile or select a saved recording to export its trace."
         case .followUp: model.recentReports.isEmpty && model.report == nil ? "Record a first slowdown to enable a before-and-after comparison." : "Compare the same task before and after a change."
-        default: "Record the slowdown. Review the evidence."
+        default: "Record while your Mac feels slow to see what changed around that moment."
         }
     }
 
@@ -123,22 +123,14 @@ struct DashboardView: View {
                             }
                           }
                         }.padding(.horizontal, 30).padding(.top, 24)
-                        if embedded {
-                            HStack {
-                                Picker("Symptom", selection: $model.selectedSymptom) {
-                                    ForEach(ReportedSymptom.allCases, id: \.self) { Text(symptomLabel($0)).tag($0) }
-                                }.fixedSize()
-                                Button("Record slowdown") { model.markSlowMoment() }
-                                    .buttonStyle(SMMacButtonStyle(.primary))
-                                Spacer()
-                            }.disabled(model.isRecording).padding(.horizontal, 30).padding(.top, 8)
-                        }
-                        AppResponseSettingsView(live: live).padding(.horizontal, 30).padding(.vertical, 10)
                         if let error = model.errorMessage, model.report != nil {
                             Text(error).font(.callout).foregroundStyle(PerformanceTheme.coral).padding(.horizontal, 30)
                         }
                         ScrollView {
-                            diagnosisContent.frame(maxWidth: .infinity)
+                            VStack(alignment: .leading, spacing: 0) {
+                                diagnosisContent.frame(maxWidth: .infinity)
+                                AppResponseSettingsView(live: live).padding(.horizontal, 30).padding(.vertical, 10)
+                            }
                         }
                     }
                 }
@@ -298,6 +290,22 @@ struct DashboardView: View {
                 onReportedOutcome: model.reportSymptomOutcome,
                 onNewCheck: model.clearReport
             )
+        } else if embedded {
+            VStack(alignment: .leading, spacing: 18) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: 18) { recordingControls }
+                    VStack(alignment: .leading, spacing: 12) { recordingControls }
+                }
+                if model.savedBaselineReport != nil {
+                    Button("Compare with saved baseline", action: model.startRecording)
+                }
+                if let error = model.errorMessage {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(PerformanceTheme.coral)
+                }
+                ShellDiagnosisButton()
+            }
+            .padding(.horizontal, 30).padding(.vertical, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             StartDiagnosisView(
                 selectedLength: $model.selectedLength,
@@ -307,10 +315,39 @@ struct DashboardView: View {
             )
         }
     }
+    @ViewBuilder
+    private var recordingControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Symptom").font(.caption).foregroundStyle(PerformanceTheme.secondaryInk)
+            Picker("Symptom", selection: $model.selectedSymptom) {
+                ForEach(ReportedSymptom.allCases, id: \.self) { Text(symptomLabel($0)).tag($0) }
+            }.labelsHidden().fixedSize()
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Recording length").font(.caption).foregroundStyle(PerformanceTheme.secondaryInk)
+            Picker("Recording length", selection: $model.selectedLength) {
+                ForEach(DiagnosisViewModel.CaptureLength.allCases) { Text($0.rawValue).tag($0) }
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 150)
+        }
+        Button("Record slowdown") { model.markSlowMoment(duration: model.selectedLength.seconds) }
+            .buttonStyle(SMMacButtonStyle(.primary))
+    }
+
+}
+
+private struct ShellDiagnosisButton: View {
+    @State private var showingShellDiagnosis = false
+
+    var body: some View {
+        Button { showingShellDiagnosis = true } label: {
+            Label("diagnose terminal startup…", systemImage: "terminal").accessibilityLabel("Diagnose terminal startup…")
+        }
+        .help("Review a separate zsh experiment. Your startup scripts run only with explicit consent.")
+        .sheet(isPresented: $showingShellDiagnosis) { ShellDiagnosisView() }
+    }
 }
 
 private struct StartDiagnosisView: View {
-    @State private var showingShellDiagnosis = false
     @Binding var selectedLength: DiagnosisViewModel.CaptureLength
     let savedBaseline: DiagnosticReport?
     let errorMessage: String?
@@ -356,11 +393,7 @@ private struct StartDiagnosisView: View {
                     .frame(maxWidth: 590, alignment: .leading)
             }
 
-            Button { showingShellDiagnosis = true } label: {
-                Label("diagnose terminal startup…", systemImage: "terminal").accessibilityLabel("Diagnose terminal startup…")
-            }
-            .help("Review a separate zsh experiment. Your startup scripts run only with explicit consent.")
-            .sheet(isPresented: $showingShellDiagnosis) { ShellDiagnosisView() }
+            ShellDiagnosisButton()
 
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
