@@ -71,8 +71,8 @@ struct ScanWelcomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack {
-                    Label("welcome to storagedaddy", systemImage: "sparkle").accessibilityLabel("Welcome to storagedaddy")
-                        .font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(Tints.mint)
+                    Label("Disk explorer", systemImage: "internaldrive")
+                        .font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(Tints.secondaryText)
                     Spacer()
                     if let later { Button("explore tools first", action: later).accessibilityLabel("Explore tools first").font(.caption) }
                 }

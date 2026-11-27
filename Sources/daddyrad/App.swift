@@ -249,22 +249,29 @@ struct Shell: View {
                 .padding(.top, 28)
                 .frame(minWidth: 218, idealWidth: 248, maxWidth: 278, maxHeight: .infinity)
                 .background(Color(white: 0.10))
-            Group {
-                switch nav.selected.workspace {
-                case .overview: MacOverview(sessions: sessions)
-                case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
-                case .performance:
-                    PerformanceWorkspaceView(session: sessions.performance,
-                        route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
-                case .agents:
-                    ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage) { nav.open(.agents, $0.rawValue) }
-                case .browser: BrowserWorkspaceView(route: nav.selected.key)
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color(white: 0.08))
+            GeometryReader { bounds in
+                workspaceContent
+                    .frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
+                    .clipped()
+            }
+            .background(Color(white: 0.08))
         }
         .background(WindowChrome())
         .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder
+    private var workspaceContent: some View {
+        switch nav.selected.workspace {
+        case .overview: MacOverview(sessions: sessions)
+        case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
+        case .performance:
+            PerformanceWorkspaceView(session: sessions.performance,
+                route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
+        case .agents:
+            ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage) { nav.open(.agents, $0.rawValue) }
+        case .browser: BrowserWorkspaceView(route: nav.selected.key)
+        }
     }
 }
 
