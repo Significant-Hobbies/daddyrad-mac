@@ -18,7 +18,7 @@ struct DaddyArtwork: View {
                     .offset(x: -CGFloat(topic % 3) * geometry.size.width,
                             y: -CGFloat(topic / 3) * geometry.size.height)
             }
-        }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+        }.clipped().blendMode(.lighten).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

@@ -32,6 +32,7 @@ extension EnvironmentValues {
 
 /// One cached sprite sheet supplies all decorative page artwork.
 struct DoodleArt: View {
+    @Environment(\.colorScheme) private var colorScheme
     let topic: DoodleTopic
     @Environment(\.storageArtworkDirectory) private var artworkDirectory
     var body: some View {
@@ -42,14 +43,15 @@ struct DoodleArt: View {
                     .offset(x: -CGFloat(topic.rawValue % 3) * g.size.width,
                             y: -CGFloat(topic.rawValue / 3) * g.size.height)
             }
-        }.environment(\.layoutDirection, .leftToRight).clipped().allowsHitTesting(false).accessibilityHidden(true)
+        }.environment(\.layoutDirection, .leftToRight).clipped().blendMode(colorScheme == .dark ? .lighten : .normal).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
 struct WelcomeIllustration: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.storageArtworkDirectory) private var artworkDirectory
     var body: some View {
-        if let image = StorageArtwork.image("Welcome", directory: artworkDirectory) { Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true) }
+        if let image = StorageArtwork.image("Welcome", directory: artworkDirectory) { Image(nsImage: image).resizable().scaledToFit().blendMode(colorScheme == .dark ? .lighten : .normal).accessibilityHidden(true) }
     }
 }
 

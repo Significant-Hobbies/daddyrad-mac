@@ -132,6 +132,7 @@ struct ContextDoodleArt: View {
             }
         }
         .clipped()
+        .blendMode(.lighten)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -158,7 +159,7 @@ struct ContextHeroArt: View {
     var body: some View {
         Group {
             if let image = Self.image {
-                Image(nsImage: image).resizable().scaledToFit()
+                Image(nsImage: image).resizable().scaledToFit().blendMode(.lighten)
             } else {
                 ContextDoodleArt(topic: .skills)
             }

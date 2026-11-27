@@ -62,7 +62,7 @@ struct MacOverview: View {
                     }.padding(.trailing, 70)
                         .overlay(alignment: .topTrailing) {
                             if let artwork = Self.artwork {
-                                Image(nsImage: artwork).resizable().scaledToFit().frame(width: 72, height: 72)
+                                Image(nsImage: artwork).resizable().scaledToFit().blendMode(.lighten).frame(width: 72, height: 72)
                                     .accessibilityHidden(true).allowsHitTesting(false)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)

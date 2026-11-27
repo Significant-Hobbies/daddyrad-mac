@@ -704,9 +704,10 @@ private struct NativePreview: NSViewRepresentable {
 }
 
 struct BrandMark: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.storageArtworkDirectory) private var artworkDirectory
     var body: some View {
-        if let image = StorageArtwork.image("StorageDaddy", directory: artworkDirectory) { Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true) }
+        if let image = StorageArtwork.image("StorageDaddy", directory: artworkDirectory) { Image(nsImage: image).resizable().scaledToFit().blendMode(colorScheme == .dark ? .lighten : .normal).accessibilityHidden(true) }
         else { Image(systemName: "externaldrive.fill").resizable().scaledToFit().foregroundStyle(Tints.mint).accessibilityHidden(true) }
     }
 }
