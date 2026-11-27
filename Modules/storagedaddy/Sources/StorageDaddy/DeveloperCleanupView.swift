@@ -20,9 +20,11 @@ struct DeveloperCleanupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            SMWorkspaceHeader(model.isFindingStorageCulprits ? "Storage culprits" : "Developer Cleanup", subtitle: subtitle) {
-                Button("Other Cleanup", action: model.openQuickCleanup)
-                    .disabled(model.busy)
+            if !(model.isFindingStorageCulprits && model.developerCleanupOutcome != nil) {
+                SMWorkspaceHeader(model.isFindingStorageCulprits ? "Storage culprits" : "Developer Cleanup", subtitle: subtitle) {
+                    Button("Other Cleanup", action: model.openQuickCleanup)
+                        .disabled(model.busy)
+                }
             }
             if model.isFindingStorageCulprits {
                 culpritResults
@@ -172,12 +174,17 @@ struct DeveloperCleanupView: View {
             if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
             if let fileOutcome { Text(fileOutcome).font(.callout) }
             if let outcome = model.developerCleanupOutcome {
-                result(outcome).onAppear { presentedOutcome = true }
+                result(outcome)
+                    .padding(20).frame(maxWidth: .infinity, alignment: .leading).storagePanel()
+                    .onAppear { presentedOutcome = true }
                 HStack { repeatSearch; recoveryButton }
                 if let plan {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(plan.items) { item in row(item, planID: plan.id); Divider() }
+                            ForEach(plan.items.filter { outcome.deleted.contains($0.id) || outcome.trashed.contains($0.id) || outcome.kept[$0.id] != nil }) { item in
+                                row(item, planID: plan.id)
+                                Divider()
+                            }
                         }
                     }
                 }
@@ -290,7 +297,7 @@ struct DeveloperCleanupView: View {
     }
 
     private var repeatSearch: some View {
-        Button("Find storage culprits again") {
+        Button("Scan again") {
             model.openSpaceTarget(model.spaceTargetResult ?? model.spaceTarget,
                                   home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser)
         }.disabled(!model.canStartDeveloperCleanup)
@@ -501,21 +508,28 @@ struct DeveloperCleanupView: View {
 
     private func result(_ outcome: DeveloperCleanupReview.Outcome) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(outcome.cancelled ? "Cleanup stopped" : "Cleanup complete").font(.headline)
-            Text("\(outcome.deleted.count) cleaned permanently · \(outcome.trashed.count) moved to Trash · \(outcome.kept.count) did not complete")
-                .font(.callout).foregroundStyle(Tints.secondaryText)
-            if model.isFindingStorageCulprits {
-                if let capacity = model.spaceTargetResult {
-                    if let before = model.capacityBeforeCleanup, before.total == capacity.total {
-                        let delta = capacity.available - before.available
-                        Text(delta >= 0 ? "Available space increased by \(DiskFormat.bytes(delta))." :
-                                "Available space decreased by \(DiskFormat.bytes(-delta)) during cleanup.")
+            Label(outcome.cancelled ? "Cleanup stopped" : outcome.kept.isEmpty ? "Cleanup complete" : "Cleanup finished with issues",
+                  systemImage: outcome.cancelled || !outcome.kept.isEmpty ? "exclamationmark.circle" : "checkmark.circle.fill")
+                .foregroundStyle(outcome.cancelled || !outcome.kept.isEmpty ? Tints.yellow : Tints.mint)
+                .font(.headline)
+            if model.isFindingStorageCulprits, let capacity = model.spaceTargetResult {
+                if let before = model.capacityBeforeCleanup, before.total == capacity.total {
+                    let delta = capacity.available - before.available
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(DiskFormat.bytes(abs(delta))).font(.system(size: 40, weight: .semibold)).monospacedDigit()
+                        Text(delta < 0 ? "less free space" : "more free space").foregroundStyle(Tints.secondaryText)
                     }
-                    Text("\(DiskFormat.bytes(capacity.available)) available now · \(capacity.usedPercent)% used")
-                } else {
-                    Text("Current startup disk usage is unavailable.")
                 }
+                Text("\(DiskFormat.bytes(capacity.available)) free on startup disk · \(capacity.usedPercent)% used")
+                    .font(.callout).foregroundStyle(Tints.secondaryText)
+            } else if model.isFindingStorageCulprits {
+                Text("Current startup disk usage is unavailable.")
             }
+            Text([
+                outcome.deleted.isEmpty ? nil : "\(outcome.deleted.count) deleted",
+                outcome.trashed.isEmpty ? nil : "\(outcome.trashed.count) moved to Trash",
+                outcome.kept.isEmpty ? nil : "\(outcome.kept.count) kept"
+            ].compactMap { $0 }.joined(separator: " · ")).font(.callout.weight(.medium))
             if !outcome.trashed.isEmpty {
                 Text("Review and empty Trash in Finder when you’re ready to reclaim that space.")
                     .font(.caption).foregroundStyle(Tints.secondaryText)

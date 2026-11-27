@@ -26,7 +26,7 @@ struct ExplorerView: View {
             if !embedded { sidebar }
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    scopeBar
+                    if !(embedded && m.workspace == .cleanup && m.isFindingStorageCulprits) { scopeBar }
                     if m.busy { HStack { ProgressView().controlSize(.small).tint(Tints.cyan); Text(m.progress).lineLimit(1); Spacer(); Button("cancel") { m.cancel() }.accessibilityLabel("Cancel") }.padding(12).background(AppColors.canvas) }
                     if !m.busy, m.exclusionResultsStale {
                         HStack {
