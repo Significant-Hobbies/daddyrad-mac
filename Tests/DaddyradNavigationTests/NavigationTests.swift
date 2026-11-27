@@ -42,6 +42,16 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(nav.selected, previous)
     }
 
+    func testRetiredStorageRoutesOpenTheirReplacement() {
+        let nav = Navigation()
+        XCTAssertTrue(Workspace.storage.tools.allSatisfy { !["dashboard", "processes"].contains($0.key) })
+        nav.open(.storage, "processes")
+        XCTAssertEqual(nav.selected.workspace, .performance)
+        XCTAssertEqual(nav.selected.key, "processes")
+        nav.open(.storage, "dashboard")
+        XCTAssertEqual(nav.selected, .home)
+    }
+
     func testSidebarDisclosureSurvivesRelaunch() throws {
         let suite = "daddyrad.navigation." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
