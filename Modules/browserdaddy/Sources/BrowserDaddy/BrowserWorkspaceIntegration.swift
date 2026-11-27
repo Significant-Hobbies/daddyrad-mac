@@ -6,6 +6,28 @@ import SwiftUI
 /// The unified host receives URL events centrally; BrowserDaddy retains its own
 /// GURL registration and Sparkle updater only in the standalone executable.
 @MainActor public enum BrowserWorkspaceRuntime {
+    /// Native cutover check. Never initializes the controller, saves rules or requests activation.
+    public static func runFilterCheck() -> Never {
+        Task { @MainActor in
+            var report = ["filterBundled": BlockingController.hostIncludesFilter, "preferencesReadable": false,
+                          "filterEnabled": false, "nativeRulesVerified": false]
+            do {
+                let state = try await SystemBlockingPreferences().load()
+                report["preferencesReadable"] = true
+                report["filterEnabled"] = state.enabled
+                let (rules, warning, incomplete) = try state.maintenanceRules(catalog: BlockingController.bundledListCatalog)
+                report["nativeRulesVerified"] = rules != nil && warning.isEmpty && !incomplete
+            } catch {}
+            if let json = try? JSONSerialization.data(withJSONObject: report, options: .sortedKeys) {
+                FileHandle.standardOutput.write(json)
+                FileHandle.standardOutput.write(Data("\n".utf8))
+            }
+            exit(report.values.allSatisfy { $0 } ? 0 : 1)
+        }
+        RunLoop.main.run()
+        exit(1)
+    }
+
     public static func start() { EmbeddedBrowser.shared.resume() }
 
     @discardableResult public static func handleURL(_ url: URL) -> Bool {
@@ -54,7 +76,12 @@ import SwiftUI
             return
         }
         do {
-            let app = AppModel(store: try ArchiveStore(url: database))
+            // daddyrad always uses its own grants, even when the system filter keeps
+            // the predecessor's signing identity. Never inherit standalone bookmarks.
+            guard let defaults = UserDefaults(suiteName: "com.significanthobbies.daddyrad") else {
+                throw CocoaError(.featureUnsupported)
+            }
+            let app = AppModel(store: try ArchiveStore(url: database), browserGrantStore: BrowserGrantStore(defaults: defaults))
             self.model = app
             needsRecovery = false
             app.boot()

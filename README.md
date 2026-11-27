@@ -19,6 +19,8 @@ python3 scripts/package.py --identity "$SIGNING_IDENTITY" --output dist/daddyrad
 open dist/daddyrad.app
 ```
 
-The Browser workspace offers to import a previous BrowserDaddy archive or start a new one. Chrome automation and Safari extension access are controlled by macOS. To embed the network filter, supply both a signed filter bundle with `--filter-extension` and an Apple-issued Developer ID profile for `com.significanthobbies.daddyrad` with `--filter-host-profile`. The site-blocking workspace can open the installed BrowserDaddy filter controls on builds without this profile.
+The Browser workspace offers to import a previous BrowserDaddy archive or start a new one. Chrome automation and Safari extension access are controlled by macOS. For site blocking, supply the signed system extension with `--filter-extension` and its containing app’s Apple-issued Developer ID profile with `--filter-host-profile`. For an in-place BrowserDaddy upgrade, pass `--host-bundle-id com.significanthobbies.browserdaddy` on every subsequent release, including updates to daddyrad. This preserves the existing filter preferences and its protected rules. Choose a higher build number than both predecessor apps. The unified archive and its browser-folder grants remain separate from the standalone archive and grants.
+
+Before removing the predecessor, run the packaged executable with `--verify-site-blocking` for a read-only check of the embedded filter, native preferences and current rules. Verify activation of the candidate extension in macOS and an actual blocked and allowed connection. Builds using the separate `com.significanthobbies.daddyrad` identity need a matching profile to manage the filter.
 
 Local packages target the build Mac’s architecture. The app records its Git revision in `DRSourceRevision` in Info.plist. Pass `--version` and `--build` to identify a packaged revision.

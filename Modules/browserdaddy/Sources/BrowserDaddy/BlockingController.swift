@@ -288,7 +288,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
         }
     }
 
-    nonisolated private static let bundledListCatalog = BlockingListCatalog { category in
+    nonisolated static let bundledListCatalog = BlockingListCatalog { category in
         let name = category == .adult ? "Adult" : "Gambling"
         guard let url = Bundle.module.url(forResource: name, withExtension: "txt") else {
             throw BlockingTransportError.missingResource
@@ -464,7 +464,6 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
                             withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        guard Bundle.main.bundleIdentifier == "com.significanthobbies.daddyrad" else { return .replace }
         return Self.replacementAction(installed: existing.bundleVersion, candidate: ext.bundleVersion)
     }
 

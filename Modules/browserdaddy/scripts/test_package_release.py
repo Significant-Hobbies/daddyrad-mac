@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import hashlib
+from datetime import datetime, timedelta, timezone
 import json
 import plistlib
 import runpy
@@ -171,6 +172,19 @@ class ResourcePackagingTests(unittest.TestCase):
             with patch.object(sys, "argv", args):
                 with self.assertRaisesRegex(SystemExit, "requires both"):
                     namespace["main"]()
+
+    def test_unified_filter_profile_is_bound_to_the_selected_signed_host(self):
+        validate = runpy.run_path(str(SCRIPTS / "embed-unified-extensions.py"))["validate_profile"]
+        legacy = "com.significanthobbies.browserdaddy"
+        current = "com.significanthobbies.daddyrad"
+        for host, other in [(legacy, current), (current, legacy)]:
+            profile = {"TeamIdentifier": ["8F7LXHTJZR"], "ExpirationDate": datetime.now(timezone.utc) + timedelta(days=1),
+                       "Entitlements": {"com.apple.application-identifier": "8F7LXHTJZR." + host,
+                                        "com.apple.developer.system-extension.install": True,
+                                        "com.apple.developer.networking.networkextension": ["content-filter-provider-systemextension"]}}
+            validate(profile, host)
+            with self.assertRaises(ValueError):
+                validate(profile, other)
 
     def test_filter_signature_requires_developer_id_and_expected_team(self):
         validate = runpy.run_path(str(SCRIPTS / "package-release.py"))["validate_filter_signature"]
