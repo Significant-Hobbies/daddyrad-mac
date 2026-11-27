@@ -464,11 +464,13 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
                             withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        return Self.replacementAction(installed: existing.bundleVersion, candidate: ext.bundleVersion)
+        return Self.replacementAction(hostExecutable: Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String,
+                                      installed: existing.bundleVersion, candidate: ext.bundleVersion)
     }
 
-    nonisolated static func replacementAction(installed: String, candidate: String) -> OSSystemExtensionRequest.ReplacementAction {
-        candidate.compare(installed, options: .numeric) == .orderedAscending ? .cancel : .replace
+    nonisolated static func replacementAction(hostExecutable: String?, installed: String, candidate: String) -> OSSystemExtensionRequest.ReplacementAction {
+        guard hostExecutable == "daddyrad" else { return .replace }
+        return candidate.compare(installed, options: .numeric) == .orderedAscending ? .cancel : .replace
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
         Task { @MainActor in

@@ -17,7 +17,12 @@ import SwiftUI
                 report["filterEnabled"] = state.enabled
                 let (rules, warning, incomplete) = try state.maintenanceRules(catalog: BlockingController.bundledListCatalog)
                 report["nativeRulesVerified"] = rules != nil && warning.isEmpty && !incomplete
-            } catch {}
+            } catch {
+                let message = report["preferencesReadable"] == true
+                    ? "Native filter rules could not be verified."
+                    : "Native filter preferences could not be read."
+                FileHandle.standardError.write(Data((message + "\n").utf8))
+            }
             if let json = try? JSONSerialization.data(withJSONObject: report, options: .sortedKeys) {
                 FileHandle.standardOutput.write(json)
                 FileHandle.standardOutput.write(Data("\n".utf8))
@@ -47,6 +52,11 @@ import SwiftUI
         .appendingPathComponent("daddyrad/Browser/Archive", isDirectory: true)) {
         self.directory = directory
     }
+    static func grantDefaults(hostBundleID: String?) -> UserDefaults? {
+        let domain = "com.significanthobbies.daddyrad"
+        return hostBundleID == domain ? .standard : UserDefaults(suiteName: domain)
+    }
+
     private var database: URL { directory.appendingPathComponent("browserdaddy.db") }
     @Published private(set) var model: AppModel?
     @Published private(set) var needsRecovery = false
@@ -78,7 +88,7 @@ import SwiftUI
         do {
             // daddyrad always uses its own grants, even when the system filter keeps
             // the predecessor's signing identity. Never inherit standalone bookmarks.
-            guard let defaults = UserDefaults(suiteName: "com.significanthobbies.daddyrad") else {
+            guard let defaults = Self.grantDefaults(hostBundleID: Bundle.main.bundleIdentifier) else {
                 throw CocoaError(.featureUnsupported)
             }
             let app = AppModel(store: try ArchiveStore(url: database), browserGrantStore: BrowserGrantStore(defaults: defaults))
