@@ -332,7 +332,7 @@ struct RefreshContinuityBanner: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ProgressView().controlSize(.small).tint(DaddyTheme.mint)
+            ProgressView().controlSize(.small).tint(DaddyTheme.ink)
             Text(hasPreviousResults ? "Refreshing · previous results remain available" : "Discovering local agent context")
                 .font(.caption.weight(.semibold))
             Spacer()

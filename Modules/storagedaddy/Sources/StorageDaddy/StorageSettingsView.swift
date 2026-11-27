@@ -51,7 +51,7 @@ struct StorageSettingsView: View {
                                         .accessibilityLabel("Remove exclusion for \(path)")
                                         .disabled(model.busy)
                                 }.padding(.vertical, 12)
-                                Divider().overlay(Tints.mint.opacity(0.2))
+                                Divider().overlay(AppColors.ink.opacity(0.2))
                             }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -86,7 +86,7 @@ struct StorageSettingsView: View {
         .background(AppColors.canvas)
         .modifier(StorageWindowChrome(embedded: embedded, hideToolbar: false))
         .storageTheme(DaddyTheme.palette)
-        .tint(Tints.mint)
+        .tint(AppColors.ink)
         .buttonStyle(SMMacButtonStyle(.secondary))
     }
 

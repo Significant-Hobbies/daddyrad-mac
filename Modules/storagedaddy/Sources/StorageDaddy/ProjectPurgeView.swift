@@ -81,8 +81,8 @@ struct ProjectPurgeRecoveryPlanSheet: View {
             TextEditor(text: $draft.text)
                 .scrollContentBackground(.hidden)
                 .padding(8).frame(minHeight: 130)
-                .background(Tints.mint.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Tints.mint.opacity(0.3)))
+                .background(AppColors.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColors.ink.opacity(0.3)))
                 .accessibilityLabel("Recovery plan")
             Toggle("I reviewed this plan and accept responsibility for recovery.", isOn: $draft.ownerReviewed)
                 .toggleStyle(.checkbox)
@@ -170,7 +170,7 @@ struct ProjectPurgeView: View {
         }
         .padding(20)
         .background(AppColors.canvas, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Tints.mint.opacity(0.18)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColors.ink.opacity(0.18)))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .onChange(of: reviewIdentity) { _, _ in selection.reset(); recoveryDraft = nil }
         .onChange(of: status) { _, _ in selection.reset(); recoveryDraft = nil }
@@ -226,7 +226,7 @@ struct ProjectPurgeView: View {
                                 .accessibilityLabel("Candidate artifact footprint relative to largest project")
                             }
                             .padding(12)
-                            .background(selection.focusedProjectID == record.id ? Tints.mint.opacity(0.08) : AppColors.canvas,
+                            .background(selection.focusedProjectID == record.id ? AppColors.ink.opacity(0.08) : AppColors.canvas,
                                         in: RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(selection.focusedProjectID == record.id ? Tints.mint : Tints.mint.opacity(0.18)))
                         }
@@ -304,8 +304,8 @@ struct ProjectPurgeView: View {
             reasons(artifact.protections)
         }
         .padding(12)
-        .background(Tints.mint.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Tints.mint.opacity(0.18)))
+        .background(AppColors.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColors.ink.opacity(0.18)))
     }
 
     private func reasons(_ protections: [ProjectPurgeProtection]) -> some View {

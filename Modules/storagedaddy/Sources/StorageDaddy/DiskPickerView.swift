@@ -60,7 +60,7 @@ struct DiskPickerView: View {
                                 }
                                 .padding(13)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(volume.isStartup ? Tints.mint.opacity(0.10) : Tints.electricBlue.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                                .background(volume.isStartup ? AppColors.ink.opacity(0.10) : Tints.electricBlue.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(volume.isStartup ? Tints.mint.opacity(0.45) : Tints.electricBlue.opacity(0.24), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
@@ -83,7 +83,7 @@ struct DiskPickerView: View {
         .padding(24)
         .background(AppColors.canvas)
         .storageTheme(DaddyTheme.palette)
-        .tint(Tints.mint)
+        .tint(AppColors.ink)
         .buttonStyle(SMMacButtonStyle(.secondary))
         .onAppear { volumes = discoverVolumes() }
     }

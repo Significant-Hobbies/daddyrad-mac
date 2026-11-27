@@ -742,7 +742,7 @@ private struct StopReviewView: View {
                 }.disabled(noLongerCurrent)
             }
         }.padding(24).frame(width: 520).background(Color.black)
-            .preferredColorScheme(.dark).tint(PerformanceTheme.mintInk).buttonStyle(SMMacButtonStyle())
+            .preferredColorScheme(.dark).tint(PerformanceTheme.action).buttonStyle(SMMacButtonStyle())
     }
 }
 

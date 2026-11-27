@@ -4,16 +4,16 @@ import SaaSMakerUI
 /// Daddy series theme — same palette as StorageDaddy/PerformanceDaddy.
 enum BrowserTheme {
     static let palette: SMPalette = {
-        var palette = SMPalette.ink.dark.brand(DaddyPalette.mint, foreground: .black)
-        palette.background = DaddyPalette.canvas
-        palette.surface = DaddyPalette.canvas
-        palette.card = DaddyPalette.canvas
-        palette.foreground = Color(red: 0.94, green: 0.96, blue: 0.95)
-        palette.mutedForeground = Color(red: 0.59, green: 0.64, blue: 0.61)
+        var palette = SMPalette.ink.dark.brand(action, foreground: .black)
+        palette.background = Color(white: 0.08)
+        palette.surface = surface
+        palette.card = surface
+        palette.foreground = Color(white: 0.94)
+        palette.mutedForeground = Color(white: 0.66)
         palette.hairline = Color.white.opacity(0.10)
         palette.border = palette.hairline
         palette.input = palette.hairline
-        palette.accent = DaddyPalette.mint.opacity(0.11)
+        palette.accent = palette.foreground.opacity(0.11)
         palette.success = DaddyPalette.mint
         palette.destructive = DaddyPalette.coral
         palette.warning = DaddyPalette.amber
@@ -26,15 +26,15 @@ enum BrowserTheme {
         return palette
     }()
 
-    static let fog = DaddyPalette.canvas
-    static let surface = DaddyPalette.canvas
+    static let fog = Color(white: 0.08)
+    static let surface = Color(white: 0.12)
     static let ink = palette.foreground
     static let secondaryInk = palette.mutedForeground
     static let coral = DaddyPalette.coral
     static let coralWash = coral.opacity(0.12)
     static let mintInk = DaddyPalette.mint
     static let mint = mintInk.opacity(0.18)
-    static let action = mintInk
+    static let action = Color(white: 0.94)
     static let blue = DaddyPalette.blue
     static let cyan = DaddyPalette.cyan
     static let amber = DaddyPalette.amber

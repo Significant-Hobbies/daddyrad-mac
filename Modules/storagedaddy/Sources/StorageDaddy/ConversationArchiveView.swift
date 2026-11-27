@@ -351,7 +351,7 @@ struct ConversationArchiveView: View {
             }
             .padding(16)
             .background(AppColors.canvas, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Tints.mint.opacity(0.28)))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColors.ink.opacity(0.28)))
         }
     }
 
@@ -392,7 +392,7 @@ struct ConversationArchiveView: View {
         .padding(17)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColors.canvas, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Tints.mint.opacity(0.28)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColors.ink.opacity(0.28)))
     }
 
     @ViewBuilder private var statusSection: some View {
@@ -411,7 +411,7 @@ struct ConversationArchiveView: View {
             }
             .padding(14)
             .foregroundStyle(Tints.secondaryText)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tints.mint.opacity(0.25)))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColors.ink.opacity(0.25)))
         } else if !model.status.isEmpty {
             Text(model.status)
                 .foregroundStyle(model.completed == nil ? Tints.secondaryText : Tints.mint)
@@ -468,7 +468,7 @@ struct ConversationArchiveView: View {
         }
         .padding(16)
         .background(AppColors.canvas, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Tints.mint.opacity(0.2)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColors.ink.opacity(0.2)))
     }
 
     private func infoCard(_ title: String, icon: String, color: Color, lines: [String]) -> some View {
@@ -486,7 +486,7 @@ struct ConversationArchiveView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColors.canvas, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Tints.mint.opacity(0.18)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColors.ink.opacity(0.18)))
     }
 
     private func summaryMetric(_ label: String, _ value: String, _ color: Color) -> some View {
@@ -583,7 +583,7 @@ struct ConversationArchiveView: View {
                 Text("To recover an original, use Finder’s Put Back action in Trash.").font(.caption).foregroundStyle(Tints.secondaryText)
             }
         }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tints.mint.opacity(0.35)))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColors.ink.opacity(0.35)))
     }
 
     private func metric(_ label: String, _ value: String) -> some View {

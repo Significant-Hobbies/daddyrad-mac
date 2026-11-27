@@ -143,7 +143,7 @@ struct AppAccessAuditView: View {
                                 .accessibilityElement(children: .combine)
                         }
                     }
-                }.listStyle(.plain).scrollContentBackground(.hidden).tint(PerformanceTheme.mintInk)
+                }.listStyle(.plain).scrollContentBackground(.hidden).tint(PerformanceTheme.action)
                     .frame(minWidth: 280, maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
                     .layoutPriority(-1)
                     .overlay {
@@ -441,7 +441,7 @@ struct AppAccessAuditView: View {
                     .disabled(acting)
             }
         }.padding(24).frame(width: 520).background(Color.black)
-            .preferredColorScheme(.dark).tint(PerformanceTheme.mintInk).buttonStyle(SMMacButtonStyle())
+            .preferredColorScheme(.dark).tint(PerformanceTheme.action).buttonStyle(SMMacButtonStyle())
     }
 
     private func permissionReviewSheet(_ candidate: PermissionResetCandidate) -> some View {
@@ -458,6 +458,6 @@ struct AppAccessAuditView: View {
                     .disabled(acting)
             }
         }.padding(24).frame(width: 520).background(Color.black)
-            .preferredColorScheme(.dark).tint(PerformanceTheme.mintInk).buttonStyle(SMMacButtonStyle())
+            .preferredColorScheme(.dark).tint(PerformanceTheme.action).buttonStyle(SMMacButtonStyle())
     }
 }

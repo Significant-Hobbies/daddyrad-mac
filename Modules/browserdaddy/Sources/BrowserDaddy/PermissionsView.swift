@@ -126,7 +126,7 @@ struct PermissionsView: View {
                 Toggle("Launch at login", isOn: Binding(
                     get: { model.launchAtLogin },
                     set: { model.setLaunchAtLogin($0) }))
-                    .tint(BrowserTheme.mintInk)
+                    .tint(BrowserTheme.action)
                 HStack(spacing: 12) {
                     Button(model.extracting ? "Syncing…" : "Sync history now") {
                         model.runExtract()

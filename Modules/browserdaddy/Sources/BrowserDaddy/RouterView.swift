@@ -43,7 +43,7 @@ struct RouterView: View {
                     get: { model.routerConfig.enabled },
                     set: { var c = model.routerConfig; c.enabled = $0
                            model.setRouterConfig(c) }))
-                    .tint(BrowserTheme.mintInk)
+                    .tint(BrowserTheme.action)
                     .foregroundStyle(BrowserTheme.ink)
                 HStack(spacing: 12) {
                     Text("Default browser")

@@ -122,7 +122,7 @@ struct DuplicateReviewView: View {
             }
             if isLoading {
                 statePanel("Checking file contents…", detail: "Reading full contents and comparing matching files byte for byte.") {
-                    ProgressView().controlSize(.small).tint(Tints.mint)
+                    ProgressView().controlSize(.small).tint(AppColors.ink)
                 }
             } else if let error {
                 statePanel("Duplicate check couldn’t finish", detail: error) {
@@ -166,7 +166,7 @@ struct DuplicateReviewView: View {
         }
         .padding(24).foregroundStyle(AppColors.ink)
         .font(.system(size: 13, design: .rounded))
-        .tint(Tints.mint)
+        .tint(AppColors.ink)
         .background(AppColors.canvas)
         .onChange(of: coveragePercent) { _, _ in onCancel() }
     }
@@ -183,9 +183,9 @@ struct DuplicateReviewView: View {
                             Text("\(group.nodeIDs.count) copies · inspect to choose")
                                 .font(.caption).foregroundStyle(Tints.secondaryText)
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .background(selectedGroup?.id == group.id ? Tints.mint.opacity(0.14) : AppColors.ink.opacity(0.04),
+                            .background(selectedGroup?.id == group.id ? AppColors.ink.opacity(0.14) : AppColors.ink.opacity(0.04),
                                         in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Tints.mint.opacity(selectedGroup?.id == group.id ? 0.5 : 0.12)))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColors.ink.opacity(selectedGroup?.id == group.id ? 0.5 : 0.12)))
                             .contentShape(RoundedRectangle(cornerRadius: 10))
                     }.buttonStyle(.plain)
                         .accessibilityLabel("Inspect \(groupName(group)), \(group.nodeIDs.count) copies")
@@ -241,7 +241,7 @@ private struct DuplicateGroupInspector: View {
                 Button("Keep oldest") { choose(keepNewest: false) }
                 Button("Keep all") { for id in group.nodeIDs { selection.setSurvivor(id, kept: true) } }
             }.buttonStyle(SMMacButtonStyle(.secondary))
-            Divider().overlay(Tints.mint.opacity(0.18))
+            Divider().overlay(AppColors.ink.opacity(0.18))
             if selection.isValid {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
@@ -254,7 +254,7 @@ private struct DuplicateGroupInspector: View {
                 Spacer()
             }
             if let onMove { Button("Review moving selected copies…") { onMove(selection.removalIDs) }.disabled(!selection.canStage) }
-            Divider().overlay(Tints.mint.opacity(0.18))
+            Divider().overlay(AppColors.ink.opacity(0.18))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 16) { estimate; Spacer(); stageButton }
                 VStack(alignment: .leading, spacing: 12) { estimate; stageButton }
@@ -263,7 +263,7 @@ private struct DuplicateGroupInspector: View {
                 .font(.caption).foregroundStyle(Tints.secondaryText)
         }.padding(18)
             .background(AppColors.ink.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Tints.mint.opacity(0.18)))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColors.ink.opacity(0.18)))
     }
 
     private var estimate: some View {

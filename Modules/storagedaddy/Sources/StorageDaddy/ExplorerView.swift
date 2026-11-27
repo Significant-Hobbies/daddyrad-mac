@@ -53,7 +53,7 @@ struct ExplorerView: View {
                             .buttonStyle(SMMacButtonStyle(.quiet))
                             .accessibilityLabel("Dismiss cleanup reminder")
                             .help("Dismiss cleanup reminder")
-                        }.padding(12).overlay(Rectangle().stroke(Tints.mint.opacity(0.25)))
+                        }.padding(12).overlay(Rectangle().stroke(AppColors.ink.opacity(0.25)))
                     }
                     if !m.busy, m.workspace == .explore, m.showWelcome || (!accessIntroductionSeen && m.scan == nil) { accessIntroduction }
                     else if m.isScanning, (m.workspace == .explore && m.storageSection == .explore) || (embedded && m.workspace.requiresScan), let live = m.liveProgress { LiveScanView(progress: live) }
@@ -431,7 +431,7 @@ struct StorageExplorePanel: View {
                 .padding(.horizontal, 9)
                 .frame(height: 30)
                 .background(AppColors.canvas)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Tints.mint.opacity(0.45), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(AppColors.ink.opacity(0.45), lineWidth: 1))
                 .frame(maxWidth: 220)
             }
             let controlsLayout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout())
@@ -445,7 +445,7 @@ struct StorageExplorePanel: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .background(AppColors.canvas)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Tints.mint.opacity(0.4), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(AppColors.ink.opacity(0.4), lineWidth: 1))
                     .accessibilityLabel("View: \(m.mode.rawValue)")
                 if ![.folders, .top, .age, .types].contains(m.mode) {
                     Picker("Tile area", selection: $m.mapMeasure) {
