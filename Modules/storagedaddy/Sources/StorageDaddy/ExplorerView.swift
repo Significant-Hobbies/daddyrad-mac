@@ -294,7 +294,41 @@ struct ExplorerView: View {
     }
     private var scanDestination: Workspace? { embedded && m.workspace.requiresScan ? m.workspace : nil }
 
-    private var emptyState: some View {
+    @ViewBuilder private var emptyState: some View {
+        if let destination = scanDestination {
+            ContentUnavailableView {
+                Label(worktreesOnly ? "Git worktrees" : destination.title, systemImage: destination.icon)
+            } description: {
+                Text(scanPrompt(for: destination))
+            } actions: {
+                HStack {
+                    Button("Choose folder…") { m.chooseFolder(destination: destination) }
+                        .buttonStyle(SMMacButtonStyle(.primary))
+                    Menu("Other locations") {
+                        Button("Scan Home Folder") { m.start(FileManager.default.homeDirectoryForCurrentUser, destination: destination) }
+                        Button("Scan a Disk…") { choosingDisk = true }
+                        Button("Scan user caches") { m.scanUserCaches(destination: destination) }
+                    }.menuStyle(.borderlessButton).fixedSize()
+                }
+            }
+        } else {
+            scanWelcome
+        }
+    }
+
+    private func scanPrompt(for destination: Workspace) -> String {
+        switch destination {
+        case .developer where worktreesOnly: "Choose a folder containing your checkouts to review linked worktrees by repository."
+        case .developer: "Choose a project folder to measure dependencies, caches and build outputs."
+        case .findFiles: "Choose a folder to search its files by name."
+        case .duplicates: "Choose a folder to compare duplicate files within it."
+        case .projects: "Choose a folder containing projects to measure their disk usage."
+        case .appData: "Choose a folder to inspect the application data stored there."
+        default: "Choose a folder to measure its disk usage."
+        }
+    }
+
+    private var scanWelcome: some View {
         ScanWelcomeView(
             canFindCulprits: m.canStartDeveloperCleanup,
             findCulprits: { m.openSpaceTarget($0) },
