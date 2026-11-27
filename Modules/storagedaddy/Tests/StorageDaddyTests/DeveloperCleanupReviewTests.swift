@@ -209,7 +209,10 @@ struct DeveloperCleanupReviewTests {
         let cache = try #require(SpaceTargetCache.discover(home: home, exclusions: []).first)
         #expect(cache.tool == .go)
         try fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
-        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { _, _, _ in
+        let suite = "daddyrad.tests.go-cleanup." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let model = ExplorerModel(developerCleanupPreferences: nil, exclusionPreferences: preferences, quickProjectPlanner: { _, _, _ in
             try await Task.sleep(for: .seconds(30))
             return DeveloperCleanupReview(scopes: [], items: [])
         })
