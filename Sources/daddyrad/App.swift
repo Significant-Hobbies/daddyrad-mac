@@ -20,15 +20,19 @@ import SwiftUI
 
     private static func importWorkspacePreferences() {
         let defaults = UserDefaults.standard
-        let marker = "daddyradImportedWorkspacePreferencesV1"
+        let marker = "daddyradImportedWorkspacePreferencesV2"
         guard !defaults.bool(forKey: marker),
               let prior = defaults.persistentDomain(forName: "com.significanthobbies.daddyrad") else { return }
-        // Only presentation, scan scopes and reviewed keep decisions cross the host identity.
+        // Carry workspace choices, while leaving privacy grants to the operating system.
         let keys = ["expandedWorkspaces", "NSWindow Frame main", "developerCleanupFolders", "developerCleanupFolder",
                     "cleanupRefreshPaths", "automaticallySaveScans", "scanWorkerCount", "binaryStorageUnits",
-                    "colorBlindMap", "skillCleanupKeptDecisions", "skillLibraryFavorites", "skillLibraryTags",
+                    "colorBlindMap", "startMinimized", "driveMonitoringEnabled", "driveMonitoringAlerts",
+                    "driveMonitoringIntervalMinutes", "driveMonitoringRequireIdle", "driveMonitoringIdleMinutes",
+                    "driveMonitoringThresholdGB", "driveMonitoringThresholdPercent", "driveMonitoringExcludedIDs",
+                    "skillCleanupKeptDecisions", "skillLibraryFavorites", "skillLibraryTags",
                     "contextDaddySessionTimeZone", "skillLibraryGuideCompleted", "storageAccessIntroductionSeen"]
-        for key in keys {
+        let existing = defaults.persistentDomain(forName: "com.significanthobbies.browserdaddy") ?? [:]
+        for key in keys where existing[key] == nil {
             if let value = prior[key] { defaults.set(value, forKey: key) }
         }
         defaults.set(true, forKey: marker)
