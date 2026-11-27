@@ -380,7 +380,9 @@ final class BlockingControllerTests: XCTestCase {
                 })
             try await waitUntil { controller.ready && !controller.busy }
             XCTAssertTrue(controller.addSite("retained.test"))
-            try await waitUntil { attempts == 1 && !controller.busy && controller.error.contains("not updated") }
+            try await waitUntil { attempts == 1 && !controller.busy && !controller.error.isEmpty }
+            let message = failActivation ? "could not be activated" : "preferences were not updated"
+            XCTAssertTrue(controller.error.contains(message), controller.error)
             for _ in 0..<100 { await Task.yield() }
             XCTAssertEqual(attempts, 1)
             XCTAssertEqual(preferences.applyCount, failActivation ? 0 : 1)
