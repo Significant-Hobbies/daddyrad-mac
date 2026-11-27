@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     copy(ROOT / ".build/checkouts/Sparkle/LICENSE", resources, "Sparkle-LICENSE.txt")
     copy(ROOT / ".build/checkouts/ui-library/THIRD_PARTY_NOTICES.md", resources, "UI-THIRD_PARTY_NOTICES.md")
     iconset = Path(stage) / "daddyrad.iconset"
-    run("swift", ROOT / "scripts/make-icon.swift", iconset)
+    run("swift", ROOT / "scripts/make-icon.swift", iconset, ROOT / "Sources/daddyrad/Resources/FieldDoctor.svg")
     run("iconutil", "-c", "icns", iconset, "-o", resources / "daddyrad.icns")
     info = {
         "CFBundleExecutable": "daddyrad", "CFBundleIdentifier": "com.significanthobbies.daddyrad",

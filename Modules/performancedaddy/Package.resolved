@@ -1,5 +1,5 @@
 {
-  "originHash" : "9760b917de5bbccc776c9cc8df4f1e2507cdf845ce718ed50d834dda9743fc42",
+  "originHash" : "ffceb71c385352a70724692ed488af0126700284db6c9715b35a7d886ab3987a",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -15,7 +15,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/sass-maker/ui-library",
       "state" : {
-        "revision" : "f45faf3eb04af08cff2022710c8b8157a60bf5fa"
+        "revision" : "a55d1da212a8c5441f842906509984d27c35f881"
       }
     }
   ],

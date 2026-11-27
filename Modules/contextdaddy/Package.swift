@@ -13,7 +13,7 @@ let package = Package(
         .library(name: "ContextCore", targets: ["ContextCore"]),
         .executable(name: "ContextDaddy", targets: ["ContextDaddyStandalone"]),
     ],
-    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"), .package(url: "https://github.com/sass-maker/ui-library", revision: "f45faf3eb04af08cff2022710c8b8157a60bf5fa")],
+    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"), .package(url: "https://github.com/sass-maker/ui-library", revision: "a55d1da212a8c5441f842906509984d27c35f881")],
     targets: [
         .target(name: "ContextCore", linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "ContextDaddyStandalone", dependencies: ["ContextDaddy"], path: "Sources/Standalone"),

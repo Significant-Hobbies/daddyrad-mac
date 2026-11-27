@@ -199,6 +199,11 @@ struct DaddyradApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandMenu("Workspaces") {
+                Button("Find a Tool…") {
+                    openWindow(id: "main")
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: .findWorkspaceTool, object: nil) }
+                }.keyboardShortcut("k", modifiers: .command)
+                Divider()
                 ForEach(Workspace.allCases) { workspace in
                     Button(workspace.rawValue) { navigate(workspace.tools[0]) }
                 }

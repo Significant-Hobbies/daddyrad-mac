@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [.executable(name: "daddyrad", targets: ["daddyrad"])],
     dependencies: [
+        .package(url: "https://github.com/sass-maker/ui-library", revision: "a55d1da212a8c5441f842906509984d27c35f881"),
         .package(path: "Modules/storagedaddy"),
         .package(path: "Modules/performancedaddy"),
         .package(path: "Modules/contextdaddy"),
@@ -13,6 +14,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "daddyrad", dependencies: [
+            .product(name: "SaaSMakerUI", package: "ui-library"),
             .product(name: "StorageWorkspaceKit", package: "storagedaddy"),
             .product(name: "PerformanceWorkspaceKit", package: "performancedaddy"),
             .product(name: "ContextWorkspaceKit", package: "contextdaddy"),

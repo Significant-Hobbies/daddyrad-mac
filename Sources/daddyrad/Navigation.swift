@@ -1,4 +1,5 @@
 import SwiftUI
+import SaaSMakerUI
 
 enum Workspace: String, CaseIterable, Identifiable {
     case overview = "Overview", storage = "Storage", performance = "Performance", agents = "Agents", browser = "Browser"
@@ -95,22 +96,32 @@ struct Destination: Identifiable, Hashable {
 struct WorkspaceSidebar: View {
     @ObservedObject var nav: Navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var searchFocused: Bool
+    private static let mascot = Bundle.module.url(forResource: "FieldDoctor", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+    private static let palette: SMPalette = {
+        var palette = SMPalette.ink.dark.brand(Color(red: 0.97, green: 0.72, blue: 0.25), foreground: .black)
+        palette.surface = Color(white: 0.14)
+        palette.mutedForeground = Color(white: 0.75)
+        return palette
+    }()
     @State private var hovered: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 11) {
-                Text("DR").font(.system(size: 15, weight: .heavy)).foregroundStyle(.black)
-                    .frame(width: 34, height: 34).background(.white, in: RoundedRectangle(cornerRadius: 8))
+                if let mascot = Self.mascot {
+                    Image(nsImage: mascot).resizable().scaledToFit()
+                        .frame(width: 34, height: 34).accessibilityHidden(true)
+                }
                 Text("daddyrad").font(.system(size: 19, weight: .semibold)).tracking(-0.7)
             }.padding(.top, 16).padding(.bottom, 18)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find a tool…", text: $nav.query).textFieldStyle(.plain)
-                    .accessibilityLabel("Find a tool")
-            }.padding(.horizontal, 10).frame(height: 32)
-                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
-                .padding(.bottom, 16)
+            SMSearchField("Find a tool…", text: $nav.query, focus: $searchFocused, accessibilityLabel: "Find a tool") {
+                guard !nav.query.isEmpty, let first = Workspace.allCases.flatMap(\.tools).first(where: matches) else { return }
+                nav.open(first)
+                searchFocused = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .findWorkspaceTool)) { _ in searchFocused = true }
+            .padding(.bottom, 16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Workspace.allCases) { workspace in
@@ -123,6 +134,7 @@ struct WorkspaceSidebar: View {
                 }.padding(.bottom, 16)
             }
         }.padding(.horizontal, 14).background(Color(white: 0.10))
+            .environment(\.smPalette, Self.palette)
     }
 
     private func matches(_ item: Destination) -> Bool {
@@ -172,15 +184,7 @@ struct WorkspaceSidebar: View {
             if open {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }) { item in
-                        Button { nav.open(item) } label: {
-                            Text(item.title).font(.system(size: 12))
-                                .foregroundStyle(nav.selected == item ? Color.primary : Color(white: 0.75))
-                                .padding(.horizontal, 9).frame(maxWidth: .infinity, minHeight: 27, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                            .background(fill(item.id, selected: nav.selected == item), in: RoundedRectangle(cornerRadius: 5))
-                            .onHover { track($0, id: item.id) }
-                            .accessibilityAddTraits(nav.selected == item ? .isSelected : [])
+                        SMSidebarTool(item.title, selected: nav.selected == item) { nav.open(item) }
                     }
                 }.padding(.leading, 25).padding(.bottom, 5)
             }
@@ -194,4 +198,8 @@ struct WorkspaceSidebar: View {
     private func track(_ inside: Bool, id: String) {
         if inside { hovered = id } else if hovered == id { hovered = nil }
     }
+}
+
+extension Notification.Name {
+    static let findWorkspaceTool = Notification.Name("daddyrad.findWorkspaceTool")
 }

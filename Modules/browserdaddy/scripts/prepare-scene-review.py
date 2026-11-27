@@ -53,7 +53,7 @@ for name, destination in [('BrowserDaddySceneReview.swift', source), ('SceneRevi
 
 resolved = json.loads((repo / 'Package.resolved').read_text())
 ui = next(pin['state']['revision'] for pin in resolved['pins'] if pin['identity'] == 'ui-library')
-require(ui == 'f45faf3eb04af08cff2022710c8b8157a60bf5fa', 'Unexpected shared chrome revision')
+require(ui == 'a55d1da212a8c5441f842906509984d27c35f881', 'Unexpected shared chrome revision')
 manifest = '''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
