@@ -55,7 +55,7 @@ struct MacOverview: View {
                         Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" } ?? "Find space to clean").font(.title2.bold())
                         Text("Review caches, build products and idle worktrees, with measured sizes and recovery details.")
                             .font(.callout).foregroundStyle(.secondary)
-                        Button("Check my Mac", systemImage: "magnifyingglass") {
+                        Button("Find storage culprits", systemImage: "magnifyingglass") {
                             sessions.nav.open(.storage, "cleanup")
                             storage.findSpaceToClean()
                         }.buttonStyle(PrimaryActionStyle())
@@ -96,27 +96,14 @@ struct MacOverview: View {
                 if let change = storage.observedFreeSpaceChange {
                     Text("Observed change in free space: " + format(change)).font(.headline)
                 }
-                PerformanceCulpritOverview(session: sessions.performance).padding(16).panel()
-                HStack(alignment: .top, spacing: 16) {
-                    PerformanceActivityOverview(session: sessions.performance)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(16).panel()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Investigate").font(.headline)
-                    ForEach([Workspace.performance, .agents, .browser]) { area in
-                        Button {
-                            sessions.nav.open(area.tools[0])
-                        } label: {
-                            HStack {
-                                Image(systemName: area.symbol).frame(width: 24)
-                                Text(area == .performance ? "Find CPU and memory culprits" : area == .agents ? "Audit agent usage and allowances" : "Understand browsing time")
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                            }.padding(.vertical, 6).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        if area != .browser { Divider() }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(16).panel()
-                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Button("Find CPU & RAM culprits", systemImage: "waveform.path.ecg") {
+                        sessions.nav.open(.performance, "culprits")
+                    }.buttonStyle(PrimaryActionStyle())
+                    PerformanceCulpritOverview(session: sessions.performance)
+                }.padding(16).panel()
+                PerformanceActivityOverview(session: sessions.performance)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(16).panel()
             }.padding(24).frame(maxWidth: 1400, alignment: .leading)
         }.task { await refreshCapacity() }
     }

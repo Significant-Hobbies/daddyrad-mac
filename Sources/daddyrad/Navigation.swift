@@ -34,8 +34,8 @@ enum Workspace: String, CaseIterable, Identifiable {
                        ("explore", "Disk explorer"), ("files", "Find files"), ("duplicates", "Duplicates"), ("applications", "Applications"),
                        ("ai-sessions", "AI sessions & archives"), ("history", "Scan history & growth"), ("easy-move", "Easy Move & recovery"),
                        ("projects", "Projects"), ("app-data", "Application data"), ("mac-controls", "Mac controls"),
-                       ("drive-monitoring", "Drive monitoring"), ("processes", "Process monitor"), ("agent-access", "Agent access"),
-                       ("settings", "Storage settings"), ("dashboard", "Storage dashboard")]
+                       ("drive-monitoring", "Drive monitoring"), ("agent-access", "Agent access"),
+                       ("settings", "Storage settings")]
         case .performance:
             entries = [("culprits", "Find resource culprits"), ("diagnose", "Diagnose a slow moment"), ("processes", "Processes & stop history"),
                        ("memory", "Memory pressure"), ("thermals", "Thermals & power"), ("ports", "Ports & network"),
@@ -83,7 +83,12 @@ struct Destination: Identifiable, Hashable {
         selected = item
     }
     func open(_ workspace: Workspace, _ key: String) {
-        if let item = workspace.tools.first(where: { $0.key == key }) { open(item) }
+        switch (workspace, key) {
+        case (.storage, "processes"): open(.performance, "processes")
+        case (.storage, "dashboard"): open(.home)
+        default:
+            if let item = workspace.tools.first(where: { $0.key == key }) { open(item) }
+        }
     }
 }
 
