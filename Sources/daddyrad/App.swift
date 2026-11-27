@@ -299,6 +299,7 @@ struct Shell: View {
         case .agents:
             ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage) { nav.open(.agents, $0.rawValue) }
         case .browser: BrowserWorkspaceView(route: nav.selected.key)
+        case .network: NetworkView()
         }
     }
 }
