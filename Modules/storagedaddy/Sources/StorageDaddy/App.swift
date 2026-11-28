@@ -1502,8 +1502,12 @@ struct FileTypeStats: Sendable {
     private func sampleMemory() {
         if let rss = ProcessMemory.residentBytes() { scanPeakRSS = max(scanPeakRSS ?? 0, rss) }
     }
+    func cancelCulpritInventory() {
+        culpritInventoryCancelled = true
+    }
+
     func cancel() {
-        if isFindingStorageCulprits && (measuringCulprits || workspace == .cleanup) { culpritInventoryCancelled = true }
+        if measuringCulprits { cancelCulpritInventory() }
         largeFileCheck?.cancel()
         cacheCommandTask?.cancel()
         savedScanTask?.cancel()

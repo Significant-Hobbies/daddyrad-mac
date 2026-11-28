@@ -47,6 +47,16 @@ final class CollectionConsentTests: XCTestCase {
         await model.refreshHistoryIfNeeded()
         XCTAssertEqual(model.historyRows.count, 3)
         XCTAssertEqual(model.report?.totalVisits, 2, "History must not rebuild dashboard aggregates")
+
+        try store.db.execute("ALTER TABLE visits RENAME TO original_visits")
+        await model.search()
+        XCTAssertEqual(model.historyReadState, .failed)
+        XCTAssertTrue(model.historyRows.isEmpty, "Failed reads must never show prior-query rows")
+        try store.db.execute("ALTER TABLE original_visits RENAME TO visits")
+        await model.retryHistoryRead()
+        XCTAssertEqual(model.historyReadState, .ready)
+        XCTAssertEqual(model.historyRows.count, 3)
+        XCTAssertTrue(model.browsers.contains("chrome"))
     }
 
     @MainActor

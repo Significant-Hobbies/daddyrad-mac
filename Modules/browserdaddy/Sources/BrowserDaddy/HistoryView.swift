@@ -269,7 +269,7 @@ struct HistoryView: View {
                 ProgressView("Reading local history…")
             } else if model.historyReadState == .failed {
                 SMDisplay("Couldn’t read the archive", size: 22)
-                Button("Try again") { Task { await model.search() } }
+                Button("Try again") { Task { await model.retryHistoryRead() } }
             } else if model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
                 SMDisplay("No matches", size: 22)
                 Button("Clear search and filters") {

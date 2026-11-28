@@ -322,7 +322,7 @@ private struct WindowChrome: NSViewRepresentable {
         }
 
         private func configure(_ window: NSWindow) {
-            // Start in the workspace. Search still participates in tab order and Cmd-F.
+            // Start in the workspace. Search still participates in tab order and Cmd-K.
             window.initialFirstResponder = window.contentView
             if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor, editor.string.isEmpty {
                 window.makeFirstResponder(nil)

@@ -199,7 +199,7 @@ struct DeveloperCleanupView: View {
                     HStack {
                         ProgressView().controlSize(.small).tint(Tints.cyan)
                         Text("Checking large files…")
-                        Button("Cancel", action: model.cancel)
+                        Button("Cancel", action: model.cancelCulpritInventory)
                     }
                         .font(.callout).foregroundStyle(Tints.secondaryText)
                 }

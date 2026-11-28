@@ -41,6 +41,10 @@ struct DeveloperCleanupReviewTests {
         model.openSpaceTarget(nil, home: home)
         await model.waitForCurrentStorageOperation()
         #expect(model.isFindingStorageCulprits)
+        model.cancel()
+        #expect(!model.culpritInventoryCancelled, "Cancelling another operation must not relabel a completed scan")
+        model.cancelCulpritInventory()
+        #expect(model.culpritInventoryCancelled)
         #expect(model.developerCleanupSelectedIDs.isEmpty)
         // The same path now names a different file.
         try fm.moveItem(at: archive, to: home.appendingPathComponent("original.zip"))

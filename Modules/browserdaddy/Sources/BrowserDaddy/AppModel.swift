@@ -668,6 +668,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func retryHistoryRead() async {
+        historyReadState = .loading
+        historyNeedsRefresh = true
+        await refreshHistoryIfNeeded()
+    }
+
     func refreshHistoryIfNeeded() async {
         guard shouldReadHistory, historyNeedsRefresh, !refreshingHistory else { return }
         refreshingHistory = true
@@ -982,6 +988,7 @@ final class AppModel: ObservableObject {
             tag: historyTagFilter
         ) else { return }
         guard let rows else {
+            historyRows = []
             historyReadState = .failed
             return
         }
