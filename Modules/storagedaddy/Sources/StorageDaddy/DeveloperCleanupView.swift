@@ -138,6 +138,7 @@ struct DeveloperCleanupView: View {
         let exclusions: [String]
         let projects: [String]
         let outcome: Bool
+        let cancelled: Bool
         let showingSheet: Bool
     }
 
@@ -169,7 +170,7 @@ struct DeveloperCleanupView: View {
         let plan = model.developerCleanupPlan
         let scope = SearchScope(searchID: model.culpritSearchID, home: model.culpritSearchHome, exclusions: model.excludedFolders,
                                 projects: model.developerCleanupFolders, outcome: model.developerCleanupOutcome != nil,
-                                showingSheet: showingLargeItems)
+                                cancelled: model.culpritInventoryCancelled, showingSheet: showingLargeItems)
         let ranked = rankedCulprits(plan: plan)
         return VStack(alignment: .leading, spacing: 12) {
             if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
@@ -190,8 +191,12 @@ struct DeveloperCleanupView: View {
                     }
                 }
             } else {
-                if !model.busy && (measuringLargeItems || inventory == nil) {
-                    HStack { ProgressView().controlSize(.small).tint(Tints.cyan); Text("Checking large files…") }
+                if !model.busy && !scope.cancelled && (measuringLargeItems || inventory == nil) {
+                    HStack {
+                        ProgressView().controlSize(.small).tint(Tints.cyan)
+                        Text("Checking large files…")
+                        Button("Cancel", action: model.cancel)
+                    }
                         .font(.callout).foregroundStyle(Tints.secondaryText)
                 }
                 ScrollView {
@@ -285,7 +290,10 @@ struct DeveloperCleanupView: View {
             fileOutcome = nil
         }
         .task(id: scope) {
-            guard let home = scope.home, !scope.outcome, !scope.showingSheet else { return }
+            guard let home = scope.home, !scope.outcome, !scope.showingSheet, !scope.cancelled else {
+                measuringLargeItems = false
+                return
+            }
             inventory = nil
             measuringLargeItems = true
             let result = await LargeStorageEntry.inventory(home: home, projectFolders: scope.projects, exclusions: scope.exclusions) { partial in

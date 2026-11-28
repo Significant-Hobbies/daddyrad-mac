@@ -862,6 +862,7 @@ struct FileTypeStats: Sendable {
             && macTools?.isBusy != true && !conversationArchive.busy && staged.isEmpty
     }
 
+    @Published private(set) var culpritInventoryCancelled = false
     @Published private(set) var culpritSearchID = UUID()
     @Published private(set) var culpritSearchHome: URL?
     var isFindingStorageCulprits: Bool { culpritSearchHome != nil }
@@ -873,6 +874,7 @@ struct FileTypeStats: Sendable {
     func openSpaceTarget(_ capacity: StartupCapacity?, home: URL = FileManager.default.homeDirectoryForCurrentUser,
                          preservingSelection: Bool = false, retainingUnaffectedPlan: Bool = false) {
         guard canStartDeveloperCleanup else { return }
+        culpritInventoryCancelled = false
         if !preservingSelection { quickReviewSelection = nil; culpritSearchID = UUID() }
         if !isFindingStorageCulprits { permanentBeforeTarget = developerCleanupDeletesPermanently }
         culpritSearchHome = home
@@ -1501,6 +1503,7 @@ struct FileTypeStats: Sendable {
         if let rss = ProcessMemory.residentBytes() { scanPeakRSS = max(scanPeakRSS ?? 0, rss) }
     }
     func cancel() {
+        if isFindingStorageCulprits { culpritInventoryCancelled = true }
         largeFileCheck?.cancel()
         cacheCommandTask?.cancel()
         savedScanTask?.cancel()
