@@ -91,7 +91,7 @@ import SwiftUI
             guard let defaults = Self.grantDefaults(hostBundleID: Bundle.main.bundleIdentifier) else {
                 throw CocoaError(.featureUnsupported)
             }
-            let app = AppModel(store: try ArchiveStore(url: database), browserGrantStore: BrowserGrantStore(defaults: defaults))
+            let app = AppModel(store: try ArchiveStore(url: database), deferReportUntilVisible: true, browserGrantStore: BrowserGrantStore(defaults: defaults))
             self.model = app
             needsRecovery = false
             app.boot()
@@ -225,12 +225,29 @@ private struct EmbeddedBrowserContent: View {
             if model.needsOnboarding {
                 OnboardingView()
             } else if let workspace = Workspace.allCases.first(where: { $0.rawValue.lowercased() == route.lowercased() }) {
-                RootView(embeddedWorkspace: workspace, onNavigate: onNavigate).id(workspace)
+                EmbeddedBrowserPage(model: model, workspace: workspace, onNavigate: onNavigate).id(workspace)
             } else {
                 ContentUnavailableView("Browser workspace unavailable", systemImage: "rectangle.stack")
             }
         }
         .environmentObject(model)
+    }
+}
+
+private struct EmbeddedBrowserPage: View {
+    let model: AppModel
+    let workspace: Workspace
+    let onNavigate: ((String) -> Void)?
+    @State private var readerID = UUID()
+
+    var body: some View {
+        RootView(embeddedWorkspace: workspace, onNavigate: onNavigate)
+            .onAppear {
+                if [.history, .dashboard, .attention].contains(workspace) {
+                    model.setReportVisible(true, reader: readerID)
+                }
+            }
+            .onDisappear { model.setReportVisible(false, reader: readerID) }
     }
 }
 

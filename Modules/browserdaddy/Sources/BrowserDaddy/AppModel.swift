@@ -97,12 +97,20 @@ final class AppModel: ObservableObject {
     private var classificationTask: Task<Void, Never>?
     static let classificationConsentVersion = "2"
     private let startCollectionOverride: (() -> Void)?
+    private let deferReportUntilVisible: Bool
+    private var reportReaders: Set<UUID> = []
+    private var reportNeedsRefresh = true
+    @Published private(set) var refreshingReport = false
+    private var shouldReadReport: Bool { !deferReportUntilVisible || !reportReaders.isEmpty }
+
     private let browserGrantStore: BrowserGrantStore
 
     init(store suppliedStore: ArchiveStore,
          startCollection: (() -> Void)? = nil,
          previewFixture: Bool = false,
+         deferReportUntilVisible: Bool = false,
          browserGrantStore: BrowserGrantStore = BrowserGrantStore()) {
+        self.deferReportUntilVisible = deferReportUntilVisible
         isPreviewFixture = previewFixture
         store = suppliedStore
         engine = ReportEngine(store: store)
@@ -144,11 +152,10 @@ final class AppModel: ObservableObject {
             }
         }
         watcher.start()
-        Task.detached(priority: .utility) {
-            await self.reload()
-            await MainActor.run { self.reloadAttention() }
-            await MainActor.run { self.loadFocusDay() }
-            await self.runExtract()   // first-boot archive pass
+        runExtract()
+        if shouldReadReport {
+            reloadAttention()
+            loadFocusDay()
         }
         // Archive stays fresh without launchd: re-extract while running,
         // and again when the app is activated with a stale pass.
@@ -625,13 +632,43 @@ final class AppModel: ObservableObject {
         refreshBrowserAccess()
     }
 
+    func setReportVisible(_ visible: Bool, reader: UUID) {
+        if visible {
+            guard reportReaders.insert(reader).inserted, reportReaders.count == 1 else { return }
+            Task { await refreshReportIfNeeded() }
+            reloadAttention()
+            loadFocusDay()
+        } else {
+            reportReaders.remove(reader)
+        }
+    }
+
     func reload() async {
+        reportNeedsRefresh = true
+        await refreshReportIfNeeded()
+    }
+
+    func refreshReportIfNeeded() async {
+        guard shouldReadReport, reportNeedsRefresh, !refreshingReport else { return }
+        refreshingReport = true
+        defer { refreshingReport = false }
+        while shouldReadReport && reportNeedsRefresh {
+            reportNeedsRefresh = false
+            await readReport()
+        }
+    }
+
+    private func readReport() async {
         let engine = self.engine
         let src = filterSource == "all" ? nil : filterSource
         let days = filterDays
         let r = try? await Task.detached(priority: .utility) {
             try engine.build(source: src, sinceDays: days)
         }.value
+        guard shouldReadReport && !reportNeedsRefresh else {
+            reportNeedsRefresh = true
+            return
+        }
         report = r
         browsers = (try? engine.browsers()) ?? []
         historySources = (try? engine.historySources()) ?? []
@@ -777,6 +814,7 @@ final class AppModel: ObservableObject {
     }
 
     func reloadAttention() {
+        guard shouldReadReport else { return }
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
             let days = await MainActor.run { self.filterDays }
@@ -802,7 +840,7 @@ final class AppModel: ObservableObject {
 
     func loadFocusDay() {
         let day = focusDay
-        guard !day.isEmpty else { return }
+        guard shouldReadReport, !day.isEmpty else { return }
         Task.detached(priority: .utility) { [weak self] in
             let segs = (try? self?.engine.focusSegments(day: day)) ?? []
             await MainActor.run { self?.daySegments = segs }

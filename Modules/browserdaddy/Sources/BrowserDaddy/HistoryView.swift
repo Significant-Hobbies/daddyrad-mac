@@ -259,7 +259,9 @@ struct HistoryView: View {
         VStack(spacing: 18) {
             Spacer()
             DaddyArtwork().frame(width: 160, height: 140)
-            if model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
+            if model.refreshingReport && model.report == nil {
+                ProgressView("Reading local history…")
+            } else if model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
                 SMDisplay("No matches", size: 22)
                 Button("Clear search and filters") {
                     model.searchTerm = ""

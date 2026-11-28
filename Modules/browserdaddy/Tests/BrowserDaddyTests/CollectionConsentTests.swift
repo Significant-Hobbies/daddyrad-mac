@@ -4,6 +4,45 @@ import BrowserCore
 
 final class CollectionConsentTests: XCTestCase {
     @MainActor
+    func testEmbeddedReportsWaitForAVisibleReaderAndRefreshAfterArchiveChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = directory.appendingPathComponent("fixture.db")
+        let store = try ArchiveStore(url: database)
+        let model = AppModel(store: store, deferReportUntilVisible: true)
+        await model.reload()
+        XCTAssertNil(model.report)
+
+        let first = UUID(), second = UUID()
+        model.setReportVisible(true, reader: first)
+        model.setReportVisible(true, reader: second)
+        model.setReportVisible(false, reader: first)
+        await model.refreshReportIfNeeded()
+        XCTAssertEqual(model.report?.totalVisits, 0)
+
+        model.setReportVisible(false, reader: second)
+        let source = HistorySource(browser: "chrome", profile: "Default", path: database, engine: .chromium)
+        func addVisit(_ id: Int64) throws {
+            try store.merge(visits: [HistoryVisit(browser: "chrome", profile: "Default", visitID: id,
+                url: "https://example.test/", title: "Fixture", visitedAt: Date(), visitCount: 1,
+                typedCount: 0, transition: "link", fromVisit: nil)], source: source)
+        }
+        try addVisit(1)
+        await model.reload()
+        XCTAssertEqual(model.report?.totalVisits, 0)
+        model.setReportVisible(true, reader: second)
+        let firstRead = Task { await model.refreshReportIfNeeded() }
+        while !model.refreshingReport && model.report?.totalVisits == 0 { await Task.yield() }
+        try addVisit(2)
+        await model.reload()
+        await firstRead.value
+        for _ in 0..<500 where model.refreshingReport { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.report?.totalVisits, 2)
+        XCTAssertEqual(model.historyRows.count, 2)
+    }
+
+    @MainActor
     func testArchiveFailureDoesNotCreateAnAppModelOrStartCollection() {
         let startup = AppStartup(openArchive: {
             throw CocoaError(.fileReadNoPermission)
