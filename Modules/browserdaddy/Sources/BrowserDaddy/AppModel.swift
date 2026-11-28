@@ -100,7 +100,13 @@ final class AppModel: ObservableObject {
     private let deferReportUntilVisible: Bool
     private var reportReaders: Set<UUID> = []
     private var reportNeedsRefresh = true
-    @Published private(set) var finishedFirstReportRead = false
+    enum HistoryReadState { case loading, ready, failed }
+    @Published private(set) var historyReadState = HistoryReadState.loading
+    private var historyReaders: Set<UUID> = []
+    private var historyNeedsRefresh = true
+    private var refreshingHistory = false
+    private var latestSearch = UUID()
+    private var shouldReadHistory: Bool { !deferReportUntilVisible || !historyReaders.isEmpty }
     @Published private(set) var refreshingReport = false
     private var shouldReadReport: Bool { !deferReportUntilVisible || !reportReaders.isEmpty }
 
@@ -155,7 +161,7 @@ final class AppModel: ObservableObject {
         watcher.start()
         runExtract()
         if shouldReadReport {
-            Task { await refreshReportIfNeeded() }
+            Task { await reload() }
             reloadAttention()
             loadFocusDay()
         }
@@ -647,7 +653,35 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         reportNeedsRefresh = true
-        await refreshReportIfNeeded()
+        historyNeedsRefresh = true
+        async let reportRead: Void = refreshReportIfNeeded()
+        await refreshHistoryIfNeeded()
+        await reportRead
+    }
+
+    func setHistoryVisible(_ visible: Bool, reader: UUID) {
+        if visible {
+            guard historyReaders.insert(reader).inserted else { return }
+            Task { await refreshHistoryIfNeeded() }
+        } else {
+            historyReaders.remove(reader)
+        }
+    }
+
+    func refreshHistoryIfNeeded() async {
+        guard shouldReadHistory, historyNeedsRefresh, !refreshingHistory else { return }
+        refreshingHistory = true
+        defer { refreshingHistory = false }
+        let engine = self.engine
+        while shouldReadHistory && historyNeedsRefresh {
+            historyNeedsRefresh = false
+            await search()
+            guard !historyNeedsRefresh else { continue }
+            let facets = await Task.detached(priority: .utility) {
+                ((try? engine.browsers()) ?? [], (try? engine.historySources()) ?? [], (try? engine.historyCategories()) ?? [])
+            }.value
+            (browsers, historySources, historyCategories) = facets
+        }
     }
 
     func refreshReportIfNeeded() async {
@@ -672,11 +706,6 @@ final class AppModel: ObservableObject {
             return
         }
         report = r
-        finishedFirstReportRead = true
-        browsers = (try? engine.browsers()) ?? []
-        historySources = (try? engine.historySources()) ?? []
-        historyCategories = (try? engine.historyCategories()) ?? []
-        await search()
     }
 
     /// Filter change → rebuild report + attention stats.
@@ -936,20 +965,27 @@ final class AppModel: ObservableObject {
     }
 
     func search() async {
+        let request = UUID()
+        latestSearch = request
         let engine = self.engine
         let query = ReportEngine.HistoryQuery(
             term: searchTerm, browser: browserFilter, source: historySourceFilter,
             sinceDays: historyDaysFilter, category: historyCategoryFilter,
             tag: historyTagFilter
         )
-        let rows = (try? await Task.detached(priority: .userInitiated) {
+        let rows = try? await Task.detached(priority: .userInitiated) {
             try engine.searchHistory(query)
-        }.value) ?? []
-        guard query == ReportEngine.HistoryQuery(
+        }.value
+        guard latestSearch == request, query == ReportEngine.HistoryQuery(
             term: searchTerm, browser: browserFilter, source: historySourceFilter,
             sinceDays: historyDaysFilter, category: historyCategoryFilter,
             tag: historyTagFilter
         ) else { return }
+        guard let rows else {
+            historyReadState = .failed
+            return
+        }
+        historyReadState = .ready
         historyRows = rows.map {
             HistoryRow(
                 id: "\($0.browser)/\($0.profile)/\($0.visitID)",

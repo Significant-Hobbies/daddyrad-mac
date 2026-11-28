@@ -39,7 +39,14 @@ final class CollectionConsentTests: XCTestCase {
         await firstRead.value
         for _ in 0..<500 where model.refreshingReport { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(model.report?.totalVisits, 2)
-        XCTAssertEqual(model.historyRows.count, 2)
+        XCTAssertTrue(model.historyRows.isEmpty)
+        model.setReportVisible(false, reader: second)
+        try addVisit(3)
+        await model.reload()
+        model.setHistoryVisible(true, reader: first)
+        await model.refreshHistoryIfNeeded()
+        XCTAssertEqual(model.historyRows.count, 3)
+        XCTAssertEqual(model.report?.totalVisits, 2, "History must not rebuild dashboard aggregates")
     }
 
     @MainActor

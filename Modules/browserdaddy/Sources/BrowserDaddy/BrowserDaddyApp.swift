@@ -475,7 +475,7 @@ struct RootView: View {
                     .foregroundStyle(model.routerStatus.hasPrefix("✗")
                                      ? BrowserTheme.coral : BrowserTheme.mintInk)
             }
-            if !embedded || [.history, .dashboard, .attention].contains(workspace), let r = model.report {
+            if !embedded || [.dashboard, .attention].contains(workspace), let r = model.report {
                 Text("\(r.totalVisits.formatted()) visits")
                     .monospacedDigit().foregroundStyle(BrowserTheme.secondaryInk)
             }

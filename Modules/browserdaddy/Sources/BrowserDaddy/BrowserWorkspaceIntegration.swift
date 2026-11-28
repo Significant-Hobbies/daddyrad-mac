@@ -243,7 +243,7 @@ private struct EmbeddedBrowserPage: View {
     var body: some View {
         RootView(embeddedWorkspace: workspace, onNavigate: onNavigate)
             .onAppear {
-                if [.history, .dashboard, .attention].contains(workspace) {
+                if [.dashboard, .attention].contains(workspace) {
                     model.setReportVisible(true, reader: readerID)
                 }
             }

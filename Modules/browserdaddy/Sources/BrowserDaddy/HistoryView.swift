@@ -5,6 +5,7 @@ import SaaSMakerUI
 
 struct HistoryView: View {
     let openAccess: () -> Void
+    @State private var readerID = UUID()
     @EnvironmentObject private var model: AppModel
     @State private var expandedRow: String?
     @State private var tagTarget: AppModel.HistoryRow?
@@ -24,6 +25,8 @@ struct HistoryView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
         }
+        .onAppear { model.setHistoryVisible(true, reader: readerID) }
+        .onDisappear { model.setHistoryVisible(false, reader: readerID) }
         .sheet(item: $tagTarget) { row in
             HistoryTagSheet(row: row).environmentObject(model)
         }
@@ -36,7 +39,7 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 16) {
             BrowserPageHeader(title: "History & tags", subtitle: "Find a page across your connected browsers.", icon: "clock.arrow.circlepath")
                 .transformEnvironment(\.showsBrowserSync) { $0 = $0 && !model.historyRows.isEmpty }
-            if !model.historyRows.isEmpty || (model.report?.totalVisits ?? 0) > 0
+            if !model.historyRows.isEmpty
                 || model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
                 SMSearchField("Search URLs and titles…", text: $model.searchTerm,
                               accessibilityLabel: "Search archived history")
@@ -262,11 +265,11 @@ struct HistoryView: View {
         VStack(spacing: 18) {
             Spacer()
             DaddyArtwork().frame(width: 160, height: 140)
-            if !model.finishedFirstReportRead || (model.refreshingReport && model.report == nil) {
+            if model.historyReadState == .loading {
                 ProgressView("Reading local history…")
-            } else if model.report == nil {
+            } else if model.historyReadState == .failed {
                 SMDisplay("Couldn’t read the archive", size: 22)
-                Button("Try again") { Task { await model.reload() } }
+                Button("Try again") { Task { await model.search() } }
             } else if model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
                 SMDisplay("No matches", size: 22)
                 Button("Clear search and filters") {
