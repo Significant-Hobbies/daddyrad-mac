@@ -4,6 +4,7 @@ import SwiftUI
 import SaaSMakerUI
 
 struct HistoryView: View {
+    let openAccess: () -> Void
     @EnvironmentObject private var model: AppModel
     @State private var expandedRow: String?
     @State private var tagTarget: AppModel.HistoryRow?
@@ -33,7 +34,8 @@ struct HistoryView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
-            BrowserPageHeader(title: "History", subtitle: "Find a page across your connected browsers.", icon: "clock.arrow.circlepath")
+            BrowserPageHeader(title: "History & tags", subtitle: "Find a page across your connected browsers.", icon: "clock.arrow.circlepath")
+                .transformEnvironment(\.showsBrowserSync) { $0 = $0 && !model.historyRows.isEmpty }
             SMSearchField("Search URLs and titles…", text: $model.searchTerm,
                           accessibilityLabel: "Search archived history")
             ViewThatFits(in: .horizontal) {
@@ -257,15 +259,23 @@ struct HistoryView: View {
         VStack(spacing: 18) {
             Spacer()
             DaddyArtwork().frame(width: 160, height: 140)
-            SMDisplay(model.report == nil || model.report?.totalVisits == 0
-                      ? "Nothing archived yet" : "No matches", size: 22)
-            Text(model.report == nil || model.report?.totalVisits == 0
-                 ? "Connect a browser folder in Permissions, then sync history."
-                 : "Search and filters combine. Clear them to return to the full archive.")
-                .font(.callout).foregroundStyle(BrowserTheme.secondaryInk)
-            if model.historyActiveFilterCount > 0 {
-                Button("Clear filters") { model.clearHistoryFilters() }.textCase(.lowercase)
-                    .buttonStyle(SMMacButtonStyle(.primary))
+            if model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
+                SMDisplay("No matches", size: 22)
+                Button("Clear search and filters") {
+                    model.searchTerm = ""
+                    model.clearHistoryFilters()
+                }
+            } else if model.hasConnectedBrowser {
+                SMDisplay("No visits archived yet", size: 22)
+                Text("Sync history from the folders you connected.")
+                    .font(.callout).foregroundStyle(BrowserTheme.secondaryInk)
+                Button(model.extracting ? "Syncing…" : "Sync history") { model.syncHistoryNow() }
+                    .disabled(model.extracting)
+            } else {
+                SMDisplay("Connect a browser to see history", size: 22)
+                Text("Choose which browser folders to read in Access & collection.")
+                    .font(.callout).foregroundStyle(BrowserTheme.secondaryInk)
+                Button("Open Access & collection", action: openAccess)
             }
             Spacer()
         }

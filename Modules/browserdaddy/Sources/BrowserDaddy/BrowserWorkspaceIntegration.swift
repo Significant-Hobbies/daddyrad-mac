@@ -139,14 +139,15 @@ import SwiftUI
 public struct BrowserWorkspaceView: View {
     private let route: String
     @ObservedObject private var browser = EmbeddedBrowser.shared
-    public init(route: String) { self.route = route }
+    private let onNavigate: ((String) -> Void)?
+    public init(route: String, onNavigate: ((String) -> Void)? = nil) { self.route = route; self.onNavigate = onNavigate }
 
     public var body: some View {
         Group {
             if route.lowercased() == Workspace.blocking.rawValue.lowercased() && !BlockingController.hostIncludesFilter {
                 MissingBrowserFilterView()
             } else if let model = browser.model {
-                EmbeddedBrowserContent(model: model, route: route)
+                EmbeddedBrowserContent(model: model, route: route, onNavigate: onNavigate)
             } else if browser.needsRecovery {
                 ContentUnavailableView {
                     Label("Browsing archive needs attention", systemImage: "externaldrive.badge.exclamationmark")
@@ -218,12 +219,13 @@ private struct MissingBrowserFilterView: View {
 private struct EmbeddedBrowserContent: View {
     @ObservedObject var model: AppModel
     let route: String
+    let onNavigate: ((String) -> Void)?
     var body: some View {
         Group {
             if model.needsOnboarding {
                 OnboardingView()
             } else if let workspace = Workspace.allCases.first(where: { $0.rawValue.lowercased() == route.lowercased() }) {
-                RootView(embeddedWorkspace: workspace).id(workspace)
+                RootView(embeddedWorkspace: workspace, onNavigate: onNavigate).id(workspace)
             } else {
                 ContentUnavailableView("Browser workspace unavailable", systemImage: "rectangle.stack")
             }

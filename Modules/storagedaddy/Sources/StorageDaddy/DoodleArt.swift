@@ -102,17 +102,12 @@ struct ScanWelcomeView: View {
                 Button("Find storage culprits") { findCulprits(startupCapacity) }
                     .disabled(!canFindCulprits)
                     .buttonStyle(SMMacButtonStyle(.primary)).controlSize(.large)
-                HStack(spacing: 12) {
-                    Button("scan a disk…", systemImage: "internaldrive.fill", action: scanDisk).accessibilityLabel("Scan a Disk…")
-                        .controlSize(.large)
-                    Button("scan home folder", systemImage: "house", action: scanHome).accessibilityLabel("Scan Home Folder").controlSize(.large)
-                    Button("scan a folder…", systemImage: "folder.badge.plus", action: scanFolder).accessibilityLabel("Scan a Folder…")
-                        .controlSize(.large)
-                }
-                Text("Scan Home Folder finds caches and node_modules in readable locations. Without Full Disk Access, protected folders are skipped to avoid macOS prompts; choose one with Scan a Folder if you want it included. Scan a Disk covers the rest of that volume.")
-                    .font(.callout).foregroundStyle(Tints.secondaryText)
-                Button("scan only user caches (faster)", systemImage: "archivebox", action: scanCaches).accessibilityLabel("Scan only user caches (faster)")
-                    .font(.callout)
+                Menu("Scan a specific location…") {
+                    Button("Disk…", systemImage: "internaldrive.fill", action: scanDisk)
+                    Button("Home folder", systemImage: "house", action: scanHome)
+                    Button("Folder…", systemImage: "folder.badge.plus", action: scanFolder)
+                    Button("User caches", systemImage: "archivebox", action: scanCaches)
+                }.fixedSize()
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "lock.shield").foregroundStyle(Tints.mint).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 7) {

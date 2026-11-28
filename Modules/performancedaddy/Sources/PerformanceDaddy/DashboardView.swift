@@ -30,7 +30,7 @@ struct DashboardView: View {
         switch entryAction {
         case .traces: "Traces and recent runs"
         case .followUp: "Compare a follow-up"
-        default: embedded ? "Diagnose a slowdown" : "Root-cause analysis"
+        default: embedded ? "Diagnose a slow moment" : "Root-cause analysis"
         }
     }
 
@@ -81,8 +81,8 @@ struct DashboardView: View {
                                 Button("Prepare follow-up", action: model.performRecommendedAction)
                                     .disabled(model.isRecording || model.report == nil)
                             }
-                            Button("import stacks", action: model.importProfile).disabled(model.importingProfile)
-                            if model.report != nil { Button("export trace", action: model.exportTrace) }
+                            Button("Import stacks", action: model.importProfile).disabled(model.importingProfile)
+                            if model.report != nil { Button("Export trace", action: model.exportTrace) }
                             Menu("Recent runs (\(model.recentReports.count))") {
                                 ForEach(Array(model.recentReports.enumerated()), id: \.offset) { _, report in
                                     Button {

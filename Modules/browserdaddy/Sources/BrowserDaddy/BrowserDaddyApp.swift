@@ -387,6 +387,7 @@ struct RootView: View {
     private let reviewBlockingController: BlockingController?
     private let reviewProtectionCheck: ProtectionCheckModel?
     private let reviewOnly: Bool
+    private var onNavigate: ((String) -> Void)?
     private var embedded = false
 
     init() {
@@ -396,7 +397,8 @@ struct RootView: View {
         reviewOnly = false
     }
 
-    init(embeddedWorkspace: Workspace) {
+    init(embeddedWorkspace: Workspace, onNavigate: ((String) -> Void)? = nil) {
+        self.onNavigate = onNavigate
         _workspace = State(initialValue: embeddedWorkspace)
         reviewBlockingController = nil
         reviewProtectionCheck = nil
@@ -443,7 +445,9 @@ struct RootView: View {
         case .attention: AttentionView()
         case .tabs: TabsView()
         case .dashboard: DashboardView()
-        case .history: HistoryView()
+        case .history: HistoryView {
+            if let onNavigate { onNavigate("permissions") } else { workspace = .permissions }
+        }
         case .router: RouterView()
         case .blocking:
             if let reviewBlockingController, let reviewProtectionCheck {

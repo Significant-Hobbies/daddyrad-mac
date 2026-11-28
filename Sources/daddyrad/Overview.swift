@@ -55,9 +55,9 @@ struct MacOverview: View {
                         Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" } ?? "Find space to clean").font(.title2.bold())
                         Text("Review caches, build products and idle worktrees, with measured sizes and recovery details.")
                             .font(.callout).foregroundStyle(.secondary)
-                        Button("Find storage culprits", systemImage: "magnifyingglass") {
+                        Button(storage.cleanupCandidates.isEmpty ? "Find storage culprits" : "Review cleanup findings", systemImage: "magnifyingglass") {
                             sessions.nav.open(.storage, "cleanup")
-                            storage.findSpaceToClean()
+                            if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
                         }.buttonStyle(PrimaryActionStyle())
                     }.padding(.trailing, 70)
                         .overlay(alignment: .topTrailing) {
@@ -71,35 +71,13 @@ struct MacOverview: View {
                     HStack { ProgressView().controlSize(.small); Text(storage.cleanupProgress) }
                         .accessibilityElement(children: .combine)
                 }
-                if !storage.cleanupCandidates.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Cleanup findings").font(.headline)
-                            Spacer()
-                            Button("Review all") { sessions.nav.open(.storage, "cleanup") }
-                        }
-                        ForEach(storage.cleanupCandidates.prefix(8)) { candidate in
-                            Divider()
-                            HStack {
-                                Image(systemName: "folder")
-                                VStack(alignment: .leading) {
-                                    Text(URL(fileURLWithPath: candidate.path).lastPathComponent)
-                                    Text(candidate.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                }
-                                Spacer()
-                                Text(candidate.kind).font(.caption).foregroundStyle(.secondary)
-                                Text(format(candidate.allocatedBytes)).monospacedDigit()
-                            }
-                        }
-                    }.padding(16).panel()
-                }
                 if let change = storage.observedFreeSpaceChange {
                     Text("Observed change in free space: " + format(change)).font(.headline)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Button("Find CPU & RAM culprits", systemImage: "waveform.path.ecg") {
                         sessions.nav.open(.performance, "culprits")
-                    }.buttonStyle(PrimaryActionStyle())
+                    }.buttonStyle(.bordered)
                     PerformanceCulpritOverview(session: sessions.performance)
                 }.padding(16).panel()
                 PerformanceActivityOverview(session: sessions.performance)

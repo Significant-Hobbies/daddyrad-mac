@@ -13,7 +13,7 @@ struct NetworkView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SMWorkspaceHeader("Signal monitor") {
+                SMWorkspaceHeader("Wi-Fi signal monitor") {
                     Button(paused ? "Resume sampling" : "Pause sampling",
                            systemImage: paused ? "play.fill" : "pause.fill") {
                         if paused { history.removeAll() }

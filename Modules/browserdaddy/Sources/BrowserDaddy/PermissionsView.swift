@@ -9,7 +9,7 @@ struct PermissionsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                BrowserPageHeader(title: "Permissions", subtitle: "Choose which browser folders and activity to share.", icon: "lock.shield")
+                BrowserPageHeader(title: "Access & collection", subtitle: "Choose which browser folders and activity to share.", icon: "lock.shield")
                 access
                 automation
                 collection

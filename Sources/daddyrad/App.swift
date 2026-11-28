@@ -302,7 +302,7 @@ struct Shell: View {
                 route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
         case .agents:
             ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage) { nav.open(.agents, $0.rawValue) }
-        case .browser: BrowserWorkspaceView(route: nav.selected.key)
+        case .browser: BrowserWorkspaceView(route: nav.selected.key) { nav.open(.browser, $0) }
         case .network: NetworkView()
         }
     }
