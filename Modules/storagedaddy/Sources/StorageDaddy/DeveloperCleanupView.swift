@@ -15,6 +15,7 @@ struct DeveloperCleanupView: View {
     @State private var presentedOutcome = false
     @State private var showingLargeItems = false
     @State private var startWithCodex = false
+    @State private var explanation: StorageFindingExplanation?
     @State private var capacityAfterLargeReview: StartupCapacity?
     @State private var resumeAfterLargeReview = false
     @State private var inspectAfterDismissal: URL?
@@ -108,6 +109,7 @@ struct DeveloperCleanupView: View {
         .onChange(of: model.developerCleanupPlan?.id, initial: true) { _, _ in
             presentedOutcome = false
         }
+        .sheet(item: $explanation) { StorageFindingExplanationSheet(finding: $0) }
         .sheet(isPresented: $worktreeReview.presented) { GitWorktreeReviewSheet(model: worktreeReview) }
         .sheet(isPresented: $showingLargeItems, onDismiss: {
             model.busy = false
@@ -233,22 +235,26 @@ struct DeveloperCleanupView: View {
                                     Spacer()
                                     VStack(alignment: .trailing) {
                                         measuredSize(entry.bytes, largest: ranked.first?.bytes)
-                                        if entry.vm != nil {
-                                            Button("Review VM…") { openLargeReview(usingCodex: false) }
-                                                .disabled(!model.canEditCleanupReview)
-                                        } else if entry.ordinaryFile != nil {
-                                            Button("Move to Trash") {
-                                                Task {
-                                                    do {
-                                                        try await model.trashLargeFile(entry)
-                                                        trashedPaths.insert(entry.id)
-                                                        fileOutcome = "\(entry.title) moved to Trash. Empty Trash to reclaim space."
-                                                    } catch { fileOutcome = error.localizedDescription }
-                                                }
-                                            }.disabled(!model.canEditCleanupReview)
-                                            .accessibilityLabel("Move " + entry.title + " to Trash")
-                                        } else {
-                                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+                                        HStack {
+                                            Button("Explain with Codex") { explanation = entry.finding }
+                                                .accessibilityLabel("Explain " + entry.title + " with Codex")
+                                            if entry.vm != nil {
+                                                Button("Review VM…") { openLargeReview(usingCodex: false) }
+                                                    .disabled(!model.canEditCleanupReview)
+                                            } else if entry.ordinaryFile != nil {
+                                                Button("Move to Trash") {
+                                                    Task {
+                                                        do {
+                                                            try await model.trashLargeFile(entry)
+                                                            trashedPaths.insert(entry.id)
+                                                            fileOutcome = "\(entry.title) moved to Trash. Empty Trash to reclaim space."
+                                                        } catch { fileOutcome = error.localizedDescription }
+                                                    }
+                                                }.disabled(!model.canEditCleanupReview)
+                                                .accessibilityLabel("Move " + entry.title + " to Trash")
+                                            } else {
+                                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+                                            }
                                         }
                                     }
                                 }.padding(.vertical, 10).padding(.horizontal, 16)
@@ -428,6 +434,9 @@ struct DeveloperCleanupView: View {
         } else { name = url.lastPathComponent }
         let deletesPermanently = model.developerCleanupDeletesPermanently && item.canDeletePermanently
         let method = deletesPermanently ? "Delete permanently" : "Move to Trash"
+        let kind: StorageFindingExplanation.Kind = if isWorktree { .worktree }
+            else if url.lastPathComponent == "node_modules" { .dependencies }
+            else { .cache }
         return HStack(alignment: .top, spacing: 12) {
             if outcome == nil && reason == nil {
                 Toggle("Include \(item.path)", isOn: Binding(get: {
@@ -460,6 +469,18 @@ struct DeveloperCleanupView: View {
                 if let reason { Text(reason).font(.caption).foregroundStyle(Tints.yellow) }
             }
             Spacer(minLength: 8)
+            if outcome == nil, model.isFindingStorageCulprits {
+                Button("Explain with Codex", systemImage: "sparkle") {
+                    explanation = StorageFindingExplanation(title: name, bytes: item.allocatedBytes,
+                        detail: reason ?? (deletesPermanently
+                            ? "Selected cleanup skips Trash. The scan measured disk allocation."
+                            : "Selected cleanup moves this item to Trash. Space is reclaimed after Trash is emptied."),
+                        kind: kind)
+                }
+                .labelStyle(.iconOnly)
+                .help("Explain with Codex")
+                .accessibilityLabel("Explain " + name + " with Codex")
+            }
             VStack(alignment: .trailing, spacing: 4) {
                 measuredSize(item.allocatedBytes, largest: largest)
                 if reason != nil { Text((cache != nil || item.recoveryPath != nil) && outcome != nil ? "Check result" : "Kept").foregroundStyle(Tints.yellow).font(.caption) }

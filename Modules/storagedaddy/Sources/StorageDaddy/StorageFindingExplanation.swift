@@ -1,0 +1,134 @@
+import DiskCore
+import SaaSMakerUI
+import SwiftUI
+
+struct StorageFindingExplanation: Identifiable, Sendable {
+    enum Kind: String, Sendable {
+        case uv = "uv's Python package cache"
+        case history = "local application history or snapshots"
+        case backup = "local backups for recovery or rollback"
+        case model = "a downloaded on-device model"
+        case file = "a personal or project file whose purpose is unknown"
+        case vm = "a stopped local virtual machine with guest files and tools"
+        case worktree = "a Git worktree, which is a separate checkout"
+        case dependencies = "installed project dependencies"
+        case cache = "a generated application or developer cache"
+        case unknown = "a local storage finding without a confirmed purpose"
+
+        var policy: String {
+            switch self {
+            case .uv: "Leave the folder intact. Use uv’s own cache pruning after reviewing how your environments are linked. Shared blocks can make the actual gain smaller than the measured size."
+            case .history, .backup: "Keep anything you still need for history, undo, or recovery."
+            case .model: "The app may need to download the model again to restore the feature."
+            case .file: "Verify the file’s contents and whether you still need it. Moving it to Trash preserves a recovery path until Trash is emptied."
+            case .vm: "A separate VM review is required. Deleting the VM removes the files and tools inside it."
+            case .worktree: "Check for active work and local changes before removing a checkout."
+            case .dependencies: "Check whether the project is active and whether its lockfile can restore the dependencies."
+            case .cache: "Apps or tools may need to download or rebuild this data. Keep it while the tool is actively using it."
+            case .unknown: "Inspect the item before deciding whether to remove it."
+            }
+        }
+
+        var prompt: String {
+            """
+            Explain this macOS storage category in plain English: \(rawValue).
+            This is generic guidance. You have no evidence from the user's computer.
+            Follow this handling guidance: \(policy)
+            Explain what usually uses it and what clearing it would affect, in one short sentence each.
+            Do not invoke tools, supply shell commands, suggest bypassing the handling guidance,
+            claim the item is safe to remove, or estimate how many bytes could be freed.
+            """
+        }
+    }
+
+    let title: String
+    let bytes: Int64
+    let detail: String
+    let kind: Kind
+    let id = UUID()
+
+    struct Answer: Sendable {
+        let purpose: String
+        let consequence: String
+
+        static func decode(_ text: String) throws -> Self {
+            guard let fields = try? JSONDecoder().decode([String: String].self, from: Data(text.utf8)),
+                  fields.count == 2, let purpose = fields["purpose"], let consequence = fields["consequence"],
+                  [purpose, consequence].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 280 }) else {
+                throw CodexStorageDiscovery.DiscoveryError.invalidResponse
+            }
+            return Self(purpose: purpose, consequence: consequence)
+        }
+
+        static let schema = """
+        {"type":"object","properties":{"purpose":{"type":"string"},"consequence":{"type":"string"}},
+         "required":["purpose","consequence"],"additionalProperties":false}
+        """
+    }
+
+    func explain(home: URL) async throws -> Answer {
+        try await CodexStorageDiscovery.request(home: home, prompt: kind.prompt, schema: Answer.schema, decode: Answer.decode)
+    }
+}
+
+struct StorageFindingExplanationSheet: View {
+    let finding: StorageFindingExplanation
+    @Environment(\.dismiss) private var dismiss
+    @State private var answer: StorageFindingExplanation.Answer?
+    @State private var error: String?
+    @State private var request = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text(finding.title).font(.title2.weight(.semibold))
+                    .lineLimit(2).truncationMode(.middle)
+                Spacer()
+                Text(DiskFormat.bytes(finding.bytes)).monospacedDigit().fontWeight(.medium)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    section("On this Mac", finding.detail)
+                    section("Before you clean", finding.kind.policy)
+                    Divider()
+                    if let answer {
+                        section("Codex explanation", answer.purpose + "\n\n" + answer.consequence)
+                    } else if let error {
+                        section("Codex unavailable", error)
+                        Button("Try again") { request += 1 }.buttonStyle(SMMacButtonStyle(.secondary))
+                    } else {
+                        ProgressView("Getting a Codex explanation…").controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Text("Codex receives the item category. Your paths and file contents stay on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                    .buttonStyle(SMMacButtonStyle(.primary))
+            }
+        }
+        .padding(24)
+        .frame(width: 550, height: 386)
+        .background(AppColors.canvas)
+        .task(id: request) {
+            error = nil
+            do {
+                answer = try await finding.explain(home: FileManager.default.homeDirectoryForCurrentUser)
+            } catch is CancellationError {
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func section(_ heading: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(heading).font(.callout.weight(.semibold))
+            Text(detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

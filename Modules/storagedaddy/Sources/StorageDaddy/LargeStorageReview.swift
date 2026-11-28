@@ -16,6 +16,11 @@ struct LargeStorageEntry: Identifiable, Sendable {
 
     var ordinaryFile: ReviewedFile?
     var vm: LumeVMReview?
+    var knownKind: StorageFindingExplanation.Kind = .unknown
+    var finding: StorageFindingExplanation {
+        let kind: StorageFindingExplanation.Kind = if vm != nil { .vm } else if ordinaryFile != nil { .file } else { knownKind }
+        return StorageFindingExplanation(title: title, bytes: bytes, detail: explanation, kind: kind)
+    }
     var id: String { url.path }
 
     struct Inventory: Sendable {
@@ -122,17 +127,17 @@ struct LargeStorageEntry: Identifiable, Sendable {
     }
 
     static func discover(home: URL, exclusions: [String]) async throws -> [Self] {
-        let catalog = [
-            ("Library/Application Support/com.codevetter.desktop/codevetter.db", "CodeVetter database", "Contains analysis snapshots and review history. Removing the database would erase both."),
-            ("Library/Application Support/Cursor/snapshots", "Cursor snapshots", "Stores previous versions of work. Removing snapshots can cost you the ability to restore an edit."),
-            ("Library/Application Support/Pace/LocalAppBackups.noindex", "Pace rollback copies", "Older app builds kept for rollback. Inspect individual versions before removing any."),
-            ("Library/Application Support/Fleet/Storage Cleanup Recovery", "Cleanup recovery backups", "Verified copies made before past cleanup. Removing one gives up that recovery point."),
-            ("Library/Application Support/Google/Chrome/OptGuideOnDeviceModel", "Chrome offline AI model", "Downloaded model weights for on-device AI. Chrome may need to download them again."),
-            (".cache/uv", "Python package cache", "uv can share these files with installed environments. An active uv process can prevent cleanup.")
+        let catalog: [(String, String, String, StorageFindingExplanation.Kind)] = [
+            ("Library/Application Support/com.codevetter.desktop/codevetter.db", "CodeVetter database", "Contains analysis snapshots and review history. Removing the database would erase both.", .history),
+            ("Library/Application Support/Cursor/snapshots", "Cursor snapshots", "Stores previous versions of work. Removing snapshots can cost you the ability to restore an edit.", .history),
+            ("Library/Application Support/Pace/LocalAppBackups.noindex", "Pace rollback copies", "Older app builds kept for rollback. Inspect individual versions before removing any.", .backup),
+            ("Library/Application Support/Fleet/Storage Cleanup Recovery", "Cleanup recovery backups", "Verified copies made before past cleanup. Removing one gives up that recovery point.", .backup),
+            ("Library/Application Support/Google/Chrome/OptGuideOnDeviceModel", "Chrome offline AI model", "Downloaded model weights for on-device AI. Chrome may need to download them again.", .model),
+            (".cache/uv", "Python package cache", "uv stores downloaded and built packages here. The scan measured disk allocation. How much pruning can reclaim is unknown.", .uv)
         ]
         let policy = FolderExclusions(paths: exclusions)
         var entries: [Self] = []
-        for (relative, title, detail) in catalog {
+        for (relative, title, detail, kind) in catalog {
             try Task.checkCancellation()
             let url = home.appendingPathComponent(relative).standardizedFileURL
             var st = stat()
@@ -147,7 +152,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
                       let kib = Int64(first), kib > 0, kib <= Int64.max / 1024 else { continue }
                 bytes = kib * 1024
             } else { continue }
-            if bytes >= 100_000_000 { entries.append(Self(url: url, title: title, explanation: detail, bytes: bytes)) }
+            if bytes >= 100_000_000 { entries.append(Self(url: url, title: title, explanation: detail, bytes: bytes, knownKind: kind)) }
         }
         return entries.sorted { $0.bytes > $1.bytes }
     }
@@ -163,6 +168,7 @@ struct LargeStorageReviewSheet: View {
     let onChange: (StartupCapacity?) -> Void
     @State private var entries: [LargeStorageEntry] = []
     @State private var pending: LargeStorageEntry?
+    @State private var explanation: StorageFindingExplanation?
     @State private var loading = true
     @State private var asking = false
     @State private var removing = false
@@ -199,6 +205,8 @@ struct LargeStorageReviewSheet: View {
                                 } else if entry.url.hasDirectoryPath || (try? entry.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                                     Button("Inspect files") { onScan(entry.url); dismiss() }
                                 }
+                                Button("Explain with Codex") { explanation = entry.finding }
+                                    .accessibilityLabel("Explain " + entry.title + " with Codex")
                                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
                             }
                         }
@@ -228,6 +236,7 @@ struct LargeStorageReviewSheet: View {
             loading = false
         }
         .onDisappear { codexTask?.cancel() }
+        .sheet(item: $explanation) { StorageFindingExplanationSheet(finding: $0) }
         .alert("Delete stopped virtual machine?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { entry in
             Button("Cancel", role: .cancel) {}
             Button("Delete " + (entry.vm?.name ?? "VM"), role: .destructive) { remove(entry) }

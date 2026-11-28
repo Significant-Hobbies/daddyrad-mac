@@ -46,4 +46,24 @@ struct CodexStorageDiscoveryTests {
         #expect(args.last == CodexStorageDiscovery.prompt)
         #expect(!args.contains { $0.contains(FileManager.default.homeDirectoryForCurrentUser.path) })
     }
+    @Test func explanationSendsTheCategoryAndAcceptsOnlyTheTwoDisplayFields() throws {
+        let finding = StorageFindingExplanation(title: "Private project file", bytes: 42_230_000_000,
+            detail: "/Users/private/customer-list", kind: .uv)
+        let prompt = finding.kind.prompt
+        #expect(prompt.contains("Python package cache"))
+        #expect(prompt.contains("how many bytes"))
+        #expect(!prompt.contains(finding.title))
+        #expect(!prompt.contains(finding.detail))
+        #expect(!prompt.contains("42230000000"))
+
+        let answer = try StorageFindingExplanation.Answer.decode(
+            #"{"purpose":"Speeds up installs.","consequence":"Future installs may redownload packages."}"#)
+        #expect(answer.purpose == "Speeds up installs.")
+        #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
+            try StorageFindingExplanation.Answer.decode(#"{"purpose":"Cache","consequence":" ","command":"remove"}"#)
+        }
+        #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
+            try StorageFindingExplanation.Answer.decode(#"{"purpose":"Cache","consequence":" "}"#)
+        }
+    }
 }
