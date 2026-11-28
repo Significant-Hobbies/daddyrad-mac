@@ -53,10 +53,12 @@ final class CollectionConsentTests: XCTestCase {
         XCTAssertEqual(model.historyReadState, .failed)
         XCTAssertTrue(model.historyRows.isEmpty, "Failed reads must never show prior-query rows")
         try store.db.execute("ALTER TABLE original_visits RENAME TO visits")
+        try store.db.execute("UPDATE visits SET browser='repaired-browser'")
+        XCTAssertFalse(model.browsers.contains("repaired-browser"))
         await model.retryHistoryRead()
         XCTAssertEqual(model.historyReadState, .ready)
         XCTAssertEqual(model.historyRows.count, 3)
-        XCTAssertTrue(model.browsers.contains("chrome"))
+        XCTAssertEqual(model.browsers, ["repaired-browser"])
     }
 
     @MainActor
