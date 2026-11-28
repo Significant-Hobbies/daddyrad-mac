@@ -59,6 +59,12 @@ struct CodexStorageDiscoveryTests {
         let answer = try StorageFindingExplanation.Answer.decode(
             #"{"purpose":"Speeds up installs.","consequence":"Future installs may redownload packages."}"#)
         #expect(answer.purpose == "Speeds up installs.")
+        let longerExplanation = String(repeating: "Packages may be downloaded again. ", count: 10)
+        let validReply = try JSONEncoder().encode(["purpose": "Speeds up installs.", "consequence": longerExplanation])
+        #expect(try StorageFindingExplanation.Answer.decode(String(decoding: validReply, as: UTF8.self)).consequence == longerExplanation)
+        #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
+            try StorageFindingExplanation.Answer.decode(#"{"purpose":"Cache","consequence":"Safe to delete. Run rm -rf ~/.cache/uv."}"#)
+        }
         #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
             try StorageFindingExplanation.Answer.decode(#"{"purpose":"Cache","consequence":" ","command":"remove"}"#)
         }

@@ -435,6 +435,7 @@ struct DeveloperCleanupView: View {
         let deletesPermanently = model.developerCleanupDeletesPermanently && item.canDeletePermanently
         let method = deletesPermanently ? "Delete permanently" : "Move to Trash"
         let kind: StorageFindingExplanation.Kind = if isWorktree { .worktree }
+            else if cache?.tool == .uv { .uv }
             else if url.lastPathComponent == "node_modules" { .dependencies }
             else { .cache }
         return HStack(alignment: .top, spacing: 12) {
@@ -471,10 +472,10 @@ struct DeveloperCleanupView: View {
             Spacer(minLength: 8)
             if outcome == nil, model.isFindingStorageCulprits {
                 Button("Explain with Codex", systemImage: "sparkle") {
-                    explanation = StorageFindingExplanation(title: name, bytes: item.allocatedBytes,
-                        detail: reason ?? (deletesPermanently
-                            ? "Selected cleanup skips Trash. The scan measured disk allocation."
-                            : "Selected cleanup moves this item to Trash. Space is reclaimed after Trash is emptied."),
+                    let detail = reason ?? cache?.tool.consequence ?? (item.recoveryPath == nil
+                        ? "This item is in the cleanup plan. Review the selected action before proceeding."
+                        : "Cleanup removes verified packages. Remaining files move to Cleanup Recovery.")
+                    explanation = StorageFindingExplanation(title: name, bytes: item.allocatedBytes, detail: detail,
                         kind: kind)
                 }
                 .labelStyle(.iconOnly)

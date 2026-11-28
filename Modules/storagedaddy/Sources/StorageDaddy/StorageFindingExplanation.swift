@@ -34,7 +34,8 @@ struct StorageFindingExplanation: Identifiable, Sendable {
             Explain this macOS storage category in plain English: \(rawValue).
             This is generic guidance. You have no evidence from the user's computer.
             Follow this handling guidance: \(policy)
-            Explain what usually uses it and what clearing it would affect, in one short sentence each.
+            Explain what usually uses it and what clearing it would affect. Limit each field to 160 characters.
+            Give context only. Leave action recommendations to the app’s handling guidance.
             Do not invoke tools, supply shell commands, suggest bypassing the handling guidance,
             claim the item is safe to remove, or estimate how many bytes could be freed.
             """
@@ -54,10 +55,16 @@ struct StorageFindingExplanation: Identifiable, Sendable {
         static func decode(_ text: String) throws -> Self {
             guard let fields = try? JSONDecoder().decode([String: String].self, from: Data(text.utf8)),
                   fields.count == 2, let purpose = fields["purpose"], let consequence = fields["consequence"],
-                  [purpose, consequence].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 280 }) else {
+                  [purpose, consequence].allSatisfy(isDisplayable) else {
                 throw CodexStorageDiscovery.DiscoveryError.invalidResponse
             }
             return Self(purpose: purpose, consequence: consequence)
+        }
+
+        private static func isDisplayable(_ value: String) -> Bool {
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value.count <= 600 else { return false }
+            let commandOrApproval = #"(?i)[`]|(?:^|\s)\$ |\brm\s+-|\bsudo\s+|\bsafe to (?:delete|remove)\b"#
+            return value.range(of: commandOrApproval, options: .regularExpression) == nil
         }
 
         static let schema = """
@@ -92,7 +99,7 @@ struct StorageFindingExplanationSheet: View {
                     section("Before you clean", finding.kind.policy)
                     Divider()
                     if let answer {
-                        section("Codex explanation", answer.purpose + "\n\n" + answer.consequence)
+                        section("Codex explanation · general context", answer.purpose + "\n\n" + answer.consequence)
                     } else if let error {
                         section("Codex unavailable", error)
                         Button("Try again") { request += 1 }.buttonStyle(SMMacButtonStyle(.secondary))
