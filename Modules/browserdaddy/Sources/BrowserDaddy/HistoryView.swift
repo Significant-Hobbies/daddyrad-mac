@@ -36,23 +36,26 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 16) {
             BrowserPageHeader(title: "History & tags", subtitle: "Find a page across your connected browsers.", icon: "clock.arrow.circlepath")
                 .transformEnvironment(\.showsBrowserSync) { $0 = $0 && !model.historyRows.isEmpty }
-            SMSearchField("Search URLs and titles…", text: $model.searchTerm,
-                          accessibilityLabel: "Search archived history")
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { filterControls }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { browserMenu; sourceMenu; rangeMenu }
-                    HStack(spacing: 8) { categoryMenu; tagMenu; clearFilters }
+            if !model.historyRows.isEmpty || (model.report?.totalVisits ?? 0) > 0
+                || model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
+                SMSearchField("Search URLs and titles…", text: $model.searchTerm,
+                              accessibilityLabel: "Search archived history")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { filterControls }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) { browserMenu; sourceMenu; rangeMenu }
+                        HStack(spacing: 8) { categoryMenu; tagMenu; clearFilters }
+                    }
                 }
-            }
-            HStack(spacing: 8) {
-                Text(resultSummary)
-                    .font(.caption).foregroundStyle(BrowserTheme.secondaryInk)
-                if model.historyActiveFilterCount > 0 {
-                    SMStatusPill("\(model.historyActiveFilterCount) active \(model.historyActiveFilterCount == 1 ? "filter" : "filters")",
-                                 tone: .brand)
+                HStack(spacing: 8) {
+                    Text(resultSummary)
+                        .font(.caption).foregroundStyle(BrowserTheme.secondaryInk)
+                    if model.historyActiveFilterCount > 0 {
+                        SMStatusPill("\(model.historyActiveFilterCount) active \(model.historyActiveFilterCount == 1 ? "filter" : "filters")",
+                                     tone: .brand)
+                    }
+                    Spacer()
                 }
-                Spacer()
             }
         }
         .padding(.horizontal, 30).padding(.top, 30).padding(.bottom, 24)
@@ -259,8 +262,11 @@ struct HistoryView: View {
         VStack(spacing: 18) {
             Spacer()
             DaddyArtwork().frame(width: 160, height: 140)
-            if model.refreshingReport && model.report == nil {
+            if !model.finishedFirstReportRead || (model.refreshingReport && model.report == nil) {
                 ProgressView("Reading local history…")
+            } else if model.report == nil {
+                SMDisplay("Couldn’t read the archive", size: 22)
+                Button("Try again") { Task { await model.reload() } }
             } else if model.historyActiveFilterCount > 0 || !model.searchTerm.isEmpty {
                 SMDisplay("No matches", size: 22)
                 Button("Clear search and filters") {
@@ -278,6 +284,7 @@ struct HistoryView: View {
                 Text("Choose which browser folders to read in Access & collection.")
                     .font(.callout).foregroundStyle(BrowserTheme.secondaryInk)
                 Button("Open Access & collection", action: openAccess)
+                    .buttonStyle(SMMacButtonStyle(.primary))
             }
             Spacer()
         }
@@ -498,8 +505,8 @@ private struct HistoryTagSheet: View {
                 }.textCase(.lowercase).buttonStyle(SMMacButtonStyle(.primary))
             }
             Text(model.classifyOptin
-                 ? "Optional external classification is enabled separately. It only runs when you choose Tag in Permissions."
-                 : "Optional external classification is off. You can manage its explicit consent in Permissions.")
+                 ? "Optional external classification is enabled separately. It only runs when you choose Tag in Access & collection."
+                 : "Optional external classification is off. You can manage its explicit consent in Access & collection.")
                 .font(.caption2).foregroundStyle(.tertiary)
         }
         .padding(24).frame(width: 560)

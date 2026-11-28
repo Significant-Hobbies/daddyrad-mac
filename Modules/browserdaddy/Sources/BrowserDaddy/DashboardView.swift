@@ -709,7 +709,7 @@ struct DashboardView: View {
             VStack(spacing: 10) {
                 SMDisplay("No history archived yet", size: 26)
                 Text("BrowserDaddy reads browser history into a permanent local archive. "
-                     + "Connect a browser folder in Permissions, then sync.")
+                     + "Connect a browser folder in Access & collection, then sync.")
                     .foregroundStyle(BrowserTheme.secondaryInk)
                     .multilineTextAlignment(.center).frame(maxWidth: 520)
             }

@@ -220,7 +220,7 @@ struct RouterView: View {
                 }
                 Text("Profile dirs come from the browser's own folder "
                      + "(Default, Profile 1, …). Connect a browser's data "
-                     + "folder in Permissions to discover names — Safari "
+                     + "folder in Access & collection to discover names — Safari "
                      + "can't be profile-targeted at all.")
                     .font(.caption).foregroundStyle(BrowserTheme.secondaryInk)
             }

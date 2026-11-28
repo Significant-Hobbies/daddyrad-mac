@@ -100,6 +100,7 @@ final class AppModel: ObservableObject {
     private let deferReportUntilVisible: Bool
     private var reportReaders: Set<UUID> = []
     private var reportNeedsRefresh = true
+    @Published private(set) var finishedFirstReportRead = false
     @Published private(set) var refreshingReport = false
     private var shouldReadReport: Bool { !deferReportUntilVisible || !reportReaders.isEmpty }
 
@@ -154,6 +155,7 @@ final class AppModel: ObservableObject {
         watcher.start()
         runExtract()
         if shouldReadReport {
+            Task { await refreshReportIfNeeded() }
             reloadAttention()
             loadFocusDay()
         }
@@ -670,6 +672,7 @@ final class AppModel: ObservableObject {
             return
         }
         report = r
+        finishedFirstReportRead = true
         browsers = (try? engine.browsers()) ?? []
         historySources = (try? engine.historySources()) ?? []
         historyCategories = (try? engine.historyCategories()) ?? []
@@ -909,7 +912,7 @@ final class AppModel: ObservableObject {
                 }
                 if roots.isEmpty && failures.isEmpty {
                     Task { @MainActor in
-                        self.extractLog.append("No browser folders connected. Open Permissions to add one.")
+                        self.extractLog.append("No browser folders connected. Open Access & collection to add one.")
                     }
                 }
                 let results = HistoryExtractor.run(into: store, roots: roots) { line in

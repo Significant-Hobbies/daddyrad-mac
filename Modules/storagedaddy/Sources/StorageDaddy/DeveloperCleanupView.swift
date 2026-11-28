@@ -191,6 +191,10 @@ struct DeveloperCleanupView: View {
                     }
                 }
             } else {
+                if scope.cancelled {
+                    Text("Scan stopped. Only items measured before cancellation are shown.")
+                        .font(.callout).foregroundStyle(Tints.secondaryText)
+                }
                 if !model.busy && !scope.cancelled && (measuringLargeItems || inventory == nil) {
                     HStack {
                         ProgressView().controlSize(.small).tint(Tints.cyan)
@@ -251,7 +255,7 @@ struct DeveloperCleanupView: View {
                             }
                             Divider()
                         }
-                        if ranked.isEmpty && plan != nil && model.developerCleanupError == nil && !model.busy && !measuringLargeItems && inventory != nil {
+                        if !scope.cancelled && ranked.isEmpty && plan != nil && model.developerCleanupError == nil && !model.busy && !measuringLargeItems && inventory != nil {
                             Text("No cleanup candidates or large files found in the checked locations.")
                                 .foregroundStyle(Tints.secondaryText).padding(.vertical)
                         }
