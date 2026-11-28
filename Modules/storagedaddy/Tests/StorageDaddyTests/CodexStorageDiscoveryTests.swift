@@ -62,8 +62,14 @@ struct CodexStorageDiscoveryTests {
         let longerExplanation = String(repeating: "Packages may be downloaded again. ", count: 10)
         let validReply = try JSONEncoder().encode(["purpose": "Speeds up installs.", "consequence": longerExplanation])
         #expect(try StorageFindingExplanation.Answer.decode(String(decoding: validReply, as: UTF8.self)).consequence == longerExplanation)
-        #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
-            try StorageFindingExplanation.Answer.decode(#"{"purpose":"Cache","consequence":"Safe to delete. Run rm -rf ~/.cache/uv."}"#)
+        let withFormatting = try StorageFindingExplanation.Answer.decode(
+            #"{"purpose":"Used by `uv`.","consequence":"Packages may download again."}"#)
+        #expect(withFormatting.purpose == "Used by uv.")
+        for unsafe in ["Safe to clear.", "It can be safely trashed.", "Run rm ~/.cache/uv.", "Use `uv cache clean`."] {
+            let reply = try JSONEncoder().encode(["purpose": "Cache", "consequence": unsafe])
+            #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
+                try StorageFindingExplanation.Answer.decode(String(decoding: reply, as: UTF8.self))
+            }
         }
         #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
             try StorageFindingExplanation.Answer.decode(#"{"purpose":"Cache","consequence":" ","command":"remove"}"#)

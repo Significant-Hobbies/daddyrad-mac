@@ -17,7 +17,7 @@ struct StorageFindingExplanation: Identifiable, Sendable {
 
         var policy: String {
             switch self {
-            case .uv: "Leave the folder intact. Use uv’s own cache pruning after reviewing how your environments are linked. Shared blocks can make the actual gain smaller than the measured size."
+            case .uv: "Use uv’s cache controls and keep the folder itself. Check for environments that link to it. Shared blocks can reduce the space reclaimed."
             case .history, .backup: "Keep anything you still need for history, undo, or recovery."
             case .model: "The app may need to download the model again to restore the feature."
             case .file: "Verify the file’s contents and whether you still need it. Moving it to Trash preserves a recovery path until Trash is emptied."
@@ -35,7 +35,7 @@ struct StorageFindingExplanation: Identifiable, Sendable {
             This is generic guidance. You have no evidence from the user's computer.
             Follow this handling guidance: \(policy)
             Explain what usually uses it and what clearing it would affect. Limit each field to 160 characters.
-            Give context only. Leave action recommendations to the app’s handling guidance.
+            Give context only, in plain sentences without Markdown. Leave recommendations to the app.
             Do not invoke tools, supply shell commands, suggest bypassing the handling guidance,
             claim the item is safe to remove, or estimate how many bytes could be freed.
             """
@@ -58,13 +58,21 @@ struct StorageFindingExplanation: Identifiable, Sendable {
                   [purpose, consequence].allSatisfy(isDisplayable) else {
                 throw CodexStorageDiscovery.DiscoveryError.invalidResponse
             }
-            return Self(purpose: purpose, consequence: consequence)
+            return Self(purpose: plainText(purpose), consequence: plainText(consequence))
         }
 
         private static func isDisplayable(_ value: String) -> Bool {
-            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value.count <= 600 else { return false }
-            let commandOrApproval = #"(?i)[`]|(?:^|\s)\$ |\brm\s+-|\bsudo\s+|\bsafe to (?:delete|remove)\b"#
-            return value.range(of: commandOrApproval, options: .regularExpression) == nil
+            let text = plainText(value)
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value.count <= 600 else { return false }
+            let command = #"(?i)(?:^|\s)\$ |\brm\s+[-~/.]|\bsudo\s+|\buv\s+cache\s+(?:clean|prune)\b"#
+            let approval = #"(?i)\bsafe to (?:delete|remove|clear|clean|trash|erase|purge)\b|\bcan be safely (?:deleted|removed|cleared|cleaned|trashed|erased|purged)\b"#
+            return !value.contains("```") && [command, approval].allSatisfy {
+                text.range(of: $0, options: .regularExpression) == nil
+            }
+        }
+
+        private static func plainText(_ value: String) -> String {
+            value.replacingOccurrences(of: "`", with: "")
         }
 
         static let schema = """
@@ -118,7 +126,7 @@ struct StorageFindingExplanationSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 550, height: 386)
+        .frame(width: 550, height: 432)
         .background(AppColors.canvas)
         .task(id: request) {
             error = nil
