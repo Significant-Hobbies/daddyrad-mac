@@ -223,7 +223,7 @@ private struct EmbeddedBrowserContent: View {
     var body: some View {
         Group {
             if model.needsOnboarding {
-                OnboardingView()
+                OnboardingView(embedded: true)
             } else if let workspace = Workspace.allCases.first(where: { $0.rawValue.lowercased() == route.lowercased() }) {
                 EmbeddedBrowserPage(model: model, workspace: workspace, onNavigate: onNavigate).id(workspace)
             } else {

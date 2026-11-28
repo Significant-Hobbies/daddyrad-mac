@@ -125,7 +125,6 @@ struct WorkspaceSidebar: View {
                 nav.open(first)
                 searchFocused = false
             }
-            .defaultFocus($searchFocused, false)
             .onReceive(NotificationCenter.default.publisher(for: .findWorkspaceTool)) { _ in searchFocused = true }
             .padding(.bottom, 16)
             ScrollView {

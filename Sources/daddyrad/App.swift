@@ -322,6 +322,11 @@ private struct WindowChrome: NSViewRepresentable {
         }
 
         private func configure(_ window: NSWindow) {
+            // Start in the workspace. Search still participates in tab order and Cmd-F.
+            window.initialFirstResponder = window.contentView
+            if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor, editor.string.isEmpty {
+                window.makeFirstResponder(nil)
+            }
             window.backgroundColor = NSColor(white: 0.08, alpha: 1)
             window.styleMask.insert(.fullSizeContentView)
             window.titleVisibility = .hidden

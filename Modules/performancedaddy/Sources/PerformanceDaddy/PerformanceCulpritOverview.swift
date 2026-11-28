@@ -29,7 +29,11 @@ public struct PerformanceCulpritOverview: View {
     @State private var paused = false
     @State private var reviewedProcess: ProcessIdentity?
     @State private var ranking = Ranking.memory
-    public init(session: PerformanceWorkspaceSession) { live = session.live }
+    private let onFindCulprits: (() -> Void)?
+    public init(session: PerformanceWorkspaceSession, onFindCulprits: (() -> Void)? = nil) {
+        live = session.live
+        self.onFindCulprits = onFindCulprits
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -41,6 +45,10 @@ public struct PerformanceCulpritOverview: View {
                     }
                 }
                 Spacer()
+                if let onFindCulprits {
+                    Button("Find CPU & RAM culprits", action: onFindCulprits)
+                        .buttonStyle(.bordered)
+                }
                 Picker("Rank processes by", selection: $ranking) {
                     ForEach(Ranking.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()

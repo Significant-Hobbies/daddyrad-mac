@@ -74,11 +74,8 @@ struct MacOverview: View {
                 if let change = storage.observedFreeSpaceChange {
                     Text("Observed change in free space: " + format(change)).font(.headline)
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    Button("Find CPU & RAM culprits", systemImage: "waveform.path.ecg") {
-                        sessions.nav.open(.performance, "culprits")
-                    }.buttonStyle(.bordered)
-                    PerformanceCulpritOverview(session: sessions.performance)
+                PerformanceCulpritOverview(session: sessions.performance) {
+                    sessions.nav.open(.performance, "culprits")
                 }.padding(16).panel()
                 PerformanceActivityOverview(session: sessions.performance)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16).panel()
