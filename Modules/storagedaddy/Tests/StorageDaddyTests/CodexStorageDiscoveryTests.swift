@@ -53,6 +53,7 @@ struct CodexStorageDiscoveryTests {
         #expect(prompt.contains("Python package cache"))
         #expect(prompt.contains("how many bytes"))
         #expect(!prompt.contains(finding.title))
+        #expect(!prompt.contains(finding.kind.policy))
         #expect(!prompt.contains(finding.detail))
         #expect(!prompt.contains("42230000000"))
 
@@ -65,7 +66,7 @@ struct CodexStorageDiscoveryTests {
         let withFormatting = try StorageFindingExplanation.Answer.decode(
             #"{"purpose":"Used by `uv`.","consequence":"Packages may download again."}"#)
         #expect(withFormatting.purpose == "Used by uv.")
-        for unsafe in ["Safe to clear.", "It can be safely trashed.", "Run rm ~/.cache/uv.", "Use `uv cache clean`."] {
+        for unsafe in ["Safe to clear.", "It can be safely trashed.", "You can safely delete it.", "Run rm ~/.cache/uv.", "Use `uv cache clean`."] {
             let reply = try JSONEncoder().encode(["purpose": "Cache", "consequence": unsafe])
             #expect(throws: CodexStorageDiscovery.DiscoveryError.invalidResponse) {
                 try StorageFindingExplanation.Answer.decode(String(decoding: reply, as: UTF8.self))

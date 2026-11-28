@@ -33,10 +33,9 @@ struct StorageFindingExplanation: Identifiable, Sendable {
             """
             Explain this macOS storage category in plain English: \(rawValue).
             This is generic guidance. You have no evidence from the user's computer.
-            Follow this handling guidance: \(policy)
             Explain what usually uses it and what clearing it would affect. Limit each field to 160 characters.
             Give context only, in plain sentences without Markdown. Leave recommendations to the app.
-            Do not invoke tools, supply shell commands, suggest bypassing the handling guidance,
+            Do not invoke tools, name command-line subcommands, give deletion instructions,
             claim the item is safe to remove, or estimate how many bytes could be freed.
             """
         }
@@ -65,7 +64,7 @@ struct StorageFindingExplanation: Identifiable, Sendable {
             let text = plainText(value)
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value.count <= 600 else { return false }
             let command = #"(?i)(?:^|\s)\$ |\brm\s+[-~/.]|\bsudo\s+|\buv\s+cache\s+(?:clean|prune)\b"#
-            let approval = #"(?i)\bsafe to (?:delete|remove|clear|clean|trash|erase|purge)\b|\bcan be safely (?:deleted|removed|cleared|cleaned|trashed|erased|purged)\b"#
+            let approval = #"(?i)\b(?:safe|fine|okay) to (?:delete|remove|clear|clean|trash|erase|purge)\b|\bcan be safely (?:deleted|removed|cleared|cleaned|trashed|erased|purged)\b|\b(?:can|may) safely (?:delete|remove|clear|clean|trash|erase|purge)\b"#
             return !value.contains("```") && [command, approval].allSatisfy {
                 text.range(of: $0, options: .regularExpression) == nil
             }
