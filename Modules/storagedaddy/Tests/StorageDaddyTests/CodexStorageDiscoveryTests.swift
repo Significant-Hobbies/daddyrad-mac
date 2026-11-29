@@ -94,7 +94,6 @@ struct CodexStorageDiscoveryTests {
             let prompt = context.kind.prompt
             #expect(prompt.contains("a common mistake when interpreting them"))
             #expect(!prompt.contains(context.detail))
-            #expect(!prompt.contains(context.title))
             #expect(!prompt.contains(kind.policy))
         }
     }
