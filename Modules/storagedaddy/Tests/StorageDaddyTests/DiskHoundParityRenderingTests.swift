@@ -7,7 +7,7 @@ import DiskCore
 @MainActor @Suite(.serialized)
 struct DiskHoundParityRenderingTests {
     @Test(.timeLimit(.minutes(2)))
-    func twoClickTargetDeletesOnlyReviewedStartupDiskDependencies() async throws {
+    func startupDiskCleanupRequiresExplicitSelectionForReviewedDependencies() async throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent("space-target-\(UUID())")
         defer { try? fm.removeItem(at: home) }
@@ -58,16 +58,24 @@ struct DiskHoundParityRenderingTests {
         #expect(plan.reclaimable(on: nil).items.isEmpty)
         let item = try #require(plan.items.first)
         #expect(item.path.contains("/Larger/"))
-        #expect(model.developerCleanupSelectedIDs == Set(plan.items.map(\.id)))
+        let selectedIDs = Set(plan.items.map(\.id))
+        #expect(model.developerCleanupSelectedIDs.isEmpty)
+        model.confirmDeveloperCleanup(planID: plan.id, ids: selectedIDs, permanently: true)
+        await model.waitForCurrentStorageOperation()
+        #expect(model.developerCleanupOutcome == nil)
+        #expect(fm.fileExists(atPath: cachedPackage.path))
+        #expect(fm.fileExists(atPath: item.path))
         if ProcessInfo.processInfo.environment["STORAGEDADDY_DEVELOPER_CLEANUP_EVIDENCE"] == "1" {
             for width in [880, 1100, 1440] {
                 try capture(AnyView(ExplorerView(runsLaunchActions: false).environmentObject(model)),
                             name: "space-target-\(width)", width: width)
             }
         }
-        model.confirmDeveloperCleanup(planID: plan.id, ids: model.developerCleanupSelectedIDs, permanently: true)
+        model.setDeveloperCleanupSelection(selectedIDs, planID: plan.id)
+        #expect(model.developerCleanupSelectedIDs == selectedIDs)
+        model.confirmDeveloperCleanup(planID: plan.id, ids: selectedIDs, permanently: true)
         await model.waitForCurrentStorageOperation()
-        #expect(model.developerCleanupOutcome?.deleted == Set(plan.items.map(\.id)))
+        #expect(model.developerCleanupOutcome?.deleted == selectedIDs)
         #expect(!fm.fileExists(atPath: cachedPackage.path))
         #expect(fm.fileExists(atPath: npx.appendingPathComponent("package.json").path))
         #expect(!fm.fileExists(atPath: item.path))
