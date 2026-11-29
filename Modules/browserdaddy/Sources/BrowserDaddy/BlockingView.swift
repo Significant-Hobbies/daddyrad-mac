@@ -159,6 +159,9 @@ struct BlockingView: View {
                     Button("Enable filter") { controller.enable() }
                         .disabled(controller.busy || !controller.ready)
                 }
+                if filterNeedsRefresh {
+                    Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
+                }
             }
             DisclosureGroup("Check protection", isExpanded: $showProtectionCheck) {
                 protectionCheckBand.padding(.top, 10)
@@ -170,7 +173,9 @@ struct BlockingView: View {
                         Button("Apply protected rules") { controller.enable() }
                             .disabled(controller.busy || !controller.ready)
                     }
-                    Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
+                    if !filterNeedsRefresh {
+                        Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
+                    }
                     if let onExplain {
                         Button("Explain protection", systemImage: "sparkle") { onExplain(controller.status) }
                     }
@@ -189,6 +194,10 @@ struct BlockingView: View {
                 Text(controller.nativeRecoveryNote).font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
             }
         }
+    }
+
+    private var filterNeedsRefresh: Bool {
+        !controller.loadError.isEmpty || !controller.error.isEmpty
     }
 
     private var warnings: [String] {

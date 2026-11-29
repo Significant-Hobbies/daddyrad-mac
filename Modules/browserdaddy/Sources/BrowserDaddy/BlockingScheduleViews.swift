@@ -161,7 +161,8 @@ struct BlockingScheduleCard: View {
                             .font(.headline).textSelection(.enabled)
                         TimelineView(.periodic(from: .now, by: 15)) { context in
                             let active = group.schedules.first?.isActive(at: context.date) == true
-                            Text(active ? "In scheduled hours" : "Outside scheduled hours")
+                            let currentWindow = filterEnabled ? "In scheduled hours" : "In scheduled hours · filter off"
+                            Text(active ? currentWindow : "Outside scheduled hours")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(active && filterEnabled
                                                  ? BrowserTheme.palette.brand : BrowserTheme.palette.mutedForeground)
@@ -387,7 +388,9 @@ struct BlockingScheduleSheet: View {
                         if selected { draft.weekdays.remove(day) } else { draft.weekdays.insert(day) }
                     } label: {
                         Text(Calendar.current.shortWeekdaySymbols[day - 1])
-                            .frame(minWidth: 42)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(SMMacButtonStyle(selected ? .primary : .secondary))
                     .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
