@@ -119,7 +119,7 @@ public enum PackageCacheTool: String, CaseIterable, Identifiable, Sendable {
             throw CocoaError(.fileNoSuchFile)
         }
         defer { free(storePath); free(scratchPath) }
-        if self == .uv, String(cString: storePath) != directory.path {
+        if self == .uv, URL(fileURLWithPath: String(cString: storePath)).standardizedFileURL.path != directory.path {
             throw CocoaError(.fileWriteNoPermission)
         }
         let uvArguments = ["--offline", "--no-config", "cache", "prune", "--cache-dir", directory.path]
