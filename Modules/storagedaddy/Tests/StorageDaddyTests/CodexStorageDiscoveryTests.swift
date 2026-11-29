@@ -95,7 +95,7 @@ struct CodexStorageDiscoveryTests {
             #expect(prompt.contains("a common mistake when interpreting them"))
             #expect(!prompt.contains(context.detail))
             #expect(!prompt.contains(context.title))
-            #expect(!prompt.contains(topic.policy))
+            #expect(!prompt.contains(kind.policy))
         }
     }
 }
