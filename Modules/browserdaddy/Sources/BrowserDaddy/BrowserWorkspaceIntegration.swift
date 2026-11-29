@@ -141,6 +141,9 @@ public struct BrowserWorkspaceView: View {
     @ObservedObject private var browser = EmbeddedBrowser.shared
     private let onNavigate: ((String) -> Void)?
     private let onExplainProtection: (@MainActor (String) -> Void)?
+    private var isBlockingRoute: Bool {
+        route.caseInsensitiveCompare(Workspace.blocking.rawValue) == .orderedSame
+    }
 
     public init(route: String, onNavigate: ((String) -> Void)? = nil) {
         self.init(route: route, onExplainProtection: nil, onNavigate: onNavigate)
@@ -154,8 +157,12 @@ public struct BrowserWorkspaceView: View {
 
     public var body: some View {
         Group {
-            if route.lowercased() == Workspace.blocking.rawValue.lowercased() && !BlockingController.hostIncludesFilter {
-                MissingBrowserFilterView()
+            if isBlockingRoute {
+                if BlockingController.hostIncludesFilter {
+                    BlockingView()
+                } else {
+                    MissingBrowserFilterView()
+                }
             } else if let model = browser.model {
                 EmbeddedBrowserContent(model: model, route: route, onNavigate: onNavigate)
             } else if browser.needsRecovery {
@@ -193,7 +200,7 @@ public struct BrowserWorkspaceView: View {
             }
         }
         .environment(\.explainBrowserProtection, onExplainProtection)
-        .onAppear { BrowserWorkspaceRuntime.start() }
+        .onAppear { if !isBlockingRoute { BrowserWorkspaceRuntime.start() } }
         .browserTheme(BrowserTheme.palette)
         .buttonStyle(SMMacButtonStyle(.secondary))
     }
