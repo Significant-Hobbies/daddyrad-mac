@@ -160,10 +160,21 @@ struct LargeStorageEntry: Identifiable, Sendable {
 }
 
 struct LargeStorageReviewSheet: View {
+    enum Presentation: Identifiable {
+        case discovery(URL)
+        case virtualMachine(LargeStorageEntry)
+
+        var id: String {
+            switch self {
+            case .discovery: "discovery"
+            case .virtualMachine(let entry): entry.id
+            }
+        }
+    }
+
     @EnvironmentObject private var model: ExplorerModel
     @Environment(\.dismiss) private var dismiss
-    let home: URL
-    let startWithCodex: Bool
+    let presentation: Presentation
     let onScan: (URL) -> Void
     @State private var suggestions: [LargeStorageEntry] = []
     @State private var pending: LargeStorageEntry?
@@ -171,8 +182,14 @@ struct LargeStorageReviewSheet: View {
     @State private var uvReview: LargeStorageEntry?
     @State private var asking = false
     @State private var removing = false
+    @State private var removedFocusedVM = false
     @State private var notice: String?
     @State private var codexTask: Task<Void, Never>?
+
+    private var focusedVM: LargeStorageEntry? {
+        if case .virtualMachine(let entry) = presentation { return entry }
+        return nil
+    }
 
     private var entries: [LargeStorageEntry] {
         let measured = model.culpritInventory?.entries ?? []
@@ -186,60 +203,25 @@ struct LargeStorageReviewSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Large items").font(.title2.weight(.semibold))
+                Text(focusedVM == nil ? "Large items" : "Review virtual machine").font(.title2.weight(.semibold))
                 Spacer()
                 Button("Done") { dismiss() }.disabled(removing)
             }
-            Text("Sizes show disk allocation. Shared files can reduce how much space you get back.")
-                .font(.callout).foregroundStyle(Tints.secondaryText)
             if let notice { Text(notice).textSelection(.enabled) }
-            if let errors = model.culpritInventory?.errors, !errors.isEmpty {
-                Text(errors.joined(separator: "\n")).foregroundStyle(Tints.yellow)
+            if let focusedVM {
+                if !removedFocusedVM { findingRow(focusedVM).disabled(removing) }
+                if removing { ProgressView("Deleting the reviewed virtual machine…").controlSize(.small) }
+            } else {
+                discoveryResults
             }
-            if model.measuringCulpritInventory { ProgressView("Measuring large items…") }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(entries) { entry in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack {
-                                Text(entry.title).font(.headline)
-                                Spacer()
-                                Text(DiskFormat.bytes(entry.bytes)).monospacedDigit()
-                            }
-                            Text(entry.explanation).font(.callout).foregroundStyle(Tints.secondaryText)
-                            Text(StorageLabels.location(entry.url.path)).font(.caption).lineLimit(1).truncationMode(.middle).help(entry.url.path)
-                            HStack {
-                                if entry.vm != nil {
-                                    Button("Delete VM…", role: .destructive) { pending = entry }
-                                        .disabled(!model.canEditCleanupReview)
-                                } else if entry.knownKind == .uv {
-                                    Button("Review uv cache…") { uvReview = entry }
-                                        .disabled(!model.canEditCleanupReview)
-                                } else if entry.url.hasDirectoryPath || (try? entry.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                                    Button("Inspect files") { onScan(entry.url); dismiss() }
-                                }
-                                Button("Explain with Codex") { explanation = entry.finding }
-                                    .accessibilityLabel("Explain " + entry.title + " with Codex")
-                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
-                            }
-                        }
-                        Divider()
-                    }
-                }
-            }.disabled(removing)
-            if !model.measuringCulpritInventory && entries.isEmpty { Text("No large items found in the checked locations.") }
-            HStack {
-                Button("Look for more with Codex") { askCodex() }.disabled(asking || removing)
-                if asking { ProgressView().controlSize(.small) }
-            }
-            Text("Uses your signed-in Codex CLI to suggest cache locations. File names, contents and scan results stay on this Mac.")
-                .font(.caption).foregroundStyle(Tints.secondaryText)
         }
-        .padding(24).frame(minWidth: 500, idealWidth: 620, minHeight: 360, idealHeight: 530)
+        .padding(24)
+        .frame(minWidth: 500, idealWidth: 620, minHeight: focusedVM == nil ? 360 : nil,
+               idealHeight: focusedVM == nil ? 530 : nil)
         .background(AppColors.canvas)
         .buttonStyle(SMMacButtonStyle(.secondary))
         .interactiveDismissDisabled(removing)
-        .task { if startWithCodex { askCodex() } }
+        .task { if case .discovery = presentation { askCodex() } }
         .onDisappear { codexTask?.cancel() }
         .sheet(item: $explanation) { StorageFindingExplanationSheet(finding: $0) }
         .sheet(item: $uvReview) { entry in UVCacheReviewSheet(entry: entry).environmentObject(model) }
@@ -251,13 +233,63 @@ struct LargeStorageReviewSheet: View {
         }
     }
 
+    @ViewBuilder private var discoveryResults: some View {
+        Text("Sizes show disk allocation. Shared files can reduce how much space you get back.")
+            .font(.callout).foregroundStyle(Tints.secondaryText)
+        if let errors = model.culpritInventory?.errors, !errors.isEmpty {
+            Text(errors.joined(separator: "\n")).foregroundStyle(Tints.yellow)
+        }
+        if model.measuringCulpritInventory { ProgressView("Measuring large items…") }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                ForEach(entries) { entry in
+                    findingRow(entry)
+                    Divider()
+                }
+            }
+        }.disabled(removing)
+        if !model.measuringCulpritInventory && entries.isEmpty { Text("No large items found in the checked locations.") }
+        HStack {
+            Button("Look for more with Codex") { askCodex() }.disabled(asking || removing)
+            if asking { ProgressView().controlSize(.small) }
+        }
+        Text("Uses your signed-in Codex CLI to suggest cache locations. File names, contents and scan results stay on this Mac.")
+            .font(.caption).foregroundStyle(Tints.secondaryText)
+    }
+
+    private func findingRow(_ entry: LargeStorageEntry) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(entry.title).font(.headline)
+                Spacer(minLength: 8)
+                Text(DiskFormat.bytes(entry.bytes)).monospacedDigit().fixedSize()
+            }
+            Text(entry.explanation).font(.callout).foregroundStyle(Tints.secondaryText)
+            Text(StorageLabels.location(entry.url.path)).font(.caption).lineLimit(1).truncationMode(.middle).help(entry.url.path)
+            HStack {
+                if entry.vm != nil {
+                    Button("Delete VM…", role: .destructive) { pending = entry }
+                        .disabled(!model.canEditCleanupReview)
+                } else if entry.knownKind == .uv {
+                    Button("Review uv cache…") { uvReview = entry }
+                        .disabled(!model.canEditCleanupReview)
+                } else if entry.url.hasDirectoryPath || (try? entry.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    Button("Inspect files") { onScan(entry.url); dismiss() }
+                }
+                Button("Explain with Codex") { explanation = entry.finding }
+                    .accessibilityLabel("Explain " + entry.title + " with Codex")
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+            }
+        }
+    }
+
     private func merge(_ additions: [LargeStorageEntry]) {
         var seen = Set(entries.map(\.id))
         suggestions.append(contentsOf: additions.filter { seen.insert($0.id).inserted })
     }
 
     private func askCodex() {
-        guard !asking else { return }
+        guard case .discovery(let home) = presentation, !asking else { return }
         asking = true
         notice = nil
         let exclusions = model.excludedFolders
@@ -298,6 +330,7 @@ struct LargeStorageReviewSheet: View {
                 }.value
                 let gain = before.flatMap { b in after.flatMap { a in b.total == a.total ? a.available - b.available : nil } }
                 suggestions.removeAll { $0.id == entry.id }
+                if focusedVM?.id == entry.id { removedFocusedVM = true }
                 notice = "Deleted " + vm.name + "." + (gain.map { " Free space " + ($0 >= 0 ? "increased" : "decreased") + " by " + DiskFormat.bytes(abs($0)) + "." } ?? "")
                 deleted = true
                 capacityAfterRemoval = after

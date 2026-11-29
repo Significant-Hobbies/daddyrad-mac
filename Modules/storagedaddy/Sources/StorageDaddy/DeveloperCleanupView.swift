@@ -12,8 +12,7 @@ struct DeveloperCleanupView: View {
     @State private var searchDetails = false
     @State private var fileOutcome: String?
     @State private var presentedOutcome = false
-    @State private var showingLargeItems = false
-    @State private var startWithCodex = false
+    @State private var largeItemReview: LargeStorageReviewSheet.Presentation?
     @State private var explanation: StorageFindingExplanation?
     @State private var uvReview: LargeStorageEntry?
     @State private var inspectAfterDismissal: URL?
@@ -124,15 +123,14 @@ struct DeveloperCleanupView: View {
                 scanDetails
             }
         }
-        .sheet(isPresented: $showingLargeItems, onDismiss: {
+        .sheet(item: $largeItemReview, onDismiss: {
             if let url = inspectAfterDismissal {
                 inspectAfterDismissal = nil
                 model.freezeCleanupReview()
                 model.start(url)
             }
-        }) {
-            LargeStorageReviewSheet(home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser,
-                                    startWithCodex: startWithCodex, onScan: { inspectAfterDismissal = $0 })
+        }) { presentation in
+            LargeStorageReviewSheet(presentation: presentation, onScan: { inspectAfterDismissal = $0 })
                 .environmentObject(model)
         }
         .onDisappear {
@@ -250,7 +248,9 @@ struct DeveloperCleanupView: View {
                                 recoveryButton
                                 Button("Other developer folders", action: model.openDeveloperCleanup)
                                     .disabled(!model.canStartDeveloperCleanup)
-                                Button("Find more with Codex…") { openLargeReview(usingCodex: true) }.disabled(!model.canEditCleanupReview)
+                                Button("Find more with Codex…") {
+                                    openLargeReview(.discovery(model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser))
+                                }.disabled(!model.canEditCleanupReview)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }.padding(.vertical, 8)
                     }
@@ -323,8 +323,9 @@ struct DeveloperCleanupView: View {
                 if entry.knownKind == .uv {
                     Button("Review uv cache…") { uvReview = entry }
                         .disabled(!model.canEditCleanupReview)
-                } else if entry.vm != nil {
-                    Button("Review VM…") { openLargeReview(usingCodex: false) }
+                } else if let vm = entry.vm {
+                    Button("Review VM…") { openLargeReview(.virtualMachine(entry)) }
+                        .accessibilityLabel("Review " + vm.name)
                         .disabled(!model.canEditCleanupReview)
                 } else if entry.ordinaryFile != nil {
                     Button("Move to Trash") {
@@ -440,10 +441,9 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    private func openLargeReview(usingCodex: Bool) {
+    private func openLargeReview(_ presentation: LargeStorageReviewSheet.Presentation) {
         guard model.storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else { return }
-        startWithCodex = usingCodex
-        showingLargeItems = true
+        largeItemReview = presentation
     }
 
     private var subtitle: String {
