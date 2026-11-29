@@ -296,6 +296,11 @@ struct FileTypeStats: Sendable {
             incompleteCleanup.removeAll()
             exclusionResultsStale = scan != nil
             progress = "Exclusions updated · Cleanup queue cleared · Nothing moved"
+            let policy = FolderExclusions(paths: excludedFolders)
+            culpritInventory?.entries.removeAll { policy.blocksCleanup($0.url) }
+            if let home = culpritSearchHome, !culpritInventoryCancelled {
+                startCulpritInventory(home: home, keepingResults: true)
+            }
         }
     }
 
@@ -864,6 +869,9 @@ struct FileTypeStats: Sendable {
     }
 
     @Published private(set) var culpritInventoryCancelled = false
+    @Published private(set) var culpritInventory: LargeStorageEntry.Inventory?
+    @Published private(set) var measuringCulpritInventory = false
+    private var culpritInventoryTask: Task<Void, Never>?
     @Published private(set) var culpritSearchID = UUID()
     @Published private(set) var culpritSearchHome: URL?
     var isFindingStorageCulprits: Bool { culpritSearchHome != nil }
@@ -908,10 +916,13 @@ struct FileTypeStats: Sendable {
         if !retainingUnaffectedPlan { developerCleanupPlan = nil }
         developerCleanupOutcome = nil
         findDeveloperCleanup(in: roots, retainingReviewOnFailure: retainingUnaffectedPlan, cacheHome: home)
+        startCulpritInventory(home: home, keepingResults: retainingUnaffectedPlan)
     }
 
     private func exitSpaceTarget() {
         guard isFindingStorageCulprits, !busy else { return }
+        stopCulpritInventory()
+        culpritInventory = nil
         culpritSearchHome = nil
         spaceTarget = nil
         developerCleanupDeletesPermanently = permanentBeforeTarget
@@ -919,6 +930,38 @@ struct FileTypeStats: Sendable {
         developerCleanupOutcome = nil
         developerCleanupError = nil
         showingDeveloperCleanup = false
+    }
+
+    private func startCulpritInventory(home: URL, keepingResults: Bool) {
+        stopCulpritInventory()
+        if !keepingResults { culpritInventory = nil }
+        measuringCulpritInventory = true
+        let folders = developerCleanupFolders
+        let exclusions = excludedFolders
+        culpritInventoryTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let result = await LargeStorageEntry.inventory(home: home, projectFolders: folders, exclusions: exclusions) { [weak self] partial in
+                guard !Task.isCancelled else { return }
+                self?.culpritInventory = partial
+            }
+            guard !Task.isCancelled, let self else { return }
+            culpritInventory = result
+            measuringCulpritInventory = false
+            culpritInventoryTask = nil
+        }
+    }
+
+    private func stopCulpritInventory() {
+        culpritInventoryTask?.cancel()
+        culpritInventoryTask = nil
+        measuringCulpritInventory = false
+    }
+
+    func refreshCulpritInventory(changedPath: String, capacity: StartupCapacity? = nil) {
+        guard let home = culpritSearchHome else { return }
+        culpritInventory?.entries.removeAll { $0.id == changedPath }
+        if let capacity { spaceTarget = capacity }
+        if !culpritInventoryCancelled { startCulpritInventory(home: home, keepingResults: true) }
     }
 
     func pruneReviewedUVCache(_ cache: SpaceTargetCache) async throws -> Int64? {
@@ -935,12 +978,13 @@ struct FileTypeStats: Sendable {
         let worker = Task.detached(priority: .userInitiated) {
             let before = StartupCapacity.measure()
             try cache.pruneUV(exclusions: exclusions)
-            guard let before, let after = StartupCapacity.measure(), before.total == after.total else { return nil as Int64? }
-            return after.available - before.available
+            return (before, StartupCapacity.measure())
         }
-        let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        let (before, after) = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        refreshCulpritInventory(changedPath: cache.directory.path, capacity: after)
         dashboard.refresh()
-        return result
+        guard let before, let after, before.total == after.total else { return nil }
+        return after.available - before.available
     }
 
     private var largeFileCheck: Task<Void, Error>?
@@ -1541,6 +1585,7 @@ struct FileTypeStats: Sendable {
     }
     func cancelCulpritInventory() {
         culpritInventoryCancelled = true
+        stopCulpritInventory()
     }
 
     func cancel() {

@@ -8,8 +8,6 @@ struct DeveloperCleanupView: View {
     @StateObject private var worktreeReview = GitWorktreeReviewModel()
     @State private var showScanDetails = false
     @State private var showSmallerFindings = false
-    @State private var inventory: LargeStorageEntry.Inventory?
-    @State private var measuringLargeItems = false
     @State private var trashedPaths = Set<String>()
     @State private var searchDetails = false
     @State private var fileOutcome: String?
@@ -18,10 +16,8 @@ struct DeveloperCleanupView: View {
     @State private var startWithCodex = false
     @State private var explanation: StorageFindingExplanation?
     @State private var uvReview: LargeStorageEntry?
-    @State private var rescanAfterUVReview = false
-    @State private var capacityAfterLargeReview: StartupCapacity?
-    @State private var resumeAfterLargeReview = false
     @State private var inspectAfterDismissal: URL?
+    private var inventory: LargeStorageEntry.Inventory? { model.culpritInventory }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -117,12 +113,8 @@ struct DeveloperCleanupView: View {
             presentedOutcome = false
         }
         .sheet(item: $explanation) { StorageFindingExplanationSheet(finding: $0) }
-        .sheet(item: $uvReview, onDismiss: {
-            guard rescanAfterUVReview, let home = model.culpritSearchHome else { return }
-            rescanAfterUVReview = false
-            model.openSpaceTarget(model.spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
-        }) { entry in
-            UVCacheReviewSheet(entry: entry, onPrune: { rescanAfterUVReview = true })
+        .sheet(item: $uvReview) { entry in
+            UVCacheReviewSheet(entry: entry)
                 .environmentObject(model)
         }
         .sheet(isPresented: $showScanDetails) {
@@ -133,36 +125,20 @@ struct DeveloperCleanupView: View {
             }
         }
         .sheet(isPresented: $showingLargeItems, onDismiss: {
-            model.busy = false
             if let url = inspectAfterDismissal {
                 inspectAfterDismissal = nil
+                model.freezeCleanupReview()
+                if model.measuringCulpritInventory { model.cancelCulpritInventory() }
                 model.start(url)
-            } else if resumeAfterLargeReview, let home = model.culpritSearchHome {
-                inventory = nil
-                model.openSpaceTarget(capacityAfterLargeReview ?? model.spaceTarget, home: home, preservingSelection: true)
             }
         }) {
-            LargeStorageReviewSheet(home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser, measured: measuringLargeItems ? nil : inventory, startWithCodex: startWithCodex, onScan: { inspectAfterDismissal = $0 },
-                                    onChange: { capacity in
-                                        capacityAfterLargeReview = capacity
-                                        resumeAfterLargeReview = true
-                                        model.dashboard.refresh()
-                                    })
+            LargeStorageReviewSheet(home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser,
+                                    startWithCodex: startWithCodex, onScan: { inspectAfterDismissal = $0 })
                 .environmentObject(model)
         }
         .onDisappear {
             if presentedOutcome { model.finishViewingDeveloperCleanupResult() }
         }
-    }
-
-    private struct SearchScope: Equatable {
-        let searchID: UUID
-        let home: URL?
-        let exclusions: [String]
-        let projects: [String]
-        let outcome: Bool
-        let cancelled: Bool
-        let showingSheet: Bool
     }
 
     private enum Culprit: Identifiable {
@@ -196,9 +172,7 @@ struct DeveloperCleanupView: View {
 
     private var culpritResults: some View {
         let plan = model.developerCleanupPlan
-        let scope = SearchScope(searchID: model.culpritSearchID, home: model.culpritSearchHome, exclusions: model.excludedFolders,
-                                projects: model.developerCleanupFolders, outcome: model.developerCleanupOutcome != nil,
-                                cancelled: model.culpritInventoryCancelled, showingSheet: showingLargeItems || uvReview != nil)
+        let cancelled = model.culpritInventoryCancelled
         let ranked = rankedCulprits(plan: plan)
         let largest = ranked.map(\.bytes).max()
         let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
@@ -226,11 +200,11 @@ struct DeveloperCleanupView: View {
                 }
             } else {
                 if let stage = model.culpritScanStage {
-                    CulpritScanStatus(stage: stage, stopping: scope.cancelled, stop: model.cancel)
-                } else if scope.cancelled {
+                    CulpritScanStatus(stage: stage, stopping: cancelled, stop: model.cancel)
+                } else if cancelled {
                     Text("Scan stopped. Only items measured before cancellation are shown.")
                         .font(.callout).foregroundStyle(Tints.secondaryText)
-                } else if !model.busy && (measuringLargeItems || inventory == nil) {
+                } else if !model.busy && model.measuringCulpritInventory {
                     CulpritScanStatus(stage: .largeFiles, stopping: false, stop: model.cancelCulpritInventory)
                 }
                 if limitedAccess || scanIncomplete {
@@ -257,7 +231,7 @@ struct DeveloperCleanupView: View {
                             .font(.callout)
                             .padding(.vertical, 12)
                         }
-                        if !scope.cancelled && ranked.isEmpty && plan != nil && model.developerCleanupError == nil && !model.busy && !measuringLargeItems && inventory != nil {
+                        if !cancelled && ranked.isEmpty && model.developerCleanupError == nil && !model.busy && !model.measuringCulpritInventory && inventory != nil {
                             Text("No cleanup candidates or large files found in the locations scanned.")
                                 .foregroundStyle(Tints.secondaryText).padding(.vertical)
                         }
@@ -289,20 +263,6 @@ struct DeveloperCleanupView: View {
             trashedPaths.removeAll()
             fileOutcome = nil
             showSmallerFindings = false
-        }
-        .task(id: scope) {
-            guard let home = scope.home, !scope.outcome, !scope.showingSheet, !scope.cancelled else {
-                measuringLargeItems = false
-                return
-            }
-            inventory = nil
-            measuringLargeItems = true
-            let result = await LargeStorageEntry.inventory(home: home, projectFolders: scope.projects, exclusions: scope.exclusions) { partial in
-                if !Task.isCancelled { inventory = partial }
-            }
-            guard !Task.isCancelled else { return }
-            inventory = result
-            measuringLargeItems = false
         }
     }
 
@@ -483,10 +443,6 @@ struct DeveloperCleanupView: View {
 
     private func openLargeReview(usingCodex: Bool) {
         guard model.storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else { return }
-        capacityAfterLargeReview = nil
-        resumeAfterLargeReview = model.measuringCulprits
-        if resumeAfterLargeReview { model.freezeCleanupReview() }
-        model.busy = true
         startWithCodex = usingCodex
         showingLargeItems = true
     }

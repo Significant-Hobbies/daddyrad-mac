@@ -36,16 +36,16 @@ struct DiskMapView: View {
                     Canvas { ctx, size in
                         for shape in shapes {
                             let selected = m.selected == shape.node.id
-                            let isChild = m.mode == .treemap && shape.depth == 1
+                            let inheritsParentColor = m.mode == .treemap && shape.depth == 1
                             let isStaged = m.hasAncestor(shape.node.id, in: m.staged)
                             let matches = m.matchesFilter(shape.node)
-                            let colorNode = isChild
+                            let colorNode = inheritsParentColor
                                 ? shape.node.parent.flatMap { m.scan?.nodes[$0] } ?? shape.node
                                 : shape.node
                             let tint = isStaged ? Tints.coral : (!shape.node.isDirectory && m.mode == .treemap
                                 ? FileExtensionPalette.color(for: shape.node.name)
                                 : Tints.forMapNode(colorNode, kind: m.storageKind(colorNode)))
-                            let opacity = matches ? (m.mode == .treemap && !isChild ? 0.72 : 0.9) : 0.18
+                            let opacity = matches ? (m.mode == .treemap && !inheritsParentColor ? 0.72 : 0.9) : 0.18
                             ctx.fill(shape.path, with: .color(MapTileFill.color(tint, intensity: opacity)))
                             if isStaged {
                                 ctx.stroke(shape.path, with: .color(.white.opacity(0.85)), style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
@@ -67,9 +67,10 @@ struct DiskMapView: View {
                             if shape.labelRect.width > 55 && shape.labelRect.height > 28 {
                                 // Direct white labels sit on contrast-adjusted category fills.
                                 let ink = matches ? Color.white : Color(white: 0.78)
-                                if m.mode == .treemap, shape.labelRect.height > 65, shape.labelRect.width > 95 {
-                                    let r = shape.labelRect.insetBy(dx: isChild ? 10 : 14, dy: isChild ? 9 : 12)
-                                    let name = shortenedTileName((isStaged ? "✓ Cleanup · " : "") + StorageLabels.name(shape.node), width: r.width)
+                                if m.mode == .treemap, shape.labelRect.height >= 58, shape.labelRect.width > 95 {
+                                    let isChild = shape.depth > 0
+                                    let r = shape.labelRect.insetBy(dx: isChild ? 10 : 14, dy: 8)
+                                    let name = (isStaged ? "✓ " : "") + StorageLabels.name(shape.node)
                                     let size = m.mapLabel(m.mapWeight(shape.node))
                                     let detail: String
                                     if isChild, let parentBytes = shape.parentBytes, r.width > 190 {
@@ -79,8 +80,13 @@ struct DiskMapView: View {
                                     } else {
                                         detail = size
                                     }
-                                    ctx.draw(Text(name).font(.system(size: isChild ? 14 : 17, weight: .semibold, design: .rounded)).foregroundColor(ink), in: CGRect(x: r.minX, y: r.minY, width: r.width, height: 24))
-                                    ctx.draw(Text(detail).font(.system(size: isChild ? 12 : 14, weight: .medium)).foregroundColor(ink), in: CGRect(x: r.minX, y: r.minY + 26, width: r.width, height: 20))
+                                    drawMapLine(name, in: r, font: .system(size: isChild ? 14 : 17, weight: .semibold, design: .rounded), ink: ink, context: ctx)
+                                    drawMapLine(detail, in: r.offsetBy(dx: 0, dy: 24), font: .system(size: isChild ? 12 : 14, weight: .medium), ink: ink,
+                                                context: ctx, fallback: size)
+                                } else if m.mode == .treemap {
+                                    drawMapLine((isStaged ? "✓ " : "") + StorageLabels.name(shape.node),
+                                                in: shape.labelRect.insetBy(dx: 7, dy: 5),
+                                                font: .system(size: 12, weight: .semibold), ink: ink, context: ctx)
                                 } else {
                                     let text = Text((isStaged ? "✓ " : "") + StorageLabels.name(shape.node)).font(.system(size: 12, weight: .semibold)).foregroundColor(ink)
                                     ctx.draw(text, in: shape.labelRect.insetBy(dx: 7, dy: 5))
@@ -95,10 +101,11 @@ struct DiskMapView: View {
                             }
                             if remainder.rect.width > 145 && remainder.rect.height > 65 {
                                 let r = remainder.rect.insetBy(dx: 14, dy: 12)
-                                ctx.draw(Text("\(remainder.title) · \(remainder.count.formatted()) items").font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundColor(.white),
-                                         in: CGRect(x: r.minX, y: r.minY, width: r.width, height: 24))
-                                ctx.draw(Text("\(m.mapLabel(remainder.bytes)) · \(shareLabel(remainder.bytes, of: remainder.totalBytes))").font(.system(size: 13)).foregroundColor(Tints.secondaryText),
-                                         in: CGRect(x: r.minX, y: r.minY + 28, width: r.width, height: 20))
+                                drawMapLine("\(remainder.title) · \(remainder.count.formatted()) items",
+                                            in: r, font: .system(size: 15, weight: .semibold, design: .rounded), ink: .white, context: ctx)
+                                drawMapLine("\(m.mapLabel(remainder.bytes)) · \(shareLabel(remainder.bytes, of: remainder.totalBytes))",
+                                            in: r.offsetBy(dx: 0, dy: 24), font: .system(size: 13), ink: Tints.secondaryText,
+                                            context: ctx, fallback: m.mapLabel(remainder.bytes))
                             }
                         }
                     }
@@ -334,9 +341,13 @@ struct DiskMapView: View {
                 guard !entries.isEmpty, r.width > 1, r.height > 1 else { return }
                 if entries.count == 1, let n = entries.first {
                     let inset = r.insetBy(dx: 1, dy: 1)
-                    let headerHeight = min(68, max(42, inset.height * 0.25))
-                    tiles.append(DiskMapTile(node: n, path: Path(roundedRect: inset, cornerRadius: depth == 0 ? 9 : 5), labelRect: depth == 0 ? CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: min(inset.height, headerHeight)) : inset, depth: depth, parentBytes: parentBytes))
-                    if depth < 8, n.isDirectory, inset.width >= 110, inset.height >= 125 {
+                    let headerHeight: CGFloat = 58
+                    let nestedTilesFit = depth < 8 && n.isDirectory && inset.width >= 110 && inset.height >= 125
+                    let labelRect = nestedTilesFit
+                        ? CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: headerHeight)
+                        : inset
+                    tiles.append(DiskMapTile(node: n, path: Path(roundedRect: inset, cornerRadius: depth == 0 ? 9 : 5), labelRect: labelRect, depth: depth, parentBytes: parentBytes))
+                    if nestedTilesFit {
                         let inside = CGRect(x: inset.minX + 5, y: inset.minY + headerHeight + 2, width: inset.width - 10, height: inset.height - headerHeight - 7)
                         let children = descendants(n).filter { weight($0) > 0 }
                         let shown = Array(children.prefix(8))
@@ -452,9 +463,38 @@ private func shareLabel(_ bytes: Int64, of total: Double) -> String {
     return share > 0 && share < 0.001 ? "<0.1%" : share.formatted(.percent.precision(.fractionLength(1)))
 }
 
-private func shortenedTileName(_ name: String, width: CGFloat) -> String {
-    let limit = max(4, Int(width / 10))
-    return name.count > limit ? String(name.prefix(limit - 1)) + "…" : name
+private func drawMapLine(_ value: String, in rect: CGRect, font: Font, ink: Color, context: GraphicsContext, fallback: String? = nil) {
+    let lineBounds = CGSize(width: 16_384, height: 64)
+    func resolve(_ string: String) -> GraphicsContext.ResolvedText {
+        context.resolve(Text(string).font(font).foregroundColor(ink))
+    }
+    let label = resolve(value)
+    if label.measure(in: lineBounds).width <= rect.width {
+        context.draw(label, at: rect.origin, anchor: .topLeading)
+        return
+    }
+    if let fallback {
+        let shortLabel = resolve(fallback)
+        if shortLabel.measure(in: lineBounds).width <= rect.width {
+            context.draw(shortLabel, at: rect.origin, anchor: .topLeading)
+        }
+        return
+    }
+    let characters = Array(value)
+    var lower = 1
+    var upper = characters.count - 1
+    var best: GraphicsContext.ResolvedText?
+    while lower <= upper {
+        let middle = (lower + upper) / 2
+        let shortened = resolve(String(characters.prefix(middle)) + "…")
+        if shortened.measure(in: lineBounds).width <= rect.width {
+            best = shortened
+            lower = middle + 1
+        } else {
+            upper = middle - 1
+        }
+    }
+    if let best { context.draw(best, at: rect.origin, anchor: .topLeading) }
 }
 
 

@@ -4,7 +4,6 @@ import SwiftUI
 
 struct UVCacheReviewSheet: View {
     let entry: LargeStorageEntry
-    let onPrune: () -> Void
     @EnvironmentObject private var model: ExplorerModel
     @Environment(\.dismiss) private var dismiss
     @State private var review: SpaceTargetCache?
@@ -33,7 +32,6 @@ struct UVCacheReviewSheet: View {
                 Button("Prune uv cache") {
                     guard let review else { return }
                     pruning = true
-                    onPrune()
                     Task {
                         defer { pruning = false; self.review = nil }
                         do {
