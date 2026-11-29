@@ -119,7 +119,9 @@ public enum PackageCacheTool: String, CaseIterable, Identifiable, Sendable {
             throw CocoaError(.fileNoSuchFile)
         }
         defer { free(storePath); free(scratchPath) }
-        guard String(cString: storePath) == directory.path else { throw CocoaError(.fileWriteNoPermission) }
+        if self == .uv, String(cString: storePath) != directory.path {
+            throw CocoaError(.fileWriteNoPermission)
+        }
         let uvArguments = ["--offline", "--no-config", "cache", "prune", "--cache-dir", directory.path]
         var uvEnvironment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("UV_") }
         uvEnvironment["UV_LOCK_TIMEOUT"] = "2"
