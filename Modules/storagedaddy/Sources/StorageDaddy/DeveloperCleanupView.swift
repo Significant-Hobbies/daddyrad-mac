@@ -174,11 +174,12 @@ struct DeveloperCleanupView: View {
     private var culpritResults: some View {
         let plan = model.developerCleanupPlan
         let cancelled = model.culpritInventoryCancelled
-        let scanning = model.culpritScanStage != nil || model.measuringCulpritInventory
+        let measuringNewInventory = model.measuringCulpritInventory && !model.retainingCulpritInventory
+        let scanning = model.culpritScanStage != nil || measuringNewInventory
         let liveItems = plan?.items ?? []
         let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
         let preview = scanPreview?.runID == model.culpritScanRunID ? scanPreview : nil
-        let finishedLargeItems = !model.measuringCulpritInventory && inventory?.entries.contains { $0.bytes >= 1_000_000_000 } == true
+        let finishedLargeItems = !measuringNewInventory && inventory?.entries.contains { $0.bytes >= 1_000_000_000 } == true
         let candidatePreview: ScanPreview? = {
             guard scanning, preview == nil else { return nil }
             let paths = liveItems.filter { $0.allocatedBytes >= 1_000_000_000 || recommended.contains($0.path) }
@@ -230,7 +231,7 @@ struct DeveloperCleanupView: View {
                 } else if cancelled {
                     Text("Scan stopped. Only items measured before cancellation are shown.")
                         .font(.callout).foregroundStyle(Tints.secondaryText)
-                } else if !model.busy && model.measuringCulpritInventory {
+                } else if !model.busy && measuringNewInventory {
                     CulpritScanStatus(stage: .largeFiles, stopping: false, stop: model.cancelCulpritInventory)
                 }
                 if !scanning && (limitedAccess || scanIncomplete) {
@@ -248,7 +249,7 @@ struct DeveloperCleanupView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         culpritRows(scanning ? ranked.filter { $0.inCleanupPlan || $0.bytes >= 1_000_000_000 } : featured,
-                                    plan: plan, largest: largest, selectableIDs: scanning ? includedIDs : nil)
+                                    plan: plan, largest: largest)
                         if !scanning && !smaller.isEmpty {
                             DisclosureGroup("Smaller findings (\(smaller.count.formatted()))", isExpanded: $showSmallerFindings) {
                                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -270,7 +271,11 @@ struct DeveloperCleanupView: View {
                                 if let plan, !includedReady.isEmpty {
                                     HStack {
                                         Button("Select recommended") {
-                                            model.setDeveloperCleanupSelection(Set(plan.recommendedItems.map(\.id)).intersection(includedIDs), planID: plan.id)
+                                            let recommended = Set(plan.recommendedItems.map(\.id))
+                                            let selected = scanning
+                                                ? recommended.intersection(includedIDs).union(model.developerCleanupSelectedIDs.subtracting(includedIDs))
+                                                : recommended
+                                            model.setDeveloperCleanupSelection(selected, planID: plan.id)
                                         }
                                         Button("Deselect all") { model.setDeveloperCleanupSelection([], planID: plan.id) }
                                     }.disabled(!model.canEditCleanupReview)
@@ -312,8 +317,7 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    private func culpritRows(_ rows: [Culprit], plan: DeveloperCleanupReview?, largest: Int64?,
-                             selectableIDs: Set<DeveloperCleanupReview.Item.ID>? = nil) -> some View {
+    private func culpritRows(_ rows: [Culprit], plan: DeveloperCleanupReview?, largest: Int64?) -> some View {
         let firstID = rows.first?.id
         let firstReviewID = rows.first { !$0.inCleanupPlan }?.id
         return ForEach(rows) { culprit in
@@ -326,7 +330,7 @@ struct DeveloperCleanupView: View {
             }
             switch culprit {
             case .ready(let item):
-                if let plan { row(item, planID: plan.id, largest: largest, selectableIDs: selectableIDs) }
+                if let plan { row(item, planID: plan.id, largest: largest) }
             case .review(let entry):
                 reviewRow(entry, largest: largest)
             }
@@ -520,8 +524,7 @@ struct DeveloperCleanupView: View {
         }.disabled(model.busy)
     }
 
-    private func row(_ item: DeveloperCleanupReview.Item, planID: UUID, largest: Int64? = nil,
-                     selectableIDs: Set<DeveloperCleanupReview.Item.ID>? = nil) -> some View {
+    private func row(_ item: DeveloperCleanupReview.Item, planID: UUID, largest: Int64? = nil) -> some View {
         let outcome = model.developerCleanupOutcome
         let reason = outcome?.kept[item.id] ?? item.keptReason
         let url = URL(fileURLWithPath: item.path)
@@ -556,7 +559,7 @@ struct DeveloperCleanupView: View {
                 Toggle("Include \(item.path)", isOn: Binding(get: {
                     model.developerCleanupSelectedIDs.contains(item.id)
                 }, set: { include in
-                    var selected = selectableIDs.map { model.developerCleanupSelectedIDs.intersection($0) } ?? model.developerCleanupSelectedIDs
+                    var selected = model.developerCleanupSelectedIDs
                     if include { selected.insert(item.id) }
                     else { selected.remove(item.id) }
                     model.setDeveloperCleanupSelection(selected, planID: planID)

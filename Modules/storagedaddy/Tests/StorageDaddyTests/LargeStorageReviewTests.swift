@@ -27,6 +27,11 @@ struct LargeStorageReviewTests {
         #expect(model.culpritSearchID == searchID)
         #expect(!model.measuringCulpritInventory)
         #expect(model.culpritInventory?.entries.map(\.id) == findings)
+        model.finishCulpritModification(resumeDiscovery: false, changedPath: home.appendingPathComponent("removed").path, capacity: nil)
+        #expect(model.measuringCulpritInventory && model.retainingCulpritInventory)
+        #expect(model.culpritInventory?.entries.map(\.id) == findings)
+        for _ in 0..<200 where model.measuringCulpritInventory { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(!model.retainingCulpritInventory)
     }
 
     @Test func measuresOnlyRecognizedLocationsAndHonorsExclusions() async throws {

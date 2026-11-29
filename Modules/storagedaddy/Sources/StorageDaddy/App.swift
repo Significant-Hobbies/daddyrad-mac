@@ -871,6 +871,7 @@ struct FileTypeStats: Sendable {
     @Published private(set) var culpritInventoryCancelled = false
     @Published private(set) var culpritInventory: LargeStorageEntry.Inventory?
     @Published private(set) var measuringCulpritInventory = false
+    @Published private(set) var retainingCulpritInventory = false
     private var culpritInventoryTask: Task<Void, Never>?
     @Published private(set) var culpritSearchID = UUID()
     @Published private(set) var culpritScanRunID = UUID()
@@ -937,6 +938,7 @@ struct FileTypeStats: Sendable {
     private func startCulpritInventory(home: URL, keepingResults: Bool) {
         stopCulpritInventory()
         if !keepingResults { culpritInventory = nil }
+        retainingCulpritInventory = keepingResults
         measuringCulpritInventory = true
         let folders = developerCleanupFolders
         let exclusions = excludedFolders
@@ -949,6 +951,7 @@ struct FileTypeStats: Sendable {
             guard !Task.isCancelled, let self else { return }
             culpritInventory = result
             measuringCulpritInventory = false
+            retainingCulpritInventory = false
             culpritInventoryTask = nil
         }
     }
@@ -957,6 +960,7 @@ struct FileTypeStats: Sendable {
         culpritInventoryTask?.cancel()
         culpritInventoryTask = nil
         measuringCulpritInventory = false
+        retainingCulpritInventory = false
     }
 
     func finishCulpritModification(resumeDiscovery: Bool, changedPath: String?, capacity: StartupCapacity?) {
