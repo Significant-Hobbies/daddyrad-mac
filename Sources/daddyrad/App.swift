@@ -290,7 +290,7 @@ struct Shell: View {
             }
             .background(Color(white: 0.08))
         }
-        .sheet(item: $explanation) { $0 }
+        .sheet(item: $explanation) { $0.sheet() }
         .background(WindowChrome())
         .ignoresSafeArea(.container, edges: .top)
     }

@@ -169,8 +169,8 @@ struct StorageFindingExplanationSheet: View {
 }
 
 /// The host can show the same explanation sheet without handing its readings to Codex.
-public struct CodexWorkspaceExplanation: View, Identifiable {
-    public enum Topic {
+public struct CodexWorkspaceExplanation: Identifiable, Sendable {
+    public enum Topic: Sendable {
         case macHealth, performance, network, usage, protection
 
         fileprivate var presentation: (title: String, kind: StorageFindingExplanation.Kind) {
@@ -192,5 +192,5 @@ public struct CodexWorkspaceExplanation: View, Identifiable {
         finding = StorageFindingExplanation(title: presentation.title, bytes: nil, detail: reading, kind: presentation.kind)
     }
 
-    public var body: some View { StorageFindingExplanationSheet(finding: finding) }
+    @MainActor public func sheet() -> some View { StorageFindingExplanationSheet(finding: finding) }
 }
