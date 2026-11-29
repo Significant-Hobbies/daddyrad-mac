@@ -201,6 +201,9 @@ public struct BrowserWorkspaceView: View {
         }
         .environment(\.explainBrowserProtection, onExplainProtection)
         .onAppear { if !isBlockingRoute { BrowserWorkspaceRuntime.start() } }
+        .onChange(of: isBlockingRoute) { _, isBlocking in
+            if !isBlocking { BrowserWorkspaceRuntime.start() }
+        }
         .browserTheme(BrowserTheme.palette)
         .buttonStyle(SMMacButtonStyle(.secondary))
     }

@@ -159,6 +159,10 @@ struct BlockingView: View {
                     Button("Enable filter") { controller.enable() }
                         .disabled(controller.busy || !controller.ready)
                 }
+                if controller.extensionBundled && controller.showsRuleDeliveryRetry {
+                    Button("Apply protected rules") { controller.enable() }
+                        .disabled(controller.busy)
+                }
                 if filterNeedsRefresh {
                     Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
                 }
@@ -169,7 +173,7 @@ struct BlockingView: View {
             .font(.callout)
             DisclosureGroup("Filter settings") {
                 HStack(spacing: 8) {
-                    if controller.extensionBundled && controller.enabled {
+                    if controller.extensionBundled && controller.enabled && !controller.showsRuleDeliveryRetry {
                         Button("Apply protected rules") { controller.enable() }
                             .disabled(controller.busy || !controller.ready)
                     }

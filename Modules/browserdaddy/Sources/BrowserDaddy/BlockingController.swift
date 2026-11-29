@@ -203,6 +203,7 @@ final class SystemBlockingPreferences: BlockingPreferences {
 @MainActor
 final class BlockingController: NSObject, ObservableObject, OSSystemExtensionRequestDelegate {
     private enum RuleDelivery { case current, pending, failed }
+    private static let mismatchStatus = "Saved rules differ from filter · apply protected rules"
     private var ruleDelivery = RuleDelivery.current
     static let shared = BlockingController()
     @Published private(set) var ready = false
@@ -220,6 +221,9 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     @Published private(set) var loadError = ""
     @Published private(set) var nativeRepairWarning = ""
     @Published private(set) var nativeRecoveryNote = ""
+    var showsRuleDeliveryRetry: Bool {
+        enabled && ready && (status == Self.mismatchStatus || ruleDelivery == .failed)
+    }
     private var refreshGeneration: UInt64 = 0
     private let preview: Bool
     private var rulesURL: URL?
@@ -325,7 +329,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                 guard let payload else { return }
                 let matches = payload.matches(state.payload)
                 guard self.refreshGeneration == generation else { return }
-                self.status = matches ? "Filter configured · runtime unverified" : "Saved rules differ from filter · apply protected rules"
+                self.status = matches ? "Filter configured · runtime unverified" : Self.mismatchStatus
             } catch {
                 guard refreshGeneration == generation else { return }
                 let message = "Could not read filter preferences: \(error.localizedDescription)"

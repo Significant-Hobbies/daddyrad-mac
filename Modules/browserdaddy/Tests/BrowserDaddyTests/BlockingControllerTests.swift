@@ -41,6 +41,7 @@ final class BlockingControllerTests: XCTestCase {
                 extensionAvailable: true, extensionActivation: { _ in XCTFail("An upgrade must not automatically activate the filter") })
             let expected = enabled ? "Saved rules differ from filter" : "Filter disabled in macOS"
             try await waitUntil { controller.ready && !controller.busy && controller.status.contains(expected) }
+            XCTAssertEqual(controller.showsRuleDeliveryRetry, enabled)
             var completedRefreshes = 0
             let observation = controller.$status.dropFirst().sink { status in
                 if status.contains(expected) { completedRefreshes += 1 }
