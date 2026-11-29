@@ -670,16 +670,19 @@ struct DeveloperCleanupView: View {
                     let names = items.compactMap { plan.scopes[$0.id.scope].cache?.displayName }
                     Text(names.joined(separator: " · ")).lineLimit(1)
                 }
-                Text(onlyRecommended ? "Permanent deletion skips Trash and cannot be undone. Tools can rebuild or download the caches." :
-                    Self.selectionConsequence(count: count, permanentCount: permanentCount))
+                if count > 0 || !model.isFindingStorageCulprits {
+                    Text(onlyRecommended ? "Permanent deletion skips Trash and cannot be undone. Tools can rebuild or download the caches." :
+                        Self.selectionConsequence(count: count, permanentCount: permanentCount))
+                }
             }.font(.caption).foregroundStyle(Tints.secondaryText)
             Spacer(minLength: 8)
-            Button(onlyRecommended ? "Clean recommended caches" :
+            Button(count == 0 ? "Clean up" : onlyRecommended ? "Clean recommended caches" :
                     permanentCount == 0 ? "Move \(countLabel) to Trash" :
                     permanentCount == count ? "Delete \(countLabel) Permanently" : "Clean Up \(countLabel)") {
                 model.confirmDeveloperCleanup(planID: plan.id, ids: selected, permanently: permanently)
             }.buttonStyle(SMMacButtonStyle(.primary))
-                .environment(\.smPalette, DaddyTheme.palette.brand(permanentCount > 0 ? Tints.coral : Tints.electricBlue, foreground: .black))
+                .environment(\.smPalette, count == 0 ? DaddyTheme.palette :
+                    DaddyTheme.palette.brand(permanentCount > 0 ? Tints.coral : Tints.electricBlue, foreground: .black))
                 .disabled(count == 0 || !model.canEditCleanupReview)
         }
     }
