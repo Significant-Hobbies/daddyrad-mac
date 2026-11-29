@@ -128,7 +128,6 @@ struct DeveloperCleanupView: View {
             if let url = inspectAfterDismissal {
                 inspectAfterDismissal = nil
                 model.freezeCleanupReview()
-                if model.measuringCulpritInventory { model.cancelCulpritInventory() }
                 model.start(url)
             }
         }) {
@@ -231,7 +230,7 @@ struct DeveloperCleanupView: View {
                             .font(.callout)
                             .padding(.vertical, 12)
                         }
-                        if !cancelled && ranked.isEmpty && model.developerCleanupError == nil && !model.busy && !model.measuringCulpritInventory && inventory != nil {
+                        if !cancelled && ranked.isEmpty && plan != nil && model.developerCleanupError == nil && !model.busy && !model.measuringCulpritInventory && inventory != nil {
                             Text("No cleanup candidates or large files found in the locations scanned.")
                                 .foregroundStyle(Tints.secondaryText).padding(.vertical)
                         }

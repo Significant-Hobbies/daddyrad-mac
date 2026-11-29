@@ -275,13 +275,20 @@ struct LargeStorageReviewSheet: View {
 
     private func remove(_ entry: LargeStorageEntry) {
         guard let vm = entry.vm, !removing, model.canEditCleanupReview else { return }
+        let resumeDiscovery = model.measuringCulprits
         model.freezeCleanupReview()
         model.busy = true
         model.progress = "Deleting the reviewed virtual machine…"
         removing = true
         let exclusions = model.excludedFolders
         Task {
-            defer { removing = false; model.busy = false }
+            var deleted = false
+            var capacityAfterRemoval: StartupCapacity?
+            defer {
+                model.finishCulpritModification(resumeDiscovery: resumeDiscovery, changedPath: deleted ? entry.id : nil,
+                                                capacity: capacityAfterRemoval)
+                removing = false
+            }
             do {
                 let (before, after) = try await Task.detached(priority: .userInitiated) {
                     let before = StartupCapacity.measure()
@@ -292,7 +299,8 @@ struct LargeStorageReviewSheet: View {
                 let gain = before.flatMap { b in after.flatMap { a in b.total == a.total ? a.available - b.available : nil } }
                 suggestions.removeAll { $0.id == entry.id }
                 notice = "Deleted " + vm.name + "." + (gain.map { " Free space " + ($0 >= 0 ? "increased" : "decreased") + " by " + DiskFormat.bytes(abs($0)) + "." } ?? "")
-                model.refreshCulpritInventory(changedPath: entry.id, capacity: after)
+                deleted = true
+                capacityAfterRemoval = after
                 model.dashboard.refresh()
             } catch { notice = error.localizedDescription }
         }

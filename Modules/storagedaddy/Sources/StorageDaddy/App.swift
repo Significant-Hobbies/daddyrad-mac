@@ -941,7 +941,7 @@ struct FileTypeStats: Sendable {
         culpritInventoryTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
             let result = await LargeStorageEntry.inventory(home: home, projectFolders: folders, exclusions: exclusions) { [weak self] partial in
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !keepingResults else { return }
                 self?.culpritInventory = partial
             }
             guard !Task.isCancelled, let self else { return }
@@ -957,11 +957,16 @@ struct FileTypeStats: Sendable {
         measuringCulpritInventory = false
     }
 
-    func refreshCulpritInventory(changedPath: String, capacity: StartupCapacity? = nil) {
-        guard let home = culpritSearchHome else { return }
-        culpritInventory?.entries.removeAll { $0.id == changedPath }
+    func finishCulpritModification(resumeDiscovery: Bool, changedPath: String?, capacity: StartupCapacity?) {
+        if let changedPath { culpritInventory?.entries.removeAll { $0.id == changedPath } }
         if let capacity { spaceTarget = capacity }
-        if !culpritInventoryCancelled { startCulpritInventory(home: home, keepingResults: true) }
+        busy = false
+        guard let home = culpritSearchHome else { return }
+        if resumeDiscovery, workspace == .cleanup, canStartDeveloperCleanup, !culpritInventoryCancelled {
+            openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
+        } else if changedPath != nil, !culpritInventoryCancelled, !measuringCulprits {
+            startCulpritInventory(home: home, keepingResults: true)
+        }
     }
 
     func pruneReviewedUVCache(_ cache: SpaceTargetCache) async throws -> Int64? {
@@ -970,10 +975,16 @@ struct FileTypeStats: Sendable {
               cache.home.path == culpritSearchHome?.path else {
             throw CocoaError(.fileWriteNoPermission)
         }
+        let resumeDiscovery = measuringCulprits
         freezeCleanupReview()
         busy = true
         progress = "Pruning the reviewed uv cache…"
-        defer { busy = false }
+        var changed = false
+        var capacityAfterPrune: StartupCapacity?
+        defer {
+            finishCulpritModification(resumeDiscovery: resumeDiscovery, changedPath: changed ? cache.directory.path : nil,
+                                      capacity: capacityAfterPrune)
+        }
         let exclusions = excludedFolders
         let worker = Task.detached(priority: .userInitiated) {
             let before = StartupCapacity.measure()
@@ -981,7 +992,8 @@ struct FileTypeStats: Sendable {
             return (before, StartupCapacity.measure())
         }
         let (before, after) = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
-        refreshCulpritInventory(changedPath: cache.directory.path, capacity: after)
+        changed = true
+        capacityAfterPrune = after
         dashboard.refresh()
         guard let before, let after, before.total == after.total else { return nil }
         return after.available - before.available

@@ -29,7 +29,7 @@ struct DeveloperCleanupReviewTests {
         #expect(plan.recommendedItems.map(\.id) == [items[1].id])
     }
 
-    @Test func uvPruneTargetsOnlyTheReviewedIdleCache() throws {
+    @MainActor @Test func uvPruneTargetsOnlyTheReviewedIdleCache() async throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
         let cache = home.appendingPathComponent(".cache/uv")
@@ -57,7 +57,17 @@ struct DeveloperCleanupReviewTests {
         let review = try SpaceTargetCache.reviewUV(directory: cache, home: home, exclusions: [], measuredBytes: 4096)
         #expect(throws: (any Error).self) { try review.pruneUV(exclusions: [unused.path]) }
         #expect(fm.fileExists(atPath: unused.path))
-        try review.pruneUV(exclusions: [])
+        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { _, _, _ in
+            try await Task.sleep(for: .seconds(30))
+            return DeveloperCleanupReview(scopes: [], items: [])
+        })
+        model.openSpaceTarget(nil, home: home)
+        let searchID = model.culpritSearchID
+        #expect(model.measuringCulprits)
+        _ = try await model.pruneReviewedUVCache(review)
+        #expect(model.measuringCulprits && model.culpritSearchID == searchID)
+        model.cancel()
+        await model.waitForCurrentStorageOperation()
         #expect(fm.fileExists(atPath: outside.path))
         #expect(!fm.fileExists(atPath: unused.path))
         let previous = cache.deletingLastPathComponent().appendingPathComponent("previous")
