@@ -74,7 +74,9 @@ struct UVCacheReviewSheet: View {
     }
 
     private func failureMessage(_ error: Error) -> String {
-        if [NSCocoaErrorDomain, "CacheCleaner"].contains((error as NSError).domain) {
+        let failure = error as NSError
+        if (failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileWriteNoPermission.rawValue)
+            || (failure.domain == "CacheCleaner" && failure.code == 1) {
             return "daddyrad couldn’t verify this folder as uv’s current cache. Check its location and scan again."
         }
         return error.localizedDescription

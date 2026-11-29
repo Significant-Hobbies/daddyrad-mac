@@ -115,7 +115,7 @@ struct DeveloperCleanupView: View {
         .sheet(item: $uvReview, onDismiss: {
             guard rescanAfterUVReview, let home = model.culpritSearchHome else { return }
             rescanAfterUVReview = false
-            model.openSpaceTarget(model.spaceTarget, home: home, preservingSelection: true)
+            model.openSpaceTarget(model.spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
         }) { entry in
             UVCacheReviewSheet(entry: entry, onPrune: { rescanAfterUVReview = true })
                 .environmentObject(model)
@@ -540,7 +540,8 @@ struct DeveloperCleanupView: View {
         let permanently = model.developerCleanupDeletesPermanently
         let permanentCount = permanently ? items.filter(\.canDeletePermanently).count : 0
         let count = items.count
-        let onlyRecommended = model.isFindingStorageCulprits && count > 0 && selected.isSubset(of: Set(plan.recommendedItems.map(\.id)))
+        let onlyRecommended = model.isFindingStorageCulprits && count > 0 && permanentCount == count
+            && selected.isSubset(of: Set(plan.recommendedItems.map(\.id)))
         let allocation = bytes(items)
         let countLabel = model.isFindingStorageCulprits ? (count == 1 ? "1 Item" : "\(count) Items") :
             (count == 1 ? "1 Folder" : "\(count) Folders")
