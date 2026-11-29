@@ -873,6 +873,7 @@ struct FileTypeStats: Sendable {
     @Published private(set) var measuringCulpritInventory = false
     private var culpritInventoryTask: Task<Void, Never>?
     @Published private(set) var culpritSearchID = UUID()
+    @Published private(set) var culpritScanRunID = UUID()
     @Published private(set) var culpritSearchHome: URL?
     var isFindingStorageCulprits: Bool { culpritSearchHome != nil }
     @Published private(set) var spaceTarget: StartupCapacity?
@@ -884,6 +885,7 @@ struct FileTypeStats: Sendable {
                          preservingSelection: Bool = false, retainingUnaffectedPlan: Bool = false) {
         guard canStartDeveloperCleanup else { return }
         culpritInventoryCancelled = false
+        culpritScanRunID = UUID()
         if !preservingSelection { quickReviewSelection = nil; culpritSearchID = UUID() }
         if !isFindingStorageCulprits { permanentBeforeTarget = developerCleanupDeletesPermanently }
         culpritSearchHome = home

@@ -154,7 +154,7 @@ struct DeveloperCleanupView: View {
     }
 
     private struct ScanPreview: Equatable {
-        let searchID: UUID
+        let runID: UUID
         let paths: [String]
     }
 
@@ -177,7 +177,7 @@ struct DeveloperCleanupView: View {
         let scanning = model.culpritScanStage != nil || model.measuringCulpritInventory
         let liveItems = plan?.items ?? []
         let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
-        let preview = scanPreview?.searchID == model.culpritSearchID ? scanPreview : nil
+        let preview = scanPreview?.runID == model.culpritScanRunID ? scanPreview : nil
         let finishedLargeItems = !model.measuringCulpritInventory && inventory?.entries.contains { $0.bytes >= 1_000_000_000 } == true
         let candidatePreview: ScanPreview? = {
             guard scanning, preview == nil else { return nil }
@@ -187,7 +187,7 @@ struct DeveloperCleanupView: View {
                     return a.allocatedBytes > b.allocatedBytes
                 }.map(\.path)
             guard !paths.isEmpty || (finishedLargeItems && model.culpritScanStage != .caches) else { return nil }
-            return ScanPreview(searchID: model.culpritSearchID, paths: paths)
+            return ScanPreview(runID: model.culpritScanRunID, paths: paths)
         }()
         let includedReady: [DeveloperCleanupReview.Item] = {
             if scanning {
@@ -207,7 +207,7 @@ struct DeveloperCleanupView: View {
         let limitedAccess = inventory?.skippedProtectedRoots.isEmpty == false
         let scanIncomplete = inventory?.errors.isEmpty == false || plan?.scopes.contains { $0.error != nil } == true
         return VStack(alignment: .leading, spacing: 12) {
-            if !scanning, let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
+            if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
             if let fileOutcome { Text(fileOutcome).font(.callout) }
             if let outcome = model.developerCleanupOutcome {
                 result(outcome)
@@ -291,7 +291,7 @@ struct DeveloperCleanupView: View {
                         if let plan, !includedReady.isEmpty {
                             confirmation(plan, selectableIDs: scanning ? includedIDs : nil)
                         } else {
-                            Text("Cleanup options will appear as items are measured.")
+                            Text(preview == nil ? "Looking for cleanup candidates…" : "Cleanup choices appear when the scan finishes.")
                                 .font(.callout).foregroundStyle(Tints.secondaryText)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
