@@ -4,6 +4,7 @@ import SwiftUI
 
 struct UVCacheReviewSheet: View {
     let entry: LargeStorageEntry
+    let onPrune: () -> Void
     @EnvironmentObject private var model: ExplorerModel
     @Environment(\.dismiss) private var dismiss
     @State private var review: SpaceTargetCache?
@@ -32,6 +33,7 @@ struct UVCacheReviewSheet: View {
                 Button("Prune uv cache") {
                     guard let review else { return }
                     pruning = true
+                    onPrune()
                     Task {
                         defer { pruning = false; self.review = nil }
                         do {
@@ -42,7 +44,9 @@ struct UVCacheReviewSheet: View {
                             } else {
                                 message = "Pruning finished. The change in free space could not be measured."
                             }
-                        } catch { message = error.localizedDescription }
+                        } catch {
+                            message = failureMessage(error)
+                        }
                     }
                 }
                 .buttonStyle(SMMacButtonStyle(.primary))
@@ -62,12 +66,17 @@ struct UVCacheReviewSheet: View {
             do { review = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() } }
             catch {
                 if !Task.isCancelled {
-                    message = (error as NSError).domain == NSCocoaErrorDomain
-                        ? "The reviewed folder could not be verified as uv’s active cache. Check its location and scan again."
-                        : error.localizedDescription
+                    message = failureMessage(error)
                 }
             }
             checking = false
         }
+    }
+
+    private func failureMessage(_ error: Error) -> String {
+        if [NSCocoaErrorDomain, "CacheCleaner"].contains((error as NSError).domain) {
+            return "daddyrad couldn’t verify this folder as uv’s current cache. Check its location and scan again."
+        }
+        return error.localizedDescription
     }
 }

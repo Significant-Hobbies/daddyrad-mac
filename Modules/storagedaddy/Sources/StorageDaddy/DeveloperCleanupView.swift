@@ -17,6 +17,7 @@ struct DeveloperCleanupView: View {
     @State private var startWithCodex = false
     @State private var explanation: StorageFindingExplanation?
     @State private var uvReview: LargeStorageEntry?
+    @State private var rescanAfterUVReview = false
     @State private var capacityAfterLargeReview: StartupCapacity?
     @State private var resumeAfterLargeReview = false
     @State private var inspectAfterDismissal: URL?
@@ -111,8 +112,13 @@ struct DeveloperCleanupView: View {
             presentedOutcome = false
         }
         .sheet(item: $explanation) { StorageFindingExplanationSheet(finding: $0) }
-        .sheet(item: $uvReview) { entry in
-            UVCacheReviewSheet(entry: entry).environmentObject(model)
+        .sheet(item: $uvReview, onDismiss: {
+            guard rescanAfterUVReview, let home = model.culpritSearchHome else { return }
+            rescanAfterUVReview = false
+            model.openSpaceTarget(model.spaceTarget, home: home, preservingSelection: true)
+        }) { entry in
+            UVCacheReviewSheet(entry: entry, onPrune: { rescanAfterUVReview = true })
+                .environmentObject(model)
         }
         .sheet(isPresented: $worktreeReview.presented) { GitWorktreeReviewSheet(model: worktreeReview) }
         .sheet(isPresented: $showingLargeItems, onDismiss: {
@@ -547,7 +553,8 @@ struct DeveloperCleanupView: View {
                     let names = items.compactMap { plan.scopes[$0.id.scope].cache?.displayName }
                     Text(names.joined(separator: " · ")).lineLimit(1)
                 }
-                Text(Self.selectionConsequence(count: count, permanentCount: permanentCount))
+                Text(onlyRecommended ? "Permanent deletion skips Trash and cannot be undone. Tools can rebuild or download the caches." :
+                    Self.selectionConsequence(count: count, permanentCount: permanentCount))
             }.font(.caption).foregroundStyle(Tints.secondaryText)
             Spacer(minLength: 8)
             Button(onlyRecommended ? "Clean recommended caches" :

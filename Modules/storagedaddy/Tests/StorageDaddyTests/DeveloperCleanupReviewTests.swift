@@ -29,6 +29,45 @@ struct DeveloperCleanupReviewTests {
         #expect(plan.recommendedItems.map(\.id) == [items[1].id])
     }
 
+    @Test func uvPruneTargetsOnlyTheReviewedIdleCache() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        let cache = home.appendingPathComponent(".cache/uv")
+        let bin = home.appendingPathComponent(".local/bin")
+        for directory in [cache, bin] { try fm.createDirectory(at: directory, withIntermediateDirectories: true) }
+        defer { try? fm.removeItem(at: home) }
+        let executable = bin.appendingPathComponent("uv")
+        let script = """
+        #!/bin/sh
+        if [ "$1 $2" = "cache dir" ]; then
+          printf '%s\n' "$PWD/.cache/uv"
+          exit 0
+        fi
+        test "$1 $2 $3 $4 $5" = "--offline --no-config cache prune --cache-dir" || exit 2
+        test "$6" -ef "$PWD/.cache/uv" && test "$UV_LOCK_TIMEOUT" = 2 || exit 3
+        /bin/rm "$PWD/outside" 2>/dev/null && exit 4
+        /bin/rm "$6/unused"
+        """
+        try Data(script.utf8).write(to: executable)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let unused = cache.appendingPathComponent("unused")
+        let outside = home.appendingPathComponent("outside")
+        try Data([1]).write(to: unused)
+        try Data([1]).write(to: outside)
+        let review = try SpaceTargetCache.reviewUV(directory: cache, home: home, exclusions: [], measuredBytes: 4096)
+        #expect(throws: (any Error).self) { try review.pruneUV(exclusions: [unused.path]) }
+        #expect(fm.fileExists(atPath: unused.path))
+        try review.pruneUV(exclusions: [])
+        #expect(fm.fileExists(atPath: outside.path))
+        #expect(!fm.fileExists(atPath: unused.path))
+        let previous = cache.deletingLastPathComponent().appendingPathComponent("previous")
+        try fm.moveItem(at: cache, to: previous)
+        try fm.createDirectory(at: cache, withIntermediateDirectories: false)
+        try Data([2]).write(to: unused)
+        #expect(throws: (any Error).self) { try review.pruneUV(exclusions: []) }
+        #expect(try Data(contentsOf: unused) == Data([2]))
+    }
+
     @MainActor @Test func selectionMessageDescribesTheReviewedDisposition() {
         #expect(DeveloperCleanupView.selectionConsequence(count: 0, permanentCount: 0) == "Select an item to clean up.")
         #expect(DeveloperCleanupView.selectionConsequence(count: 1, permanentCount: 0).contains("restore items from Trash"))
