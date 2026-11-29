@@ -1104,7 +1104,6 @@ struct FileTypeStats: Sendable {
         guard let plan = editableDeveloperCleanupPlan(planID) else { return }
         let selected = plan.items.filter { ids.contains($0.id) && $0.keptReason == nil }
         guard selected.count == ids.count else { return }
-        freezeCleanupReview()
         if isFindingStorageCulprits { quickReviewSelection = Set(selected.compactMap { plan.selectionKey(for: $0) }) }
         rememberDeveloperCleanupSelection(selected, in: plan)
     }
@@ -1116,7 +1115,7 @@ struct FileTypeStats: Sendable {
         }
         if isFindingStorageCulprits {
             let selected = quickReviewSelection.map { keys in
-                plan.items.filter { plan.selectionKey(for: $0).map(keys.contains) == true }
+                plan.items.filter { $0.keptReason == nil && plan.selectionKey(for: $0).map(keys.contains) == true }
             } ?? plan.recommendedItems
             developerCleanupSelectedIDs = Set(selected.map(\.id))
             return

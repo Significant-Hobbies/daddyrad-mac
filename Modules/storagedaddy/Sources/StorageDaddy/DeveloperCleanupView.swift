@@ -558,20 +558,7 @@ struct DeveloperCleanupView: View {
             else if cache?.tool == .uv { .uv }
             else if url.lastPathComponent == "node_modules" { .dependencies }
             else { .cache }
-        return HStack(alignment: .top, spacing: 12) {
-            if outcome == nil && reason == nil {
-                Toggle("Include \(item.path)", isOn: Binding(get: {
-                    model.developerCleanupSelectedIDs.contains(item.id)
-                }, set: { include in
-                    var selected = model.developerCleanupSelectedIDs
-                    if include { selected.insert(item.id) }
-                    else { selected.remove(item.id) }
-                    model.setDeveloperCleanupSelection(selected, planID: planID)
-                })).labelsHidden().disabled(!model.canEditCleanupReview)
-            } else {
-                Image(systemName: reason != nil ? "lock" : "folder")
-                    .foregroundStyle(Tints.secondaryText).frame(width: 18)
-            }
+        let details =
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.callout.weight(.semibold))
                 Text(StorageLabels.location(item.path)).font(.caption).foregroundStyle(Tints.secondaryText)
@@ -591,7 +578,29 @@ struct DeveloperCleanupView: View {
                 }
                 if let reason { Text(reason).font(.caption).foregroundStyle(Tints.yellow) }
             }
-            Spacer(minLength: 8)
+        return HStack(alignment: .top, spacing: 12) {
+            if outcome == nil && reason == nil {
+                Toggle(isOn: Binding(get: {
+                    model.developerCleanupSelectedIDs.contains(item.id)
+                }, set: { include in
+                    var selected = model.developerCleanupSelectedIDs
+                    if include { selected.insert(item.id) }
+                    else { selected.remove(item.id) }
+                    model.setDeveloperCleanupSelection(selected, planID: planID)
+                })) {
+                    details.frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .toggleStyle(.checkbox)
+                .accessibilityLabel(name)
+                .accessibilityHint("Include in cleanup. " + StorageLabels.location(item.path))
+                .disabled(!model.canEditCleanupReview)
+            } else {
+                Image(systemName: reason != nil ? "lock" : "folder")
+                    .foregroundStyle(Tints.secondaryText).frame(width: 18)
+                details
+                Spacer(minLength: 8)
+            }
             if outcome == nil, model.isFindingStorageCulprits {
                 Button("Explain with Codex", systemImage: "sparkle") {
                     let detail = reason ?? cache?.tool.consequence ?? (item.recoveryPath == nil

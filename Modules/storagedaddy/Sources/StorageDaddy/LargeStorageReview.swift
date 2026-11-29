@@ -205,7 +205,9 @@ struct LargeStorageReviewSheet: View {
             HStack {
                 Text(focusedVM == nil ? "Large items" : "Review virtual machine").font(.title2.weight(.semibold))
                 Spacer()
-                Button("Done") { dismiss() }.disabled(removing)
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(removing)
             }
             if let notice { Text(notice).textSelection(.enabled) }
             if let focusedVM {

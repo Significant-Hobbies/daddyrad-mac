@@ -309,6 +309,13 @@ struct DeveloperCleanupReviewTests {
         #expect(model.culpritScanStage == .projects)
         let firstPlan = try #require(model.developerCleanupPlan)
         #expect(model.searchingForMoreCleanup && model.canEditCleanupReview)
+        let chosen = model.developerCleanupSelectedIDs
+        model.setDeveloperCleanupSelection([], planID: firstPlan.id)
+        #expect(model.developerCleanupSelectedIDs.isEmpty)
+        #expect(model.measuringCulprits && model.culpritScanStage == .projects)
+        model.setDeveloperCleanupSelection(chosen, planID: firstPlan.id)
+        #expect(model.developerCleanupSelectedIDs == chosen)
+        #expect(model.measuringCulprits && model.culpritScanStage == .projects)
         let projects = home.appendingPathComponent("Projects")
         let archive = projects.appendingPathComponent("demo.zip")
         try Data(repeating: 7, count: 8192).write(to: archive)

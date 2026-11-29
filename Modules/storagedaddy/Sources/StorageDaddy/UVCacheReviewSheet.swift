@@ -28,7 +28,9 @@ struct UVCacheReviewSheet: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.disabled(pruning)
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(pruning)
                 Button("Prune uv cache") {
                     guard let review else { return }
                     pruning = true
