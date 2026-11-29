@@ -16,6 +16,7 @@ struct DeveloperCleanupView: View {
     @State private var showingLargeItems = false
     @State private var startWithCodex = false
     @State private var explanation: StorageFindingExplanation?
+    @State private var uvReview: LargeStorageEntry?
     @State private var capacityAfterLargeReview: StartupCapacity?
     @State private var resumeAfterLargeReview = false
     @State private var inspectAfterDismissal: URL?
@@ -110,6 +111,9 @@ struct DeveloperCleanupView: View {
             presentedOutcome = false
         }
         .sheet(item: $explanation) { StorageFindingExplanationSheet(finding: $0) }
+        .sheet(item: $uvReview) { entry in
+            UVCacheReviewSheet(entry: entry).environmentObject(model)
+        }
         .sheet(isPresented: $worktreeReview.presented) { GitWorktreeReviewSheet(model: worktreeReview) }
         .sheet(isPresented: $showingLargeItems, onDismiss: {
             model.busy = false
@@ -172,7 +176,7 @@ struct DeveloperCleanupView: View {
         let plan = model.developerCleanupPlan
         let scope = SearchScope(searchID: model.culpritSearchID, home: model.culpritSearchHome, exclusions: model.excludedFolders,
                                 projects: model.developerCleanupFolders, outcome: model.developerCleanupOutcome != nil,
-                                cancelled: model.culpritInventoryCancelled, showingSheet: showingLargeItems)
+                                cancelled: model.culpritInventoryCancelled, showingSheet: showingLargeItems || uvReview != nil)
         let ranked = rankedCulprits(plan: plan)
         return VStack(alignment: .leading, spacing: 12) {
             if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
@@ -220,6 +224,7 @@ struct DeveloperCleanupView: View {
                             Text("\(plan.skipped.formatted()) excluded, protected or unreadable locations skipped.")
                                 .font(.caption).foregroundStyle(Tints.secondaryText)
                         }
+                        if let plan { worktreeDetails(plan) }
                         ForEach(ranked) { culprit in
                             switch culprit {
                             case .ready(let item):
@@ -238,7 +243,10 @@ struct DeveloperCleanupView: View {
                                         HStack {
                                             Button("Explain with Codex") { explanation = entry.finding }
                                                 .accessibilityLabel("Explain " + entry.title + " with Codex")
-                                            if entry.vm != nil {
+                                            if entry.knownKind == .uv {
+                                                Button("Review uv cache…") { uvReview = entry }
+                                                    .disabled(!model.canEditCleanupReview)
+                                            } else if entry.vm != nil {
                                                 Button("Review VM…") { openLargeReview(usingCodex: false) }
                                                     .disabled(!model.canEditCleanupReview)
                                             } else if entry.ordinaryFile != nil {
@@ -276,10 +284,11 @@ struct DeveloperCleanupView: View {
                                     ForEach(plan.scopes) { scope in
                                         Text(StorageLabels.location(scope.path) + (scope.error.map { " · " + $0 } ?? "")).font(.caption)
                                     }
-                                    worktreeDetails(plan)
-                                    if plan.items.count > 1 {
+                                    if !plan.items.isEmpty {
                                         HStack {
-                                            Button("Select all") { model.setDeveloperCleanupSelection(Set(plan.items.map(\.id)), planID: plan.id) }
+                                            Button("Select recommended") {
+                                                model.setDeveloperCleanupSelection(Set(plan.recommendedItems.map(\.id)), planID: plan.id)
+                                            }
                                             Button("Deselect all") { model.setDeveloperCleanupSelection([], planID: plan.id) }
                                         }.disabled(!model.canEditCleanupReview)
                                     }
@@ -334,7 +343,7 @@ struct DeveloperCleanupView: View {
         let dependencies = plan.items.filter { $0.path.hasSuffix("/node_modules") }
         if plan.projectsMeasured || !dependencies.isEmpty {
             let kept = plan.withheld.filter { $0.item.path.hasSuffix("/node_modules") }.count
-            Text("node_modules · \(dependencies.count) ready (\(bytes(dependencies))) · \(kept) kept")
+            Text("node_modules · \(dependencies.count) available to review (\(bytes(dependencies))) · \(kept) kept")
                 .font(.callout.weight(.semibold))
         }
         let worktrees = plan.idleWorktrees
@@ -525,16 +534,25 @@ struct DeveloperCleanupView: View {
         let permanently = model.developerCleanupDeletesPermanently
         let permanentCount = permanently ? items.filter(\.canDeletePermanently).count : 0
         let count = items.count
+        let onlyRecommended = model.isFindingStorageCulprits && count > 0 && selected.isSubset(of: Set(plan.recommendedItems.map(\.id)))
         let allocation = bytes(items)
         let countLabel = model.isFindingStorageCulprits ? (count == 1 ? "1 Item" : "\(count) Items") :
             (count == 1 ? "1 Folder" : "\(count) Folders")
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(count) selected · \(allocation) on disk").font(.callout.weight(.semibold))
+                Text(onlyRecommended ? "Recommended caches · \(allocation) on disk" :
+                    model.isFindingStorageCulprits && count == 0 ? "Select items to review for cleanup" : "\(count) selected · \(allocation) on disk")
+                    .font(.callout.weight(.semibold))
+                if onlyRecommended {
+                    let names = items.compactMap { plan.scopes[$0.id.scope].cache?.displayName }
+                    Text(names.joined(separator: " · ")).lineLimit(1)
+                }
                 Text(Self.selectionConsequence(count: count, permanentCount: permanentCount))
             }.font(.caption).foregroundStyle(Tints.secondaryText)
             Spacer(minLength: 8)
-            Button(permanentCount == 0 ? "Move \(countLabel) to Trash" : permanentCount == count ? "Delete \(countLabel) Permanently" : "Clean Up \(countLabel)") {
+            Button(onlyRecommended ? "Clean recommended caches" :
+                    permanentCount == 0 ? "Move \(countLabel) to Trash" :
+                    permanentCount == count ? "Delete \(countLabel) Permanently" : "Clean Up \(countLabel)") {
                 model.confirmDeveloperCleanup(planID: plan.id, ids: selected, permanently: permanently)
             }.buttonStyle(SMMacButtonStyle(.primary))
                 .environment(\.smPalette, DaddyTheme.palette.brand(permanentCount > 0 ? Tints.coral : Tints.electricBlue, foreground: .black))

@@ -920,6 +920,28 @@ struct FileTypeStats: Sendable {
         showingDeveloperCleanup = false
     }
 
+    func pruneReviewedUVCache(_ cache: SpaceTargetCache) async throws -> Int64? {
+        refreshExcludedFolders()
+        guard canEditCleanupReview, cache.tool == .uv, isFindingStorageCulprits,
+              cache.home.path == culpritSearchHome?.path else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        freezeCleanupReview()
+        busy = true
+        progress = "Pruning the reviewed uv cache…"
+        defer { busy = false }
+        let exclusions = excludedFolders
+        let worker = Task.detached(priority: .userInitiated) {
+            let before = StartupCapacity.measure()
+            try cache.pruneUV(exclusions: exclusions)
+            guard let before, let after = StartupCapacity.measure(), before.total == after.total else { return nil as Int64? }
+            return after.available - before.available
+        }
+        let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        dashboard.refresh()
+        return result
+    }
+
     private var largeFileCheck: Task<Void, Error>?
 
     func trashLargeFile(_ entry: LargeStorageEntry, moveToTrash: (URL) throws -> URL? = { url in
@@ -1030,7 +1052,7 @@ struct FileTypeStats: Sendable {
         if isFindingStorageCulprits {
             let selected = quickReviewSelection.map { keys in
                 plan.items.filter { plan.selectionKey(for: $0).map(keys.contains) == true }
-            } ?? plan.items
+            } ?? plan.recommendedItems
             developerCleanupSelectedIDs = Set(selected.map(\.id))
             return
         }
@@ -1129,9 +1151,9 @@ struct FileTypeStats: Sendable {
                 async let inventory = FleetManagedCheckout.idleRetired(home: cacheHome, roots: roots, exclusions: exclusions)
                 var data = stat()
                 let device = stat("/System/Volumes/Data", &data) == 0 ? UInt64(UInt32(bitPattern: data.st_dev)) : nil
-                let caches = try SpaceTargetCache.discover(home: cacheHome, exclusions: exclusions)
+                let caches = try SpaceTargetCache.discover(home: cacheHome, exclusions: exclusions, includeUV: false)
                 let initial = DeveloperCleanupReview(scopes: [], items: []).reclaimable(on: device, caches: caches)
-                if !initial.items.isEmpty && !roots.isEmpty {
+                if !initial.items.isEmpty {
                     await showInitialCleanupReview(initial, runID: runID)
                 }
                 let npm = try await npmPlan
@@ -1245,6 +1267,13 @@ struct FileTypeStats: Sendable {
         guard let plan = editableDeveloperCleanupPlan(planID), !ids.isEmpty,
               ids.isSubset(of: developerCleanupSelectedIDs),
               permanently == developerCleanupDeletesPermanently else { return }
+        let exclusions = FolderExclusions(paths: excludedFolders)
+        guard plan.items.filter({ ids.contains($0.id) }).allSatisfy({
+            !exclusions.blocksCleanup(URL(fileURLWithPath: $0.path))
+        }) else {
+            developerCleanupError = "An excluded location is in this selection. Scan again to review the current locations."
+            return
+        }
         freezeCleanupReview()
         developerCleanupError = nil
         busy = true

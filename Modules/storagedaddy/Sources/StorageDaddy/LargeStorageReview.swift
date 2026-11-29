@@ -133,7 +133,8 @@ struct LargeStorageEntry: Identifiable, Sendable {
             ("Library/Application Support/Pace/LocalAppBackups.noindex", "Pace rollback copies", "Older app builds kept for rollback. Inspect individual versions before removing any.", .backup),
             ("Library/Application Support/Fleet/Storage Cleanup Recovery", "Cleanup recovery backups", "Verified copies made before past cleanup. Removing one gives up that recovery point.", .backup),
             ("Library/Application Support/Google/Chrome/OptGuideOnDeviceModel", "Chrome offline AI model", "Downloaded model weights for on-device AI. Chrome may need to download them again.", .model),
-            (".cache/uv", "Python package cache", "This is measured disk allocation. Pruning can remove unused entries, but the space it would reclaim has not been measured.", .uv)
+            (".cache/uv", "Python package cache", "This is measured disk allocation. Pruning can remove unused entries, but the space it would reclaim has not been measured.", .uv),
+            ("Library/Caches/uv", "Python package cache", "This is measured disk allocation. Pruning can remove unused entries, but the space it would reclaim has not been measured.", .uv)
         ]
         let policy = FolderExclusions(paths: exclusions)
         var entries: [Self] = []

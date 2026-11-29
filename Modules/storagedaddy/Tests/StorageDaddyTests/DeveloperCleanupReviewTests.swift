@@ -1,9 +1,34 @@
 import Darwin
 import Foundation
+import DiskCore
 import Testing
 @testable import StorageDaddy
 
 struct DeveloperCleanupReviewTests {
+    @Test func recommendedItemsExcludeDependenciesAndReviewedStores() {
+        let home = URL(fileURLWithPath: "/example", isDirectory: true)
+        func cache(_ tool: PackageCacheTool) -> SpaceTargetCache {
+            let url = home.appendingPathComponent(tool.rawValue)
+            return SpaceTargetCache(tool: tool, executable: url, home: home, directory: url, measured: url,
+                                    device: 1, inode: 1, bytes: 4096, exclusions: [])
+        }
+        let project = home.appendingPathComponent("project")
+        let npm = cache(.npm), uv = cache(.uv), pnpm = cache(.pnpm)
+        let scopes = [
+            DeveloperCleanupReview.Scope(url: project),
+            .init(url: npm.directory, cache: npm),
+            .init(url: uv.directory, cache: uv),
+            .init(url: pnpm.directory, cache: pnpm),
+        ]
+        let paths = [project.appendingPathComponent("node_modules"), npm.measured, uv.measured, pnpm.measured]
+        let items = paths.enumerated().map { index, path in
+            DeveloperCleanupReview.Item(id: .init(scope: index, node: 0), path: path.path, allocatedBytes: 4096,
+                                        keptReason: nil, canDeletePermanently: true, device: 1, inode: 1)
+        }
+        let plan = DeveloperCleanupReview(scopes: scopes, items: items)
+        #expect(plan.recommendedItems.map(\.id) == [items[1].id])
+    }
+
     @MainActor @Test func selectionMessageDescribesTheReviewedDisposition() {
         #expect(DeveloperCleanupView.selectionConsequence(count: 0, permanentCount: 0) == "Select an item to clean up.")
         #expect(DeveloperCleanupView.selectionConsequence(count: 1, permanentCount: 0).contains("restore items from Trash"))
