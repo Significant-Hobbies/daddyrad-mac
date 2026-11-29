@@ -8,6 +8,7 @@ struct DeveloperCleanupView: View {
     @StateObject private var worktreeReview = GitWorktreeReviewModel()
     @State private var showScanDetails = false
     @State private var showSmallerFindings = false
+    @State private var scanPreview: ScanPreview?
     @State private var trashedPaths = Set<String>()
     @State private var searchDetails = false
     @State private var fileOutcome: String?
@@ -152,33 +153,61 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    private func rankedCulprits(plan: DeveloperCleanupReview?) -> [Culprit] {
-        let ready = plan?.items ?? []
+    private struct ScanPreview: Equatable {
+        let searchID: UUID
+        let paths: [String]
+    }
+
+    private func rankedCulprits(ready: [DeveloperCleanupReview.Item], includeInventory: Bool) -> [Culprit] {
         let covered = FolderExclusions(paths: ready.map(\.path), resolveAliases: false)
         var knownPaths = Set<String>()
-        var rows: [Culprit] = ready.map { .ready($0) }
-        for entry in inventory?.entries ?? [] where !trashedPaths.contains(entry.id) && !covered.blocksCleanup(entry.url) && knownPaths.insert(entry.id).inserted {
-            rows.append(.review(entry))
-        }
-        return rows.sorted { a, b in
-            if a.inCleanupPlan != b.inCleanupPlan { return a.inCleanupPlan }
+        let review = (includeInventory ? inventory?.entries ?? [] : []).compactMap { entry -> Culprit? in
+            guard !trashedPaths.contains(entry.id), !covered.blocksCleanup(entry.url), knownPaths.insert(entry.id).inserted else { return nil }
+            return .review(entry)
+        }.sorted { a, b in
             if a.bytes == b.bytes { return a.id < b.id }
             return a.bytes > b.bytes
         }
+        return ready.map(Culprit.ready) + review
     }
 
     private var culpritResults: some View {
         let plan = model.developerCleanupPlan
         let cancelled = model.culpritInventoryCancelled
-        let ranked = rankedCulprits(plan: plan)
-        let largest = ranked.map(\.bytes).max()
+        let scanning = model.culpritScanStage != nil || model.measuringCulpritInventory
+        let liveItems = plan?.items ?? []
         let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
+        let preview = scanPreview?.searchID == model.culpritSearchID ? scanPreview : nil
+        let finishedLargeItems = !model.measuringCulpritInventory && inventory?.entries.contains { $0.bytes >= 1_000_000_000 } == true
+        let candidatePreview: ScanPreview? = {
+            guard scanning, preview == nil else { return nil }
+            let paths = liveItems.filter { $0.allocatedBytes >= 1_000_000_000 || recommended.contains($0.path) }
+                .sorted { a, b in
+                    if a.allocatedBytes == b.allocatedBytes { return a.path < b.path }
+                    return a.allocatedBytes > b.allocatedBytes
+                }.map(\.path)
+            guard !paths.isEmpty || (finishedLargeItems && model.culpritScanStage != .caches) else { return nil }
+            return ScanPreview(searchID: model.culpritSearchID, paths: paths)
+        }()
+        let includedReady: [DeveloperCleanupReview.Item] = {
+            if scanning {
+                let liveByPath = Dictionary(liveItems.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+                return (preview?.paths ?? []).compactMap { liveByPath[$0] }
+            }
+            return liveItems.sorted { a, b in
+                if a.allocatedBytes == b.allocatedBytes { return a.path < b.path }
+                return a.allocatedBytes > b.allocatedBytes
+            }
+        }()
+        let ranked = rankedCulprits(ready: includedReady, includeInventory: !scanning || (preview != nil && finishedLargeItems))
+        let largest = scanning ? nil : ranked.map(\.bytes).max()
+        let includedIDs = Set(includedReady.map(\.id))
         let featured = ranked.filter { $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
         let smaller = ranked.filter { $0.bytes < 1_000_000_000 && !recommended.contains($0.id) }
         let limitedAccess = inventory?.skippedProtectedRoots.isEmpty == false
         let scanIncomplete = inventory?.errors.isEmpty == false || plan?.scopes.contains { $0.error != nil } == true
         return VStack(alignment: .leading, spacing: 12) {
-            if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
+            if !scanning, let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
             if let fileOutcome { Text(fileOutcome).font(.callout) }
             if let outcome = model.developerCleanupOutcome {
                 result(outcome)
@@ -204,7 +233,7 @@ struct DeveloperCleanupView: View {
                 } else if !model.busy && model.measuringCulpritInventory {
                     CulpritScanStatus(stage: .largeFiles, stopping: false, stop: model.cancelCulpritInventory)
                 }
-                if limitedAccess || scanIncomplete {
+                if !scanning && (limitedAccess || scanIncomplete) {
                     HStack(spacing: 8) {
                         Label(scanIncomplete ? "Some locations could not be fully checked" : "Some folders need macOS access",
                               systemImage: scanIncomplete ? "info.circle" : "lock")
@@ -218,8 +247,9 @@ struct DeveloperCleanupView: View {
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        culpritRows(featured, plan: plan, largest: largest)
-                        if !smaller.isEmpty {
+                        culpritRows(scanning ? ranked.filter { $0.inCleanupPlan || $0.bytes >= 1_000_000_000 } : featured,
+                                    plan: plan, largest: largest, selectableIDs: scanning ? includedIDs : nil)
+                        if !scanning && !smaller.isEmpty {
                             DisclosureGroup("Smaller findings (\(smaller.count.formatted()))", isExpanded: $showSmallerFindings) {
                                 LazyVStack(alignment: .leading, spacing: 0) {
                                     culpritRows(smaller, plan: plan, largest: largest)
@@ -232,15 +262,15 @@ struct DeveloperCleanupView: View {
                             Text("No cleanup candidates or large files found in the locations scanned.")
                                 .foregroundStyle(Tints.secondaryText).padding(.vertical)
                         }
-                        if !model.busy {
+                        if !model.busy && !scanning {
                             repeatSearch
                         }
                         DisclosureGroup("Other cleanup options", isExpanded: $searchDetails) {
                             VStack(alignment: .leading, spacing: 8) {
-                                if let plan, !plan.items.isEmpty {
+                                if let plan, !includedReady.isEmpty {
                                     HStack {
                                         Button("Select recommended") {
-                                            model.setDeveloperCleanupSelection(Set(plan.recommendedItems.map(\.id)), planID: plan.id)
+                                            model.setDeveloperCleanupSelection(Set(plan.recommendedItems.map(\.id)).intersection(includedIDs), planID: plan.id)
                                         }
                                         Button("Deselect all") { model.setDeveloperCleanupSelection([], planID: plan.id) }
                                     }.disabled(!model.canEditCleanupReview)
@@ -255,9 +285,26 @@ struct DeveloperCleanupView: View {
                         }.padding(.vertical, 8)
                     }
                 }
-                if let plan, !plan.items.isEmpty { Divider(); confirmation(plan) }
+                if scanning || !includedReady.isEmpty {
+                    Divider()
+                    Group {
+                        if let plan, !includedReady.isEmpty {
+                            confirmation(plan, selectableIDs: scanning ? includedIDs : nil)
+                        } else {
+                            Text("Cleanup options will appear as items are measured.")
+                                .font(.callout).foregroundStyle(Tints.secondaryText)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }.frame(minHeight: 64)
+                }
             }
         }.frame(maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: candidatePreview, initial: true) { _, candidate in
+            if let candidate { scanPreview = candidate }
+        }
+        .onChange(of: scanning) { _, active in
+            if !active { scanPreview = nil }
+        }
         .onChange(of: model.culpritSearchID) { _, _ in
             trashedPaths.removeAll()
             fileOutcome = nil
@@ -265,7 +312,8 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    private func culpritRows(_ rows: [Culprit], plan: DeveloperCleanupReview?, largest: Int64?) -> some View {
+    private func culpritRows(_ rows: [Culprit], plan: DeveloperCleanupReview?, largest: Int64?,
+                             selectableIDs: Set<DeveloperCleanupReview.Item.ID>? = nil) -> some View {
         let firstID = rows.first?.id
         let firstReviewID = rows.first { !$0.inCleanupPlan }?.id
         return ForEach(rows) { culprit in
@@ -278,7 +326,7 @@ struct DeveloperCleanupView: View {
             }
             switch culprit {
             case .ready(let item):
-                if let plan { row(item, planID: plan.id, largest: largest) }
+                if let plan { row(item, planID: plan.id, largest: largest, selectableIDs: selectableIDs) }
             case .review(let entry):
                 reviewRow(entry, largest: largest)
             }
@@ -472,7 +520,8 @@ struct DeveloperCleanupView: View {
         }.disabled(model.busy)
     }
 
-    private func row(_ item: DeveloperCleanupReview.Item, planID: UUID, largest: Int64? = nil) -> some View {
+    private func row(_ item: DeveloperCleanupReview.Item, planID: UUID, largest: Int64? = nil,
+                     selectableIDs: Set<DeveloperCleanupReview.Item.ID>? = nil) -> some View {
         let outcome = model.developerCleanupOutcome
         let reason = outcome?.kept[item.id] ?? item.keptReason
         let url = URL(fileURLWithPath: item.path)
@@ -507,7 +556,7 @@ struct DeveloperCleanupView: View {
                 Toggle("Include \(item.path)", isOn: Binding(get: {
                     model.developerCleanupSelectedIDs.contains(item.id)
                 }, set: { include in
-                    var selected = model.developerCleanupSelectedIDs
+                    var selected = selectableIDs.map { model.developerCleanupSelectedIDs.intersection($0) } ?? model.developerCleanupSelectedIDs
                     if include { selected.insert(item.id) }
                     else { selected.remove(item.id) }
                     model.setDeveloperCleanupSelection(selected, planID: planID)
@@ -585,8 +634,8 @@ struct DeveloperCleanupView: View {
         return "\(permanentCount) to delete permanently · \(count - permanentCount) to Trash. Empty Trash to free its space."
     }
 
-    private func confirmation(_ plan: DeveloperCleanupReview) -> some View {
-        let selected = model.developerCleanupSelectedIDs
+    private func confirmation(_ plan: DeveloperCleanupReview, selectableIDs: Set<DeveloperCleanupReview.Item.ID>? = nil) -> some View {
+        let selected = selectableIDs.map { model.developerCleanupSelectedIDs.intersection($0) } ?? model.developerCleanupSelectedIDs
         let items = plan.items.filter { selected.contains($0.id) }
         let permanently = model.developerCleanupDeletesPermanently
         let permanentCount = permanently ? items.filter(\.canDeletePermanently).count : 0

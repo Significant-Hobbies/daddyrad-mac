@@ -37,6 +37,7 @@ struct CulpritScanStatus: View {
                     .font(.caption)
                     .foregroundStyle(Tints.secondaryText)
                     .monospacedDigit()
+                    .lineLimit(1)
                 Group {
                     if case let .worktrees(checked, total) = stage, !stopping {
                         ProgressView(value: Double(checked), total: Double(total))
