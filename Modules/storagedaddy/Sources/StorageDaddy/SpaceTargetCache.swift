@@ -25,10 +25,11 @@ struct SpaceTargetCache: Sendable {
         }
     }
 
-    static func discover(home: URL, exclusions: [String]) throws -> [Self] {
+    static func discover(home: URL, exclusions: [String], includeUV: Bool = true) throws -> [Self] {
         var result: [Self] = []
         for (tool, paths): (PackageCacheTool, [String]) in [(.go, ["Library/Caches/go-build"]), (.npm, [".npm"]), (.pip, ["Library/Caches/pip", ".cache/pip"]), (.uv, [".cache/uv", "Library/Caches/uv"])] {
             try Task.checkCancellation()
+            if tool == .uv && !includeUV { continue }
             let expected = paths
                 .map { home.appendingPathComponent($0).standardizedFileURL }
             guard expected.contains(where: { FileManager.default.fileExists(atPath: $0.path) }),
@@ -51,6 +52,38 @@ struct SpaceTargetCache: Sendable {
                                exclusions: exclusions))
         }
         return result
+    }
+
+    static func reviewUV(directory: URL, home: URL, exclusions: [String], measuredBytes: Int64) throws -> Self {
+        let allowed = [".cache/uv", "Library/Caches/uv"].map { home.appendingPathComponent($0).standardizedFileURL.path }
+        guard allowed.contains(directory.path), directory.path == directory.resolvingSymlinksInPath().path,
+              !FolderExclusions(paths: exclusions).blocksCleanup(directory), let id = Self.identity(directory),
+              let executable = PackageCacheTool.uv.executable(home: home) else { throw CocoaError(.fileWriteNoPermission) }
+        guard try PackageCacheTool.uv.cacheDirectory(executable: executable, home: home).path == directory.path else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        if let reason = Self.lockReason(tool: .uv, directory: directory) {
+            throw NSError(domain: "SpaceTargetCache", code: 1, userInfo: [NSLocalizedDescriptionKey: reason])
+        }
+        return Self(tool: .uv, executable: executable, home: home, directory: directory, measured: directory,
+                    device: id.0, inode: id.1, bytes: measuredBytes, exclusions: exclusions)
+    }
+
+    func pruneUV(exclusions: [String]) throws {
+        try Task.checkCancellation()
+        guard tool == .uv, directory.path == directory.resolvingSymlinksInPath().path,
+              !FolderExclusions(paths: exclusions).blocksCleanup(directory),
+              let current = Self.identity(directory), current == (device, inode) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        if let lockReason {
+            throw NSError(domain: "SpaceTargetCache", code: 1, userInfo: [NSLocalizedDescriptionKey: lockReason])
+        }
+        let result = try tool.pruneReviewedStore(executable: executable, directory: directory, home: home)
+        guard result.status == 0 else {
+            throw NSError(domain: "SpaceTargetCache", code: Int(result.status), userInfo: [NSLocalizedDescriptionKey:
+                "uv could not complete pruning. The cache may have changed. Scan again before retrying."])
+        }
     }
 
     /// These stores can contain hundreds of thousands of entries. Their review is
@@ -126,10 +159,10 @@ struct SpaceTargetCache: Sendable {
 
     /// Probe uv's existing advisory lock without creating or changing the lock file.
     /// The manager still owns locking when it runs after this point-in-time check.
-    var lockReason: String? { deferredReason ?? Self.lockReason(tool: tool, directory: directory) }
+    var lockReason: String? { deferredReason ?? Self.lockReason(tool: tool, directory: measured) }
 
     private static func lockReason(tool: PackageCacheTool, directory: URL) -> String? {
-        if tool == .go || tool == .pip {
+        if tool == .go || tool == .pip || tool == .npm {
             do { try CleanupActiveUse.validateCacheIsIdle(directory); return nil }
             catch { return error.localizedDescription }
         }

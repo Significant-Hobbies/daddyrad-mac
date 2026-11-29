@@ -68,6 +68,16 @@ final class GitWorktreeManagerTests: XCTestCase {
         XCTAssertEqual(try links(), [])
     }
 
+    func testQuickCleanupRecognizesGitPointersUsingThePrivateVarAlias() async throws {
+        let fixture = try fixture()
+        let rawGitDirectory = try git(fixture.linked, ["rev-parse", "--absolute-git-dir"])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let physicalPath = rawGitDirectory.hasPrefix("/var/") ? "/private" + rawGitDirectory : rawGitDirectory
+        try Data("gitdir: \(physicalPath)\n".utf8).write(to: fixture.linked.appendingPathComponent(".git"))
+        let plan = try await DeveloperCleanupPlan.prepare(root: fixture.root, quickCleanup: true)
+        XCTAssertEqual(plan.idleWorktrees.map(\.url.path), [fixture.linked.path])
+    }
+
     func testQuickCleanupSurfacesOnlyIdleLinkedCheckoutsAndPreservesTrackedDependencies() async throws {
         let fixture = try fixture()
         let project = fixture.linked

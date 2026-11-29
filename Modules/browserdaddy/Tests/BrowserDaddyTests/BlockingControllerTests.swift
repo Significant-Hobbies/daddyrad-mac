@@ -41,6 +41,7 @@ final class BlockingControllerTests: XCTestCase {
                 extensionAvailable: true, extensionActivation: { _ in XCTFail("An upgrade must not automatically activate the filter") })
             let expected = enabled ? "Saved rules differ from filter" : "Filter disabled in macOS"
             try await waitUntil { controller.ready && !controller.busy && controller.status.contains(expected) }
+            XCTAssertEqual(controller.showsRuleDeliveryRetry, enabled)
             var completedRefreshes = 0
             let observation = controller.$status.dropFirst().sink { status in
                 if status.contains(expected) { completedRefreshes += 1 }
@@ -380,7 +381,9 @@ final class BlockingControllerTests: XCTestCase {
                 })
             try await waitUntil { controller.ready && !controller.busy }
             XCTAssertTrue(controller.addSite("retained.test"))
-            try await waitUntil { attempts == 1 && !controller.busy && controller.error.contains("not updated") }
+            try await waitUntil { attempts == 1 && !controller.busy && !controller.error.isEmpty }
+            let message = failActivation ? "could not be activated" : "preferences were not updated"
+            XCTAssertTrue(controller.error.contains(message), controller.error)
             for _ in 0..<100 { await Task.yield() }
             XCTAssertEqual(attempts, 1)
             XCTAssertEqual(preferences.applyCount, failActivation ? 0 : 1)

@@ -97,12 +97,27 @@ final class AppModel: ObservableObject {
     private var classificationTask: Task<Void, Never>?
     static let classificationConsentVersion = "2"
     private let startCollectionOverride: (() -> Void)?
+    private let deferReportUntilVisible: Bool
+    private var reportReaders: Set<UUID> = []
+    private var reportNeedsRefresh = true
+    enum HistoryReadState { case loading, ready, failed }
+    @Published private(set) var historyReadState = HistoryReadState.loading
+    private var historyReaders: Set<UUID> = []
+    private var historyNeedsRefresh = true
+    private var refreshingHistory = false
+    private var latestSearch = UUID()
+    private var shouldReadHistory: Bool { !deferReportUntilVisible || !historyReaders.isEmpty }
+    @Published private(set) var refreshingReport = false
+    private var shouldReadReport: Bool { !deferReportUntilVisible || !reportReaders.isEmpty }
+
     private let browserGrantStore: BrowserGrantStore
 
     init(store suppliedStore: ArchiveStore,
          startCollection: (() -> Void)? = nil,
          previewFixture: Bool = false,
+         deferReportUntilVisible: Bool = false,
          browserGrantStore: BrowserGrantStore = BrowserGrantStore()) {
+        self.deferReportUntilVisible = deferReportUntilVisible
         isPreviewFixture = previewFixture
         store = suppliedStore
         engine = ReportEngine(store: store)
@@ -144,11 +159,11 @@ final class AppModel: ObservableObject {
             }
         }
         watcher.start()
-        Task.detached(priority: .utility) {
-            await self.reload()
-            await MainActor.run { self.reloadAttention() }
-            await MainActor.run { self.loadFocusDay() }
-            await self.runExtract()   // first-boot archive pass
+        runExtract()
+        if shouldReadReport {
+            Task { await reload() }
+            reloadAttention()
+            loadFocusDay()
         }
         // Archive stays fresh without launchd: re-extract while running,
         // and again when the app is activated with a stale pass.
@@ -625,18 +640,78 @@ final class AppModel: ObservableObject {
         refreshBrowserAccess()
     }
 
+    func setReportVisible(_ visible: Bool, reader: UUID) {
+        if visible {
+            guard reportReaders.insert(reader).inserted, reportReaders.count == 1 else { return }
+            Task { await refreshReportIfNeeded() }
+            reloadAttention()
+            loadFocusDay()
+        } else {
+            reportReaders.remove(reader)
+        }
+    }
+
     func reload() async {
+        reportNeedsRefresh = true
+        historyNeedsRefresh = true
+        async let reportRead: Void = refreshReportIfNeeded()
+        await refreshHistoryIfNeeded()
+        await reportRead
+    }
+
+    func setHistoryVisible(_ visible: Bool, reader: UUID) {
+        if visible {
+            guard historyReaders.insert(reader).inserted else { return }
+            Task { await refreshHistoryIfNeeded() }
+        } else {
+            historyReaders.remove(reader)
+        }
+    }
+
+    func retryHistoryRead() async {
+        historyReadState = .loading
+        historyNeedsRefresh = true
+        await refreshHistoryIfNeeded()
+    }
+
+    func refreshHistoryIfNeeded() async {
+        guard shouldReadHistory, historyNeedsRefresh, !refreshingHistory else { return }
+        refreshingHistory = true
+        defer { refreshingHistory = false }
+        let engine = self.engine
+        while shouldReadHistory && historyNeedsRefresh {
+            historyNeedsRefresh = false
+            await search()
+            guard !historyNeedsRefresh else { continue }
+            let facets = await Task.detached(priority: .utility) {
+                ((try? engine.browsers()) ?? [], (try? engine.historySources()) ?? [], (try? engine.historyCategories()) ?? [])
+            }.value
+            (browsers, historySources, historyCategories) = facets
+        }
+    }
+
+    func refreshReportIfNeeded() async {
+        guard shouldReadReport, reportNeedsRefresh, !refreshingReport else { return }
+        refreshingReport = true
+        defer { refreshingReport = false }
+        while shouldReadReport && reportNeedsRefresh {
+            reportNeedsRefresh = false
+            await readReport()
+        }
+    }
+
+    private func readReport() async {
         let engine = self.engine
         let src = filterSource == "all" ? nil : filterSource
         let days = filterDays
         let r = try? await Task.detached(priority: .utility) {
             try engine.build(source: src, sinceDays: days)
         }.value
+        guard shouldReadReport && !reportNeedsRefresh else {
+            reportNeedsRefresh = true
+            return
+        }
         report = r
-        browsers = (try? engine.browsers()) ?? []
-        historySources = (try? engine.historySources()) ?? []
-        historyCategories = (try? engine.historyCategories()) ?? []
-        await search()
     }
 
     /// Filter change → rebuild report + attention stats.
@@ -777,6 +852,7 @@ final class AppModel: ObservableObject {
     }
 
     func reloadAttention() {
+        guard shouldReadReport else { return }
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
             let days = await MainActor.run { self.filterDays }
@@ -802,7 +878,7 @@ final class AppModel: ObservableObject {
 
     func loadFocusDay() {
         let day = focusDay
-        guard !day.isEmpty else { return }
+        guard shouldReadReport, !day.isEmpty else { return }
         Task.detached(priority: .utility) { [weak self] in
             let segs = (try? self?.engine.focusSegments(day: day)) ?? []
             await MainActor.run { self?.daySegments = segs }
@@ -871,7 +947,7 @@ final class AppModel: ObservableObject {
                 }
                 if roots.isEmpty && failures.isEmpty {
                     Task { @MainActor in
-                        self.extractLog.append("No browser folders connected. Open Permissions to add one.")
+                        self.extractLog.append("No browser folders connected. Open Access & collection to add one.")
                     }
                 }
                 let results = HistoryExtractor.run(into: store, roots: roots) { line in
@@ -895,20 +971,28 @@ final class AppModel: ObservableObject {
     }
 
     func search() async {
+        let request = UUID()
+        latestSearch = request
         let engine = self.engine
         let query = ReportEngine.HistoryQuery(
             term: searchTerm, browser: browserFilter, source: historySourceFilter,
             sinceDays: historyDaysFilter, category: historyCategoryFilter,
             tag: historyTagFilter
         )
-        let rows = (try? await Task.detached(priority: .userInitiated) {
+        let rows = try? await Task.detached(priority: .userInitiated) {
             try engine.searchHistory(query)
-        }.value) ?? []
-        guard query == ReportEngine.HistoryQuery(
+        }.value
+        guard latestSearch == request, query == ReportEngine.HistoryQuery(
             term: searchTerm, browser: browserFilter, source: historySourceFilter,
             sinceDays: historyDaysFilter, category: historyCategoryFilter,
             tag: historyTagFilter
         ) else { return }
+        guard let rows else {
+            historyRows = []
+            historyReadState = .failed
+            return
+        }
+        historyReadState = .ready
         historyRows = rows.map {
             HistoryRow(
                 id: "\($0.browser)/\($0.profile)/\($0.visitID)",

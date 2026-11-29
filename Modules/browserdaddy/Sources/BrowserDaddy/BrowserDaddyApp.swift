@@ -387,6 +387,7 @@ struct RootView: View {
     private let reviewBlockingController: BlockingController?
     private let reviewProtectionCheck: ProtectionCheckModel?
     private let reviewOnly: Bool
+    private var onNavigate: ((String) -> Void)?
     private var embedded = false
 
     init() {
@@ -396,7 +397,8 @@ struct RootView: View {
         reviewOnly = false
     }
 
-    init(embeddedWorkspace: Workspace) {
+    init(embeddedWorkspace: Workspace, onNavigate: ((String) -> Void)? = nil) {
+        self.onNavigate = onNavigate
         _workspace = State(initialValue: embeddedWorkspace)
         reviewBlockingController = nil
         reviewProtectionCheck = nil
@@ -443,7 +445,9 @@ struct RootView: View {
         case .attention: AttentionView()
         case .tabs: TabsView()
         case .dashboard: DashboardView()
-        case .history: HistoryView()
+        case .history: HistoryView {
+            if let onNavigate { onNavigate("permissions") } else { workspace = .permissions }
+        }
         case .router: RouterView()
         case .blocking:
             if let reviewBlockingController, let reviewProtectionCheck {
@@ -457,7 +461,7 @@ struct RootView: View {
 
     private var statusBar: some View {
         HStack(spacing: 14) {
-            Text(statusText).lineLimit(1)
+            if !embedded { Text(statusText).lineLimit(1) }
             if let last = model.extractLog.last {
                 Text(last).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(last.hasPrefix("✗")
@@ -471,14 +475,14 @@ struct RootView: View {
                     .foregroundStyle(model.routerStatus.hasPrefix("✗")
                                      ? BrowserTheme.coral : BrowserTheme.mintInk)
             }
-            if let r = model.report {
+            if !embedded || [.dashboard, .attention].contains(workspace), let r = model.report {
                 Text("\(r.totalVisits.formatted()) visits")
                     .monospacedDigit().foregroundStyle(BrowserTheme.secondaryInk)
             }
             SMStatusPill(model.watcher.isRunning ? "watching focus" : "watcher off",
                          tone: model.watcher.isRunning ? .success : .danger)
                 .accessibilityLabel(model.watcher.isRunning ? "Watching focus" : "Watcher off")
-            Text("Local archive · optional external tagging").foregroundStyle(BrowserTheme.secondaryInk)
+            if !embedded { Text("Local archive · optional external tagging").foregroundStyle(BrowserTheme.secondaryInk) }
         }
         .font(.caption).padding(10)
     }

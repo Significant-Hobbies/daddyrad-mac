@@ -6,6 +6,7 @@ import BrowserCore
 /// First-run flow: grant access, understand what's collected, opt into
 /// optional topic classification, then land on the app.
 struct OnboardingView: View {
+    var embedded = false
     @EnvironmentObject private var model: AppModel
 
     private var chromeAutomation: Permissions.AutomationState {
@@ -49,8 +50,8 @@ struct OnboardingView: View {
         HStack(spacing: 14) {
             DaddyArtwork(brand: true).frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 3) {
-                SMSectionHeader("browserdaddy", size: 22)
-                Text("archive your history. watch your attention.")
+                SMSectionHeader(embedded ? "Set up Browser" : "browserdaddy", size: 22)
+                Text("Choose the browser activity to keep on this Mac.")
                     .font(.callout).foregroundStyle(BrowserTheme.secondaryInk)
             }
         }
@@ -58,7 +59,7 @@ struct OnboardingView: View {
 
     private var access: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ACCESS").textCase(.lowercase).font(.caption.weight(.semibold))
+            Text("ACCESS").font(.caption.weight(.semibold))
                 .foregroundStyle(BrowserTheme.secondaryInk)
             Text("Choose only the browser folders you want archived. Access is "
                  + "read-only, can be removed later, and never includes the rest of your disk.")
@@ -68,7 +69,7 @@ struct OnboardingView: View {
                 .font(.caption).foregroundStyle(BrowserTheme.mintInk)
             Button("Connect all detected browsers") {
                 model.connectAllBrowsers()
-            }.textCase(.lowercase)
+            }
             .buttonStyle(SMMacButtonStyle(.primary))
             .disabled(model.browserAccess.isEmpty)
             ForEach(model.browserAccess) { status in
@@ -105,7 +106,7 @@ struct OnboardingView: View {
 
     private var honesty: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("WHAT IT DOES").textCase(.lowercase).font(.caption.weight(.semibold))
+            Text("WHAT IT DOES").font(.caption.weight(.semibold))
                 .foregroundStyle(BrowserTheme.secondaryInk)
             Label("Archives history permanently — survives browser pruning.",
                   systemImage: "archivebox")
@@ -121,7 +122,7 @@ struct OnboardingView: View {
 
     private var tagging: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("OPTIONAL — TOPIC TAGGING").textCase(.lowercase).font(.caption.weight(.semibold))
+            Text("OPTIONAL — TOPIC TAGGING").font(.caption.weight(.semibold))
                 .foregroundStyle(BrowserTheme.secondaryInk)
             Text(Classifier.disclosure)
                 .font(.callout).foregroundStyle(BrowserTheme.secondaryInk)
@@ -134,7 +135,7 @@ struct OnboardingView: View {
                 HStack(spacing: 12) {
                     Button(model.classifying ? "Tagging…" : "Tag now") {
                         model.runClassification()
-                    }.textCase(.lowercase)
+                    }
                     .disabled(model.classifying)
                     .buttonStyle(SMMacButtonStyle(.primary))
                     if !model.classifySummary.isEmpty {
@@ -156,7 +157,7 @@ struct OnboardingView: View {
             Spacer()
             Button(model.hasConnectedBrowser ? "Start watching" : "Continue without history") {
                 model.finishOnboarding()
-            }.textCase(.lowercase)
+            }
             .buttonStyle(SMMacButtonStyle(.primary))
             .controlSize(.large)
         }
@@ -189,7 +190,7 @@ struct OnboardingView: View {
             }
             Spacer()
             if let actionTitle, let action {
-                Button(actionTitle, action: action).textCase(.lowercase)
+                Button(actionTitle, action: action)
                     .buttonStyle(SMMacButtonStyle(.secondary))
             }
         }

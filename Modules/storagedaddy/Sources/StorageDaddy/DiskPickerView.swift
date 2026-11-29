@@ -29,7 +29,7 @@ struct DiskPickerView: View {
                     .keyboardShortcut(.cancelAction)
             }
 
-            Text("storagedaddy scans only the filesystem you choose. It does not promise a complete accounting of every physical disk block, and it does not change permissions automatically.")
+            Text("Only the filesystem you choose is scanned. It does not promise a complete accounting of every physical disk block, and it does not change permissions automatically.")
                 .font(.callout)
                 .foregroundStyle(Tints.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -167,7 +167,7 @@ struct StorageMessageSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("storagedaddy").font(.title2.weight(.semibold))
+                Text("Storage").font(.title2.weight(.semibold))
                 Spacer()
             }
             .padding(20)

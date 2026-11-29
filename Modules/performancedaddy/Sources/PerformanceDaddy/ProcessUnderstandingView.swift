@@ -66,7 +66,7 @@ struct ProcessUnderstandingView: View {
                 Text("Checked \(metadata.checked) files · \(metadata.skipped) unavailable files or directories\(metadata.limited ? " · scan limit reached" : "") · \(Int(metadata.seconds * 1000)) ms")
                     .font(.caption).foregroundStyle(.secondary)
                 DisclosureGroup("Coverage and limitations") {
-                  Text("Checked \(metadata.date.formatted(date: .omitted, time: .standard)). The selected identity was present in the latest PerformanceDaddy sample. Registration, approval, wrappers and live launchd overrides are not inspected. Configured-and-observed does not prove the policy launched this process or that a later matching process is an automatic restart. Limited to 512 files and 2,048 directory entries; symlinks and files over 128 KiB are skipped.")
+                  Text("Checked \(metadata.date.formatted(date: .omitted, time: .standard)). The selected identity was present in the latest process sample. Registration, approval, wrappers and live launchd overrides are not inspected. Configured-and-observed does not prove the policy launched this process or that a later matching process is an automatic restart. Limited to 512 files and 2,048 directory entries; symlinks and files over 128 KiB are skipped.")
                     .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -100,7 +100,7 @@ struct ProcessStopHistoryView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("Only stops requested through PerformanceDaddy. Up to 500 events from the last 24 hours are stored locally; active exit watches are not resumed after relaunch. Sampling gaps can hide activity. A matching executable is not proof of a restart.")
+            Text("Stops requested here appear in this history. Up to 500 events from the last 24 hours are stored locally; active exit watches are not resumed after relaunch. Sampling gaps can hide activity. A matching executable is not proof of a restart.")
                 .font(.caption).foregroundStyle(PerformanceTheme.secondaryInk)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {

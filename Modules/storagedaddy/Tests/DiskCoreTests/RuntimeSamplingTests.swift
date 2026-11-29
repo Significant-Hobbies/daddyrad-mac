@@ -38,6 +38,12 @@ final class RuntimeSamplingTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(150))
         let second = await sampler.sample()
         XCTAssertNotNil(second.processes.first { $0.id == observer?.id }?.cpuPercent)
-        XCTAssertNotNil(second.cpuPercent)
+        // The kernel may return the same host counters twice. Wait for an observed delta.
+        var hostCPU = second.cpuPercent
+        for _ in 0..<8 where hostCPU == nil {
+            try? await Task.sleep(for: .milliseconds(250))
+            hostCPU = await sampler.sample().cpuPercent
+        }
+        XCTAssertNotNil(hostCPU)
     }
 }

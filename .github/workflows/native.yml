@@ -11,5 +11,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: python3 scripts/test_native_resources.py
       - run: swift test
       - run: swift build -c release --product daddyrad

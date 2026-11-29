@@ -1,9 +1,90 @@
 import Darwin
 import Foundation
+import DiskCore
 import Testing
 @testable import StorageDaddy
 
 struct DeveloperCleanupReviewTests {
+    @Test func recommendedItemsExcludeDependenciesAndReviewedStores() {
+        let home = URL(fileURLWithPath: "/example", isDirectory: true)
+        func cache(_ tool: PackageCacheTool) -> SpaceTargetCache {
+            let url = home.appendingPathComponent(tool.rawValue)
+            return SpaceTargetCache(tool: tool, executable: url, home: home, directory: url, measured: url,
+                                    device: 1, inode: 1, bytes: 4096, exclusions: [])
+        }
+        let project = home.appendingPathComponent("project")
+        let npm = cache(.npm), uv = cache(.uv), pnpm = cache(.pnpm)
+        let scopes = [
+            DeveloperCleanupReview.Scope(url: project),
+            .init(url: npm.directory, cache: npm),
+            .init(url: uv.directory, cache: uv),
+            .init(url: pnpm.directory, cache: pnpm),
+        ]
+        let paths = [project.appendingPathComponent("node_modules"), npm.measured, uv.measured, pnpm.measured]
+        let items = paths.enumerated().map { index, path in
+            DeveloperCleanupReview.Item(id: .init(scope: index, node: 0), path: path.path, allocatedBytes: 4096,
+                                        keptReason: nil, canDeletePermanently: true, device: 1, inode: 1)
+        }
+        let plan = DeveloperCleanupReview(scopes: scopes, items: items)
+        #expect(plan.recommendedItems.map(\.id) == [items[1].id])
+    }
+
+    @MainActor @Test func uvPruneTargetsOnlyTheReviewedIdleCache() async throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        let cache = home.appendingPathComponent(".cache/uv")
+        let bin = home.appendingPathComponent(".local/bin")
+        for directory in [cache, bin] { try fm.createDirectory(at: directory, withIntermediateDirectories: true) }
+        defer { try? fm.removeItem(at: home) }
+        let executable = bin.appendingPathComponent("uv")
+        let script = """
+        #!/bin/sh
+        if [ "$1 $2" = "cache dir" ]; then
+          printf '%s\n' "$PWD/.cache/uv"
+          exit 0
+        fi
+        test "$1 $2 $3 $4 $5" = "--offline --no-config cache prune --cache-dir" || exit 2
+        test "$6" -ef "$PWD/.cache/uv" && test "$UV_LOCK_TIMEOUT" = 2 || exit 3
+        /bin/rm "$PWD/outside" 2>/dev/null && exit 4
+        /bin/rm "$6/unused"
+        """
+        try Data(script.utf8).write(to: executable)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let unused = cache.appendingPathComponent("unused")
+        let outside = home.appendingPathComponent("outside")
+        try Data([1]).write(to: unused)
+        try Data([1]).write(to: outside)
+        let review = try SpaceTargetCache.reviewUV(directory: cache, home: home, exclusions: [], measuredBytes: 4096)
+        #expect(throws: (any Error).self) { try review.pruneUV(exclusions: [unused.path]) }
+        #expect(fm.fileExists(atPath: unused.path))
+        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { _, _, _ in
+            try await Task.sleep(for: .seconds(30))
+            return DeveloperCleanupReview(scopes: [], items: [])
+        })
+        model.openSpaceTarget(nil, home: home)
+        let searchID = model.culpritSearchID
+        #expect(model.measuringCulprits)
+        _ = try await model.pruneReviewedUVCache(review)
+        #expect(model.measuringCulprits && model.culpritSearchID == searchID)
+        model.cancel()
+        await model.waitForCurrentStorageOperation()
+        #expect(fm.fileExists(atPath: outside.path))
+        #expect(!fm.fileExists(atPath: unused.path))
+        let previous = cache.deletingLastPathComponent().appendingPathComponent("previous")
+        try fm.moveItem(at: cache, to: previous)
+        try fm.createDirectory(at: cache, withIntermediateDirectories: false)
+        try Data([2]).write(to: unused)
+        #expect(throws: (any Error).self) { try review.pruneUV(exclusions: []) }
+        #expect(try Data(contentsOf: unused) == Data([2]))
+    }
+
+    @MainActor @Test func selectionMessageDescribesTheReviewedDisposition() {
+        #expect(DeveloperCleanupView.selectionConsequence(count: 0, permanentCount: 0) == "Select an item to clean up.")
+        #expect(DeveloperCleanupView.selectionConsequence(count: 1, permanentCount: 0).contains("restore items from Trash"))
+        #expect(DeveloperCleanupView.selectionConsequence(count: 1, permanentCount: 1).contains("cannot be undone"))
+        #expect(DeveloperCleanupView.selectionConsequence(count: 3, permanentCount: 1).contains("1 to delete permanently · 2 to Trash"))
+    }
+
     @MainActor @Test func largePersonalFilesCanBeReviewedAndTrashedWithoutCapacityOrADeveloperPlan() async throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
@@ -34,6 +115,10 @@ struct DeveloperCleanupReviewTests {
         model.openSpaceTarget(nil, home: home)
         await model.waitForCurrentStorageOperation()
         #expect(model.isFindingStorageCulprits)
+        model.cancel()
+        #expect(!model.culpritInventoryCancelled, "Cancelling another operation must not relabel a completed scan")
+        model.cancelCulpritInventory()
+        #expect(model.culpritInventoryCancelled)
         #expect(model.developerCleanupSelectedIDs.isEmpty)
         // The same path now names a different file.
         try fm.moveItem(at: archive, to: home.appendingPathComponent("original.zip"))
@@ -209,16 +294,28 @@ struct DeveloperCleanupReviewTests {
         let cache = try #require(SpaceTargetCache.discover(home: home, exclusions: []).first)
         #expect(cache.tool == .go)
         try fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
-        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { _, _, _ in
+        let suite = "daddyrad.tests.go-cleanup." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let model = ExplorerModel(developerCleanupPreferences: nil, exclusionPreferences: preferences, quickProjectPlanner: { _, _, _ in
             try await Task.sleep(for: .seconds(30))
             return DeveloperCleanupReview(scopes: [], items: [])
         })
         let capacity = try #require(StartupCapacity(total: 100, available: 50))
         model.openSpaceTarget(capacity, home: home)
+        #expect(model.culpritScanStage == .caches)
         let scan = Task { await model.waitForCurrentStorageOperation() }
-        for _ in 0..<200 where !model.searchingForMoreCleanup { try await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<200 where model.culpritScanStage != .projects { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(model.culpritScanStage == .projects)
         let firstPlan = try #require(model.developerCleanupPlan)
         #expect(model.searchingForMoreCleanup && model.canEditCleanupReview)
+        let chosen = model.developerCleanupSelectedIDs
+        model.setDeveloperCleanupSelection([], planID: firstPlan.id)
+        #expect(model.developerCleanupSelectedIDs.isEmpty)
+        #expect(model.measuringCulprits && model.culpritScanStage == .projects)
+        model.setDeveloperCleanupSelection(chosen, planID: firstPlan.id)
+        #expect(model.developerCleanupSelectedIDs == chosen)
+        #expect(model.measuringCulprits && model.culpritScanStage == .projects)
         let projects = home.appendingPathComponent("Projects")
         let archive = projects.appendingPathComponent("demo.zip")
         try Data(repeating: 7, count: 8192).write(to: archive)
@@ -244,6 +341,7 @@ struct DeveloperCleanupReviewTests {
         #expect(model.developerCleanupPlan?.id == initial.id)
         #expect(model.developerCleanupOutcome?.deleted == selected)
         #expect(!model.searchingForMoreCleanup && !model.busy)
+        #expect(model.culpritScanStage == nil)
         #expect(fm.fileExists(atPath: home.appendingPathComponent("confirmed").path))
     }
 

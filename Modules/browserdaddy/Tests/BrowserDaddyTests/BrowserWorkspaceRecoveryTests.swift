@@ -4,9 +4,22 @@ import XCTest
 
 final class BrowserWorkspaceRecoveryTests: XCTestCase {
     func testInstalledFilterCannotBeDowngraded() {
-        XCTAssertEqual(BlockingController.replacementAction(installed: "32", candidate: "9"), .cancel)
-        XCTAssertEqual(BlockingController.replacementAction(installed: "32", candidate: "32"), .replace)
-        XCTAssertEqual(BlockingController.replacementAction(installed: "9", candidate: "32"), .replace)
+        XCTAssertEqual(BlockingController.replacementAction(hostExecutable: "daddyrad", installed: "32", candidate: "9"), .cancel)
+        XCTAssertEqual(BlockingController.replacementAction(hostExecutable: "daddyrad", installed: "32", candidate: "32"), .replace)
+        XCTAssertEqual(BlockingController.replacementAction(hostExecutable: "daddyrad", installed: "9", candidate: "32"), .replace)
+    }
+
+    func testStandaloneFilterRetainsItsReplacementPolicy() {
+        XCTAssertEqual(BlockingController.replacementAction(hostExecutable: "BrowserDaddy", installed: "32", candidate: "9"), .replace)
+    }
+
+    @MainActor func testGrantDomainForBothUnifiedHostIdentities() throws {
+        XCTAssertTrue(EmbeddedBrowser.grantDefaults(hostBundleID: "com.significanthobbies.daddyrad") === UserDefaults.standard)
+        let successor = try XCTUnwrap(EmbeddedBrowser.grantDefaults(hostBundleID: "com.significanthobbies.browserdaddy"))
+        let key = "browser-grant-domain-test-" + UUID().uuidString
+        UserDefaults.standard.set("standalone", forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        XCTAssertNil(successor.object(forKey: key))
     }
 
     @MainActor func testRetryPreservesExistingArchiveAndDistinguishesFreshSetup() throws {

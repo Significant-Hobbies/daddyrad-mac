@@ -102,7 +102,7 @@ public final class StorageWorkspaceSession: ObservableObject {
         switch route {
         case "cleanup", "find-space-to-clean":
             model.workspace = .cleanup
-            if !model.isFindingStorageCulprits || model.developerCleanupPlan == nil {
+            if !model.isFindingStorageCulprits || (model.developerCleanupPlan == nil && !model.culpritInventoryCancelled) {
                 deferredDiscoveryID = model.busy && !model.isFindingStorageCulprits ? model.manualCleanupNavigationID : nil
                 findSpaceToClean()
             }

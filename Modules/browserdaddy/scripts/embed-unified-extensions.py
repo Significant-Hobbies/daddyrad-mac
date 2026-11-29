@@ -12,19 +12,19 @@ import tempfile
 from notary_candidate import TEAM, verify_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST = "com.significanthobbies.daddyrad"
+HOSTS = {"com.significanthobbies.daddyrad", "com.significanthobbies.browserdaddy"}
 FILTER = "com.significanthobbies.browserdaddy.filter"
 SPEC = importlib.util.spec_from_file_location("browser_package", ROOT / "scripts/package-release.py")
 packaging = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(packaging)
 
 
-def validate_profile(profile):
+def validate_profile(profile, host_id):
     entitlement = profile["Entitlements"]
     expiration = profile["ExpirationDate"].replace(tzinfo=timezone.utc)
     if expiration <= datetime.now(timezone.utc) or profile["TeamIdentifier"] != [TEAM]:
         raise ValueError("Filter host profile is expired or belongs to another team")
-    if entitlement.get("com.apple.application-identifier") != TEAM + "." + HOST or \
+    if entitlement.get("com.apple.application-identifier") != TEAM + "." + host_id or \
             entitlement.get("com.apple.developer.system-extension.install") is not True or \
             "content-filter-provider-systemextension" not in entitlement.get(
                 "com.apple.developer.networking.networkextension", []):
@@ -42,7 +42,8 @@ def main():
         parser.error("Supply both the signed filter extension and the daddyrad provisioning profile")
     contents = args.app.resolve() / "Contents"
     host = plistlib.loads((contents / "Info.plist").read_bytes())
-    if host["CFBundleIdentifier"] != HOST:
+    host_id = host["CFBundleIdentifier"]
+    if host_id not in HOSTS or host.get("CFBundleExecutable") != "daddyrad":
         parser.error("Expected a staged daddyrad app")
     if args.filter_extension:
         verify_bundle(args.filter_extension, FILTER)
@@ -53,7 +54,7 @@ def main():
         # The unified host has an independent version and must match its lists.
         packaging.validate_filter_resources(args.filter_extension)
         validate_profile(plistlib.loads(subprocess.check_output(
-            ["security", "cms", "-D", "-i", str(args.filter_host_profile)])))
+            ["security", "cms", "-D", "-i", str(args.filter_host_profile)])), host_id)
     safari_target = contents / "PlugIns/SafariTabsExtension.appex"
     filter_target = contents / ("Library/SystemExtensions/" + FILTER + ".systemextension")
     profile_target = contents / "embedded.provisionprofile"
@@ -63,12 +64,12 @@ def main():
         subprocess.run(["xcodebuild", "-project", str(ROOT / "SafariTabsExtension/SafariTabsExtension.xcodeproj"),
                         "-target", "SafariTabsExtension", "-configuration", "Release", f"SYMROOT={tmp}",
                         f"OBJROOT={tmp}/obj", "ARCHS=arm64 x86_64", "ONLY_ACTIVE_ARCH=NO",
-                        "CODE_SIGNING_ALLOWED=NO", "PRODUCT_BUNDLE_IDENTIFIER=" + HOST + ".safaritabs",
+                        "CODE_SIGNING_ALLOWED=NO", "PRODUCT_BUNDLE_IDENTIFIER=" + host_id + ".safaritabs",
                         "build", "-quiet"], check=True)
         safari = Path(tmp) / "Release/SafariTabsExtension.appex"
         info_path = safari / "Contents/Info.plist"
         info = plistlib.loads(info_path.read_bytes())
-        if info["CFBundleIdentifier"] != HOST + ".safaritabs":
+        if info["CFBundleIdentifier"] != host_id + ".safaritabs":
             parser.error("Safari extension has the wrong host identifier")
         info.update(CFBundleDisplayName="daddyrad Safari Tabs",
                     CFBundleVersion=host["CFBundleVersion"],

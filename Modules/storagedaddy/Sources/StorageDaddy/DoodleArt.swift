@@ -56,6 +56,7 @@ struct WelcomeIllustration: View {
 }
 
 struct ScanWelcomeView: View {
+    var embedded = false
     let canFindCulprits: Bool
     let findCulprits: (StartupCapacity?) -> Void
     let scanDisk: () -> Void
@@ -72,39 +73,41 @@ struct ScanWelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack {
-                    Label("Disk explorer", systemImage: "internaldrive")
-                        .font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(Tints.secondaryText)
-                    Spacer()
-                    if let later { Button("explore tools first", action: later).accessibilityLabel("Explore tools first").font(.caption) }
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 20) {
-                        introduction.frame(width: 330, alignment: .leading)
-                        WelcomeIllustration().frame(width: 260, height: 190)
+                if embedded {
+                    SMWorkspaceHeader("Disk explorer", subtitle: "Scan a disk or folder to see where its space goes.") {
+                        WelcomeIllustration().frame(width: 74, height: 52)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        WelcomeIllustration().frame(width: 220, height: 135)
-                        introduction
+                    if let later { Button("Explore tools first", action: later) }
+                } else {
+                    HStack {
+                        Label("Disk explorer", systemImage: "internaldrive")
+                            .font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(Tints.secondaryText)
+                        Spacer()
+                        if let later { Button("explore tools first", action: later).accessibilityLabel("Explore tools first").font(.caption) }
                     }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 20) {
+                            introduction.frame(width: 330, alignment: .leading)
+                            WelcomeIllustration().frame(width: 260, height: 190)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            WelcomeIllustration().frame(width: 220, height: 135)
+                            introduction
+                        }
+                    }
+                    Text("Find bulky builds, forgotten caches, installed modules and AI sessions. Your results appear as the scan runs.")
+                        .font(.system(size: 15)).foregroundStyle(Tints.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Find bulky builds, forgotten caches, installed modules and AI sessions. Your results appear as the scan runs.")
-                    .font(.system(size: 15)).foregroundStyle(Tints.secondaryText).fixedSize(horizontal: false, vertical: true)
                 capacitySummary
                 Button("Find storage culprits") { findCulprits(startupCapacity) }
                     .disabled(!canFindCulprits)
                     .buttonStyle(SMMacButtonStyle(.primary)).controlSize(.large)
-                HStack(spacing: 12) {
-                    Button("scan a disk…", systemImage: "internaldrive.fill", action: scanDisk).accessibilityLabel("Scan a Disk…")
-                        .controlSize(.large)
-                    Button("scan home folder", systemImage: "house", action: scanHome).accessibilityLabel("Scan Home Folder").controlSize(.large)
-                    Button("scan a folder…", systemImage: "folder.badge.plus", action: scanFolder).accessibilityLabel("Scan a Folder…")
-                        .controlSize(.large)
-                }
-                Text("Scan Home Folder finds caches and node_modules in readable locations. Without Full Disk Access, protected folders are skipped to avoid macOS prompts; choose one with Scan a Folder if you want it included. Scan a Disk covers the rest of that volume.")
-                    .font(.callout).foregroundStyle(Tints.secondaryText)
-                Button("scan only user caches (faster)", systemImage: "archivebox", action: scanCaches).accessibilityLabel("Scan only user caches (faster)")
-                    .font(.callout)
+                Menu("Scan a specific location…") {
+                    Button("Disk…", systemImage: "internaldrive.fill", action: scanDisk)
+                    Button("Home folder", systemImage: "house", action: scanHome)
+                    Button("Folder…", systemImage: "folder.badge.plus", action: scanFolder)
+                    Button("User caches", systemImage: "archivebox", action: scanCaches)
+                }.fixedSize()
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "lock.shield").foregroundStyle(Tints.mint).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 7) {
@@ -120,7 +123,7 @@ struct ScanWelcomeView: View {
                         Text(accessCoverageNote)
                             .font(.caption).foregroundStyle(Tints.secondaryText)
                         if accessDetails && accessStatus != .accessible {
-                            Text("Open Privacy & Security → Full Disk Access, add storagedaddy with + and enable it. Reopen the app if macOS asks. This grants broad access to your files; protected and excluded items can still be skipped.")
+                            Text("Open Privacy & Security → Full Disk Access, add this app with + and enable it. Reopen the app if macOS asks. This grants broad access to your files; protected and excluded items can still be skipped.")
                                 .font(.callout).foregroundStyle(Tints.secondaryText)
                             HStack {
                                 Button("open system settings") {
@@ -134,18 +137,20 @@ struct ScanWelcomeView: View {
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 .storagePanel()
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tints.mint.opacity(0.2)))
-                HStack(alignment: .top, spacing: 20) {
-                    step(.overview, "1. Scan", "Choose your storage")
-                    step(.explore, "2. Explore", "See what takes space")
-                    step(.cleanup, "3. Review", "You decide what goes")
+                if !embedded {
+                    HStack(alignment: .top, spacing: 20) {
+                        step(.overview, "1. Scan", "Choose your storage")
+                        step(.explore, "2. Explore", "See what takes space")
+                        step(.cleanup, "3. Review", "You decide what goes")
+                    }
+                    .padding(.top, 2)
+                    Text("On your Mac. No uploads. Nothing deleted by a scan.")
+                        .font(.system(size: 13)).foregroundStyle(Tints.mint)
                 }
-                .padding(.top, 2)
-                Text("On your Mac. No uploads. Nothing deleted by a scan.")
-                    .font(.system(size: 13)).foregroundStyle(Tints.mint)
             }
-            .frame(maxWidth: 720, alignment: .leading)
-            .padding(32)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(maxWidth: embedded ? 1150 : 720, alignment: .leading)
+            .padding(embedded ? 24 : 32)
+            .frame(maxWidth: .infinity, alignment: embedded ? .leading : .center)
         }
         .background(AppColors.canvas).buttonStyle(SMMacButtonStyle(.secondary))
         .onAppear { accessStatus = FullDiskAccessProbe.status() }

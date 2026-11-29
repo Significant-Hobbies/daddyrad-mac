@@ -16,13 +16,12 @@ let package = Package(
         .library(name: "BrowserWorkspaceKit", targets: ["BrowserWorkspaceKit"]),
         .executable(name: "BrowserDaddy", targets: ["BrowserDaddyLauncher"]),
     ],
-    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"), .package(url: "https://github.com/sass-maker/ui-library", revision: "f45faf3eb04af08cff2022710c8b8157a60bf5fa")],
+    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"), .package(url: "https://github.com/sass-maker/ui-library", revision: "a55d1da212a8c5441f842906509984d27c35f881")],
     targets: [
         .target(name: "BrowserCore"),
         .target(
             name: "BrowserDaddy",
             dependencies: [.product(name: "SaaSMakerUI", package: "ui-library"), "BrowserCore", .product(name: "Sparkle", package: "Sparkle")],
-            exclude: ["Resources/StorageDaddy.png", "Resources/PageDoodles.png"],
             resources: [.process("Resources")]
         ),
         .target(name: "BrowserWorkspaceKit", dependencies: ["BrowserDaddy"]),

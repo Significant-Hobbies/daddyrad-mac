@@ -2,6 +2,17 @@ import BrowserCore
 import SwiftUI
 import SaaSMakerUI
 
+enum WebsiteRuleInput {
+    static func hostname(_ input: String) -> BlockingHostname? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let host = BlockingHostname(text) { return host }
+        guard let url = URLComponents(string: text),
+              let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              url.user == nil, url.password == nil, let host = url.host else { return nil }
+        return BlockingHostname(host)
+    }
+}
+
 /// Presentation only: the saved domain value remains ScheduledSiteBlock.
 struct BlockingScheduleGroup: Identifiable {
     struct Window: Hashable {
@@ -68,9 +79,25 @@ struct BlockingScheduleGroup: Identifiable {
     }
 }
 
+enum BlockingScheduleDays: String, CaseIterable, Identifiable {
+    case daily = "Every day"
+    case weekdays = "Weekdays"
+    case weekends = "Weekends"
+
+    var id: Self { self }
+
+    var selection: Set<Int> {
+        switch self {
+        case .daily: Set(1...7)
+        case .weekdays: Set(2...6)
+        case .weekends: [1, 7]
+        }
+    }
+}
+
 struct BlockingScheduleDraft {
     var website = ""
-    var weekdays: Set<Int> = Set(1...7)
+    var weekdays = BlockingScheduleDays.daily.selection
     var start = Self.date(at: 600)
     var end = Self.date(at: 0)
 
@@ -90,13 +117,13 @@ struct BlockingScheduleDraft {
     var startMinute: Int { minute(start) }
     var endMinute: Int { minute(end) }
     var schedule: ScheduledSiteBlock? {
-        guard let host = BlockingHostname(website.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        guard let host = WebsiteRuleInput.hostname(website) else { return nil }
         return ScheduledSiteBlock(hostname: host, weekdays: weekdays, startMinute: startMinute, endMinute: endMinute)
     }
     var validationMessage: String? {
         if website.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Enter a website to continue." }
-        if BlockingHostname(website.trimmingCharacters(in: .whitespacesAndNewlines)) == nil {
-            return "Enter a domain such as example.com, without a path or scheme."
+        if WebsiteRuleInput.hostname(website) == nil {
+            return "Enter a domain or an HTTP(S) link."
         }
         if weekdays.isEmpty { return "Choose at least one day." }
         if startMinute == endMinute { return "Choose different start and end times." }
@@ -118,6 +145,7 @@ struct BlockingScheduleDraft {
 struct BlockingScheduleCard: View {
     let group: BlockingScheduleGroup
     let editingEnabled: Bool
+    let filterEnabled: Bool
     let edit: (ScheduledSiteBlock) -> Void
 
     var body: some View {
@@ -128,8 +156,18 @@ struct BlockingScheduleCard: View {
                         .font(.title3)
                         .frame(width: 40, height: 40)
                         .background(BrowserTheme.palette.brandSoft, in: RoundedRectangle(cornerRadius: 9))
-                    Text(group.hosts.joined(separator: " · "))
-                        .font(.headline).textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(group.hosts.joined(separator: " · "))
+                            .font(.headline).textSelection(.enabled)
+                        TimelineView(.periodic(from: .now, by: 15)) { context in
+                            let active = group.schedules.first?.isActive(at: context.date) == true
+                            let currentWindow = filterEnabled ? "In scheduled hours" : "In scheduled hours · filter off"
+                            Text(active ? currentWindow : "Outside scheduled hours")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(active && filterEnabled
+                                                 ? BrowserTheme.palette.brand : BrowserTheme.palette.mutedForeground)
+                        }
+                    }
                     Spacer(minLength: 12)
                     editAction.disabled(!editingEnabled)
                 }
@@ -137,7 +175,7 @@ struct BlockingScheduleCard: View {
                 HStack(alignment: .top, spacing: 20) {
                     scheduleValue("FROM", value: BlockingScheduleGroup.time(group.window.startMinute))
                     scheduleValue("UNTIL", value: BlockingScheduleGroup.time(group.window.endMinute))
-                    scheduleValue("REPEAT", value: group.repeatLabel)
+                    scheduleValue("DAYS", value: group.repeatLabel)
                 }
                 .padding(.bottom, 5)
                 timeline
@@ -160,10 +198,10 @@ struct BlockingScheduleCard: View {
 
     @ViewBuilder private var editAction: some View {
         if group.schedules.count == 1, let schedule = group.schedules.first {
-            Button("Edit") { edit(schedule) }
+            Button("Edit schedule") { edit(schedule) }
                 .accessibilityLabel("Edit schedule for \(schedule.hostname.value)")
         } else {
-            Menu("Edit") {
+            Menu("Edit schedules") {
                 ForEach(group.schedules, id: \.self) { schedule in
                     Button(schedule.hostname.value) { edit(schedule) }
                 }
@@ -267,61 +305,50 @@ struct BlockingScheduleSheet: View {
                 Spacer()
             }.padding(24)
             Divider()
-            Form {
-                Section {
-                    TextField("Website", text: $draft.website, prompt: Text("example.com"))
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Website").font(.callout.weight(.semibold))
+                    TextField("Website", text: $draft.website, prompt: Text("Domain or website link"))
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
                         .focused($websiteFocused)
                         .accessibilityLabel("Scheduled website domain")
                         .accessibilityIdentifier("schedule-website")
-                    Text("Enter a domain. Its subdomains are included.")
-                        .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                }
-                Section {
-                    DatePicker("Block from", selection: $draft.start, displayedComponents: .hourAndMinute)
-                        .accessibilityLabel("Block from time")
-                        .accessibilityIdentifier("schedule-start")
-                    DatePicker("Until", selection: $draft.end, displayedComponents: .hourAndMinute)
-                        .accessibilityLabel("Block until time")
-                        .accessibilityIdentifier("schedule-end")
-                    if draft.startMinute != draft.endMinute {
-                        let minutes = (draft.endMinute - draft.startMinute + 1440) % 1440
-                        Text("\(BlockingScheduleGroup.duration(minutes)) blocked · \(BlockingScheduleGroup.duration(1440 - minutes)) available per window")
+                    if let host = WebsiteRuleInput.hostname(draft.website) {
+                        Text("Blocks \(host.value) and its subdomains.")
                             .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                    }
+                }
+                dayPicker
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Block hours").font(.callout.weight(.semibold))
+                    HStack(spacing: 24) {
+                        DatePicker("From", selection: $draft.start, displayedComponents: .hourAndMinute)
+                            .accessibilityLabel("Block from time")
+                            .accessibilityIdentifier("schedule-start")
+                        DatePicker("Until", selection: $draft.end, displayedComponents: .hourAndMinute)
+                            .accessibilityLabel("Block until time")
+                            .accessibilityIdentifier("schedule-end")
                     }
                     Text(draft.timeExplanation).font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }
-                Section("Repeat") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 14) {
-                        ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
-                            Toggle(Calendar.current.weekdaySymbols[day - 1], isOn: Binding(
-                                get: { draft.weekdays.contains(day) },
-                                set: { if $0 { draft.weekdays.insert(day) } else { draft.weekdays.remove(day) } }))
-                                .toggleStyle(.checkbox)
-                                .accessibilityLabel("Repeat on \(Calendar.current.weekdaySymbols[day - 1])")
-                                .accessibilityIdentifier("schedule-day-\(day)")
-                        }
-                    }
-                    .padding(.vertical, 4)
+                if let original, !controller.configuration.scheduledSites.contains(original) {
+                    Text("This schedule changed. Reopen it to edit the latest version.")
+                        .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                } else if let message = draft.validationMessage, !draft.website.isEmpty {
+                    Text(message).font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                } else if alreadySaved {
+                    Text("This schedule is already saved.").font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }
-                Section {
-                    if let original, !controller.configuration.scheduledSites.contains(original) {
-                        Text("This schedule changed. Reopen it to edit the latest version.")
-                            .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                    } else if let message = draft.validationMessage {
-                        Text(message).font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                    } else if alreadySaved {
-                        Text("This schedule is already saved.").font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                    }
-                    if atLimit {
-                        Text("The limit of \(ScheduledSiteBlock.maximumCount) saved schedules has been reached.")
-                            .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                    }
-                    if let message = submission.error { Text(message).font(.callout).foregroundStyle(BrowserTheme.palette.destructive) }
+                if atLimit {
+                    Text("The limit of \(ScheduledSiteBlock.maximumCount) saved schedules has been reached.")
+                        .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                }
+                if let message = submission.error {
+                    Text(message).font(.callout).foregroundStyle(BrowserTheme.palette.destructive)
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .background(BrowserTheme.palette.background)
+            .padding(24)
             .disabled(submission.isSaving)
             Divider()
             HStack {
@@ -341,7 +368,7 @@ struct BlockingScheduleSheet: View {
                     .accessibilityIdentifier("schedule-save")
             }.padding(20)
         }
-        .frame(minWidth: 540, idealWidth: 580, minHeight: 620, idealHeight: 680)
+        .frame(width: 540)
         .background(BrowserTheme.palette.background)
         .browserTheme(BrowserTheme.palette)
         .buttonStyle(SMMacButtonStyle(.secondary))
@@ -349,6 +376,37 @@ struct BlockingScheduleSheet: View {
         .onAppear { websiteFocused = true }
         .onChange(of: controller.configuration.scheduledSites) { _, _ in resolveSave() }
         .onChange(of: controller.busy) { _, busy in if !busy { resolveSave() } }
+    }
+
+    private var dayPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Days to block").font(.callout.weight(.semibold))
+            HStack(spacing: 6) {
+                ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
+                    let selected = draft.weekdays.contains(day)
+                    Button {
+                        if selected { draft.weekdays.remove(day) } else { draft.weekdays.insert(day) }
+                    } label: {
+                        Text(Calendar.current.shortWeekdaySymbols[day - 1])
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SMMacButtonStyle(selected ? .primary : .secondary))
+                    .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("schedule-day-\(day)")
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(BlockingScheduleDays.allCases) { preset in
+                    let selected = draft.weekdays == preset.selection
+                    Button(preset.rawValue) { draft.weekdays = preset.selection }
+                        .buttonStyle(SMMacButtonStyle(.secondary))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private func save() {

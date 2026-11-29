@@ -18,9 +18,9 @@ enum CodexStorageDiscovery {
 
         var errorDescription: String? {
             switch self {
-            case .missingCLI: "Install the Codex CLI to use Codex discovery."
+            case .missingCLI: "Install the Codex CLI and sign in to use this feature."
             case .unavailable: "Codex could not finish the request. Check your Codex sign-in and connection, then try again."
-            case .invalidResponse: "Codex returned an unexpected response. Try discovery again."
+            case .invalidResponse: "Codex returned an unexpected response. Try again."
             }
         }
     }
@@ -48,21 +48,28 @@ enum CodexStorageDiscovery {
     """
 
     static func discover(home: URL, exclusions: [String]) async throws -> [Finding] {
+        try await request(home: home, prompt: prompt, schema: schema) {
+            try findings($0, home: home, exclusions: exclusions)
+        }
+    }
+
+    static func request<T: Sendable>(home: URL, prompt: String, schema: String,
+                                     decode: @escaping @Sendable (String) throws -> T) async throws -> T {
         let binary = FolderExplainer.detectAgents(home: home.path).first { $0.0 == .codex }?.1
         guard let binary else { throw DiscoveryError.missingCLI }
-        let worker = Task.detached(priority: .utility) { () throws -> [Finding] in
+        let worker = Task.detached(priority: .utility) { () throws -> T in
             // Avoid inheriting a project or putting the user's home path in the working directory.
             let temporary = URL(fileURLWithPath: "/private/tmp").appendingPathComponent("StorageDaddy-Codex-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             defer { try? FileManager.default.removeItem(at: temporary) }
             let schemaURL = temporary.appendingPathComponent("schema.json")
             try Data(schema.utf8).write(to: schemaURL, options: .withoutOverwriting)
-            let response = try PackageToolCommand.run(executable: binary, arguments: arguments(schema: schemaURL),
+            let response = try PackageToolCommand.run(executable: binary, arguments: arguments(schema: schemaURL, prompt: prompt),
                 directory: temporary, timeout: 90, maximumOutputBytes: 32_768, requireCompleteOutput: true,
                 mergeStandardError: false)
             try Task.checkCancellation()
             guard response.status == 0 else { throw DiscoveryError.unavailable }
-            return try findings(response.output, home: home, exclusions: exclusions)
+            return try decode(response.output)
         }
         do { return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() } }
         catch is CancellationError { throw CancellationError() }
@@ -73,7 +80,7 @@ enum CodexStorageDiscovery {
         }
     }
 
-    static func arguments(schema: URL) -> [String] {
+    static func arguments(schema: URL, prompt: String = prompt) -> [String] {
         let disabled = ["shell_tool", "unified_exec", "hooks", "apps", "plugins", "memories", "browser_use",
                         "computer_use", "multi_agent", "multi_agent_v2", "image_generation"]
         return ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only"]

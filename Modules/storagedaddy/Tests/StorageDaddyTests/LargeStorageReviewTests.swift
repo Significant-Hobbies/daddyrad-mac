@@ -3,6 +3,37 @@ import Testing
 @testable import StorageDaddy
 
 struct LargeStorageReviewTests {
+    @MainActor @Test func returningToQuickCleanupPreservesFinishedInventory() async throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let cache = home.appendingPathComponent("Library/Caches/uv")
+        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: home) }
+        try Data(repeating: 1, count: 101_000_000).write(to: cache.appendingPathComponent("test-cache"))
+        let suite = "daddyrad.tests.large-review." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = StorageWorkspaceSession(defaults: defaults, standalone: defaults)
+        let model = session.model
+        model.openSpaceTarget(nil, home: home)
+        let searchID = model.culpritSearchID
+        await model.waitForCurrentStorageOperation()
+        for _ in 0..<200 where model.measuringCulpritInventory { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(!model.measuringCulpritInventory)
+        let findings = try #require(model.culpritInventory).entries.map(\.id)
+        #expect(findings.contains(cache.path))
+        session.activate("git-worktrees")
+        session.activate("cleanup")
+        #expect(model.culpritSearchID == searchID)
+        #expect(!model.measuringCulpritInventory)
+        #expect(model.culpritInventory?.entries.map(\.id) == findings)
+        model.finishCulpritModification(resumeDiscovery: false, changedPath: home.appendingPathComponent("removed").path, capacity: nil)
+        #expect(model.measuringCulpritInventory && model.retainingCulpritInventory)
+        #expect(model.culpritInventory?.entries.map(\.id) == findings)
+        for _ in 0..<200 where model.measuringCulpritInventory { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(!model.retainingCulpritInventory)
+    }
+
     @Test func measuresOnlyRecognizedLocationsAndHonorsExclusions() async throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)

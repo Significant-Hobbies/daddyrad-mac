@@ -1,25 +1,40 @@
 import AppKit
 import StorageWorkspaceKit
 import PerformanceWorkspaceKit
+import SaaSMakerUI
 import SwiftUI
 
 struct MacOverview: View {
     let sessions: Sessions
     @ObservedObject private var storage: StorageWorkspaceSession
+    private let onExplain: ((String) -> Void)?
     @State private var capacity: StorageWorkspaceCapacity?
     @State private var readDate: Date?
     @State private var reading = false
     private static let artwork = Bundle.module.url(forResource: "Review", withExtension: "png").flatMap(NSImage.init(contentsOf:))
 
-    init(sessions: Sessions) {
+    init(sessions: Sessions, onExplain: ((String) -> Void)? = nil) {
         self.sessions = sessions
+        self.onExplain = onExplain
         _storage = ObservedObject(wrappedValue: sessions.storage)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Mac overview").font(.system(size: 30, weight: .semibold)).tracking(-1)
+                HStack {
+                    Text("Mac overview").font(.system(size: 30, weight: .semibold)).tracking(-1)
+                    Spacer()
+                    if let onExplain {
+                        Button("Explain Mac health", systemImage: "sparkle") {
+                            let reading = capacity.map { "\(format($0.freeBytes)) free on the startup disk out of \(format($0.totalBytes))." }
+                            let disk = reading ?? readingCapacityStatus
+                            let activity = PerformanceActivityOverview.latestSummary(in: sessions.performance)
+                            onExplain(disk + " " + activity)
+                        }
+                        .buttonStyle(SMMacButtonStyle(.secondary))
+                    }
+                }
                 HStack(alignment: .top, spacing: 22) {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack {
@@ -55,9 +70,9 @@ struct MacOverview: View {
                         Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" } ?? "Find space to clean").font(.title2.bold())
                         Text("Review caches, build products and idle worktrees, with measured sizes and recovery details.")
                             .font(.callout).foregroundStyle(.secondary)
-                        Button("Find storage culprits", systemImage: "magnifyingglass") {
+                        Button(storage.cleanupCandidates.isEmpty ? "Find storage culprits" : "Review cleanup findings", systemImage: "magnifyingglass") {
                             sessions.nav.open(.storage, "cleanup")
-                            storage.findSpaceToClean()
+                            if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
                         }.buttonStyle(PrimaryActionStyle())
                     }.padding(.trailing, 70)
                         .overlay(alignment: .topTrailing) {
@@ -71,42 +86,21 @@ struct MacOverview: View {
                     HStack { ProgressView().controlSize(.small); Text(storage.cleanupProgress) }
                         .accessibilityElement(children: .combine)
                 }
-                if !storage.cleanupCandidates.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Cleanup findings").font(.headline)
-                            Spacer()
-                            Button("Review all") { sessions.nav.open(.storage, "cleanup") }
-                        }
-                        ForEach(storage.cleanupCandidates.prefix(8)) { candidate in
-                            Divider()
-                            HStack {
-                                Image(systemName: "folder")
-                                VStack(alignment: .leading) {
-                                    Text(URL(fileURLWithPath: candidate.path).lastPathComponent)
-                                    Text(candidate.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                }
-                                Spacer()
-                                Text(candidate.kind).font(.caption).foregroundStyle(.secondary)
-                                Text(format(candidate.allocatedBytes)).monospacedDigit()
-                            }
-                        }
-                    }.padding(16).panel()
-                }
                 if let change = storage.observedFreeSpaceChange {
                     Text("Observed change in free space: " + format(change)).font(.headline)
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    Button("Find CPU & RAM culprits", systemImage: "waveform.path.ecg") {
-                        sessions.nav.open(.performance, "culprits")
-                    }.buttonStyle(PrimaryActionStyle())
-                    PerformanceCulpritOverview(session: sessions.performance)
+                PerformanceCulpritOverview(session: sessions.performance) {
+                    sessions.nav.open(.performance, "culprits")
                 }.padding(16).panel()
                 PerformanceActivityOverview(session: sessions.performance)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16).panel()
             }.padding(24).frame(maxWidth: 1400, alignment: .leading)
         }.task { await refreshCapacity() }
     }
+    private var readingCapacityStatus: String {
+        reading ? "Measuring startup disk capacity." : "Startup disk capacity is unavailable."
+    }
+
     private func refreshCapacity() async {
         guard !reading else { return }
         reading = true

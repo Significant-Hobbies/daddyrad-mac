@@ -88,7 +88,7 @@ final class BlockingSchedulePresentationTests: XCTestCase {
     func testDraftRejectsInvalidDomainEmptyDaysAndEqualTimes() {
         var draft = BlockingScheduleDraft()
         XCTAssertNil(draft.schedule)
-        draft.website = "https://news.example/path"
+        draft.website = "file:///news.example/path"
         XCTAssertNil(draft.schedule)
         draft.website = "news.example"
         draft.weekdays = []
@@ -100,6 +100,20 @@ final class BlockingSchedulePresentationTests: XCTestCase {
         draft.end = date(602)
         XCTAssertNotNil(draft.schedule)
         XCTAssertNil(draft.validationMessage)
+    }
+
+    func testPastedWebsiteAndSelectedDaysBecomeExactSchedule() throws {
+        var draft = BlockingScheduleDraft()
+        draft.website = " https://NEWS.example/articles#latest "
+        draft.weekdays = BlockingScheduleDays.weekdays.selection
+        draft.weekdays.remove(3)
+        draft.weekdays.formUnion(BlockingScheduleDays.weekends.selection)
+        let saved = try XCTUnwrap(draft.schedule)
+        XCTAssertEqual(saved.hostname.value, "news.example")
+        XCTAssertEqual(saved.weekdays, [1, 2, 4, 5, 6, 7])
+        XCTAssertEqual(BlockingScheduleDraft(schedule: saved).weekdays, saved.weekdays)
+        XCTAssertNil(WebsiteRuleInput.hostname("https://news.example@other.example"))
+        XCTAssertNil(WebsiteRuleInput.hostname("https://127.0.0.1/path"))
     }
     @MainActor func testOrdinaryOpeningShowsBlockingButStartupChecksAvoidRealRules() {
         XCTAssertEqual(RootView.initialWorkspace(arguments: []), .blocking)

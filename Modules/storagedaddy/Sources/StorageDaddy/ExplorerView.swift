@@ -26,8 +26,21 @@ struct ExplorerView: View {
             if !embedded { sidebar }
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    scopeBar
-                    if m.busy { HStack { ProgressView().controlSize(.small).tint(Tints.cyan); Text(m.progress).lineLimit(1); Spacer(); Button("cancel") { m.cancel() }.accessibilityLabel("Cancel") }.padding(12).background(AppColors.canvas) }
+                    if !embedded || (m.workspace == .explore && m.scan != nil) { scopeBar }
+                    if let stage = m.culpritScanStage {
+                        if m.workspace != .cleanup {
+                            CulpritScanStatus(stage: stage, stopping: m.culpritInventoryCancelled,
+                                             openResults: { m.workspace = .cleanup }, stop: m.cancel)
+                                .padding(.horizontal, 28).padding(.vertical, 16)
+                        }
+                    } else if m.busy {
+                        HStack {
+                            ProgressView().controlSize(.small).tint(Tints.cyan)
+                            Text(m.progress).lineLimit(1)
+                            Spacer()
+                            Button("cancel", action: m.cancel).accessibilityLabel("Cancel")
+                        }.padding(12).background(AppColors.canvas)
+                    }
                     if !m.busy, m.exclusionResultsStale {
                         HStack {
                             Label("Exclusions changed. Rescan to update these results.", systemImage: "folder.badge.minus")
@@ -59,31 +72,33 @@ struct ExplorerView: View {
                     else if m.isScanning, (m.workspace == .explore && m.storageSection == .explore) || (embedded && m.workspace.requiresScan), let live = m.liveProgress { LiveScanView(progress: live) }
                     else if m.scan == nil, m.workspace.requiresScan || m.workspace == .explore { emptyState }
                     else { content }
-                    Divider().overlay(Tints.secondaryText.opacity(0.18))
-                    HStack(spacing: 14) {
-                        if !(m.busy && m.workspace == .cleanup) { Text(statusText).lineLimit(1) }
-                        Spacer()
-                        if m.workspace == .explore, !m.busy, m.scan != nil, let rss = m.scanPeakRSS {
-                            Text("Peak RSS \(DiskFormat.bytes(Int64(clamping: rss)))")
-                                .monospacedDigit().foregroundStyle(Tints.secondaryText)
-                                .help("App memory sampled every 50 ms during the scan and analysis. Includes the interface and retained results; brief spikes may be missed.")
-                        }
-                        if m.workspace == .explore, m.busy, let live = m.liveProgress {
-                            Text(SpeedFormat.entriesPerSecond(entries: live.entries, elapsed: live.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.mint)
-                            Text(processDiskReadRateText(bytesRead: live.processDiskReadBytes, elapsed: live.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.secondaryText)
-                                .help(processDiskReadRateHelp)
-                        } else if m.workspace == .explore, let scan = m.scan {
-                            Text(SpeedFormat.entriesPerSecond(entries: scan.nodes.count, elapsed: scan.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.mint)
-                            Text(processDiskReadRateText(bytesRead: scan.processDiskReadBytes, elapsed: scan.elapsed))
-                                .monospacedDigit().foregroundStyle(Tints.secondaryText)
-                                .help(processDiskReadRateHelp)
-                        }
-                        if embedded, let scan = m.scan, scan.skipped > 0 { skippedDetails(scan) }
-                        Text("On-device only").foregroundStyle(Tints.secondaryText)
-                    }.font(.custom(DaddyTheme.palette.sansFont, size: 10)).lineLimit(1).padding(.horizontal, 24).frame(height: 30)
+                    if !embedded || (m.workspace == .explore && m.scan != nil) || (m.workspace.requiresScan && (m.scan?.skipped ?? 0) > 0) {
+                        Divider().overlay(Tints.secondaryText.opacity(0.18))
+                        HStack(spacing: 14) {
+                            if !(m.busy && m.workspace == .cleanup) { Text(statusText).lineLimit(1) }
+                            Spacer()
+                            if m.workspace == .explore, !m.busy, m.scan != nil, let rss = m.scanPeakRSS {
+                                Text("Peak RSS \(DiskFormat.bytes(Int64(clamping: rss)))")
+                                    .monospacedDigit().foregroundStyle(Tints.secondaryText)
+                                    .help("App memory sampled every 50 ms during the scan and analysis. Includes the interface and retained results; brief spikes may be missed.")
+                            }
+                            if m.workspace == .explore, m.busy, let live = m.liveProgress {
+                                Text(SpeedFormat.entriesPerSecond(entries: live.entries, elapsed: live.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.mint)
+                                Text(processDiskReadRateText(bytesRead: live.processDiskReadBytes, elapsed: live.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.secondaryText)
+                                    .help(processDiskReadRateHelp)
+                            } else if m.workspace == .explore, let scan = m.scan {
+                                Text(SpeedFormat.entriesPerSecond(entries: scan.nodes.count, elapsed: scan.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.mint)
+                                Text(processDiskReadRateText(bytesRead: scan.processDiskReadBytes, elapsed: scan.elapsed))
+                                    .monospacedDigit().foregroundStyle(Tints.secondaryText)
+                                    .help(processDiskReadRateHelp)
+                            }
+                            if embedded, let scan = m.scan, scan.skipped > 0 { skippedDetails(scan) }
+                            if !embedded { Text("On-device only").foregroundStyle(Tints.secondaryText) }
+                        }.font(.custom(DaddyTheme.palette.sansFont, size: 10)).lineLimit(1).padding(.horizontal, 24).frame(height: 30)
+                    }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if inspector, !m.busy, m.scan != nil, m.workspace == .explore, m.storageSection == .explore {
                     Divider().overlay(Tints.secondaryText.opacity(0.18)); InspectorView().frame(width: 250)
@@ -170,6 +185,7 @@ struct ExplorerView: View {
     }
     private var accessIntroduction: some View {
         ScanWelcomeView(
+            embedded: embedded,
             canFindCulprits: m.canStartDeveloperCleanup,
             findCulprits: { accessIntroductionSeen = true; m.showWelcome = false; m.openSpaceTarget($0) },
             scanDisk: { accessIntroductionSeen = true; m.showWelcome = false; choosingDisk = true },
@@ -294,8 +310,43 @@ struct ExplorerView: View {
     }
     private var scanDestination: Workspace? { embedded && m.workspace.requiresScan ? m.workspace : nil }
 
-    private var emptyState: some View {
+    @ViewBuilder private var emptyState: some View {
+        if let destination = scanDestination {
+            ContentUnavailableView {
+                Label(worktreesOnly ? "Git worktrees" : destination.title, systemImage: destination.icon)
+            } description: {
+                Text(scanPrompt(for: destination))
+            } actions: {
+                HStack {
+                    Button("Choose folder…") { m.chooseFolder(destination: destination) }
+                        .buttonStyle(SMMacButtonStyle(.primary))
+                    Menu("Other locations") {
+                        Button("Scan Home Folder") { m.start(FileManager.default.homeDirectoryForCurrentUser, destination: destination) }
+                        Button("Scan a Disk…") { choosingDisk = true }
+                        Button("Scan user caches") { m.scanUserCaches(destination: destination) }
+                    }.menuStyle(.borderlessButton).fixedSize()
+                }
+            }
+        } else {
+            scanWelcome
+        }
+    }
+
+    private func scanPrompt(for destination: Workspace) -> String {
+        switch destination {
+        case .developer where worktreesOnly: "Choose a folder containing your checkouts to review linked worktrees by repository."
+        case .developer: "Choose a project folder to measure dependencies, caches and build outputs."
+        case .findFiles: "Choose a folder to search its files by name."
+        case .duplicates: "Choose a folder to compare duplicate files within it."
+        case .projects: "Choose a folder containing projects to measure their disk usage."
+        case .appData: "Choose a folder to inspect the application data stored there."
+        default: "Choose a folder to measure its disk usage."
+        }
+    }
+
+    private var scanWelcome: some View {
         ScanWelcomeView(
+            embedded: embedded,
             canFindCulprits: m.canStartDeveloperCleanup,
             findCulprits: { m.openSpaceTarget($0) },
             scanDisk: { choosingDisk = true },
@@ -327,7 +378,7 @@ struct ExplorerView: View {
         case .snapshots: SavedHistoryView()
         case .dashboard: DashboardView(dashboard: m.dashboard)
         case .cleanup:
-            if m.showsDeveloperCleanupReview { DeveloperCleanupView() }
+            if m.showsDeveloperCleanupReview { DeveloperCleanupView(embedded: embedded) }
             else { CleanupView() }
         case .duplicates:
             if let scan = m.scan {

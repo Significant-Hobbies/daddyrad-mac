@@ -37,7 +37,7 @@ def main():
     if any(path.stat().st_mtime > binary.stat().st_mtime for path in sources):
         raise SystemExit("Source changed after the build; rebuild before packaging")
 
-    expected = {"PageDoodles.png", "PerformanceDaddy.png", "StorageDaddy.png"}
+    expected = {"PageDoodles.png", "PerformanceDaddy.png"}
     built_assets = resources / "Contents/Resources"
     if {path.name for path in built_assets.iterdir()} != expected:
         raise SystemExit("Unexpected or missing resource assets; use a fresh build")

@@ -337,7 +337,7 @@ struct LiveWorkloadsView: View {
                 if page != .ports {
                     sortHeader("PORTS", key: \.sortPort, alignment: .leading).frame(width: 72)
                 }
-                if showsRowDetails { Color.clear.frame(width: 54, height: 1) }
+                Text("Action").font(.caption).foregroundStyle(.secondary).frame(width: 54)
             }.padding(.horizontal, 4).zIndex(10)
             Rectangle().fill(PerformanceTheme.divider).frame(height: 1)
             if groupsRows {
@@ -413,16 +413,14 @@ struct LiveWorkloadsView: View {
                 .lineLimit(2).frame(width: 72, alignment: .leading)
                 .help(process.ports.map { "\($0.transport) \($0.endpoint)" }.joined(separator: "\n"))
             }
-            if showsRowDetails {
-                Button("Stop…") { model.prepareRowStop(process, on: page) }
-                    .buttonStyle(.borderless).frame(width: 54)
-                    .foregroundStyle(PerformanceTheme.coral)
-                    .disabled(process.stopRestriction != nil || model.performingAction)
-                    .accessibilityLabel("Review stop for \(process.sortName), PID \(process.id.pid)")
-                    .help(process.stopRestriction ?? (page == .agents
-                        ? "Review this agent and its observed children before stopping them."
-                        : "Review this process before stopping it and releasing its ports."))
-            }
+            Button("Stop…") { model.prepareRowStop(process, on: page) }
+                .buttonStyle(.borderless).frame(width: 54)
+                .foregroundStyle(PerformanceTheme.coral)
+                .disabled(process.stopRestriction != nil || model.performingAction)
+                .accessibilityLabel("Review stop for \(process.sortName), PID \(process.id.pid)")
+                .help(process.stopRestriction ?? (page == .agents
+                    ? "Review this agent and its observed children before stopping them."
+                    : "Review this process before stopping it and releasing its ports."))
         }.padding(.vertical, 6).tag(process.id)
             .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
             .listRowBackground(model.selection.contains(process.id) ? PerformanceTheme.mintInk.opacity(0.1) : Color.black)
@@ -692,7 +690,7 @@ struct LiveWorkloadsView: View {
     }
 }
 
-private struct StopReviewView: View {
+struct StopReviewView: View {
     @ObservedObject var model: LiveViewModel
     let review: LiveViewModel.Review
     @State private var force = false

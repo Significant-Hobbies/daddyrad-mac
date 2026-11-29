@@ -80,6 +80,13 @@ struct DeveloperCleanupReview: Sendable {
                     exclusions: exclusions, startupDevice: device)
     }
 
+    var recommendedItems: [Item] {
+        items.filter { item in
+            guard item.keptReason == nil, let cache = scopes[item.id.scope].cache else { return false }
+            return [.npm, .pip, .go].contains(cache.tool)
+        }
+    }
+
     func addingGenerated(_ candidates: [GeneratedCacheCandidate]) -> Self {
         var locations = scopes
         var ready = items

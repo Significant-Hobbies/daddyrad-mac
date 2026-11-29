@@ -36,6 +36,15 @@ public struct PerformanceActivityOverview: View {
         }
     }
 
+    public static func latestSummary(in session: PerformanceWorkspaceSession) -> String {
+        guard let sample = session.live.snapshot else { return "No CPU or memory sample is available yet." }
+        let reading = Reading(sample)
+        let time = reading.date.formatted(date: .omitted, time: .standard)
+        let source = session.live.paused ? "Last reading before pausing at \(time)" : "System reading at \(time)"
+        let cpu = reading.cpu == "—" ? "CPU utilization unavailable" : "CPU utilization \(reading.cpu)"
+        return "\(source). \(cpu). Memory pressure: \(reading.pressure)."
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {

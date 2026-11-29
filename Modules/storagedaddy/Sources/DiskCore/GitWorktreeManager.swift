@@ -120,7 +120,8 @@ public actor GitWorktreeManager {
             guard !exclusions.blocksCleanup(url),
                   let paths = readGit(at: url, arguments: ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])?
                     .split(separator: "\n"), paths.count == 2,
-                  URL(fileURLWithPath: String(paths[0])).deletingLastPathComponent().path == String(paths[1]) + "/worktrees"
+                  URL(fileURLWithPath: String(paths[0])).deletingLastPathComponent().standardizedFileURL.path
+                    == URL(fileURLWithPath: String(paths[1])).appendingPathComponent("worktrees").standardizedFileURL.path
             else { continue }
             let root = scan.nodes[id]
             candidates.append(.init(url: url, allocatedBytes: 0, device: root.device, inode: root.inode))

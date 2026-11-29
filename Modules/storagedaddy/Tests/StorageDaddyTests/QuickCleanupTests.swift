@@ -5,7 +5,7 @@ import Testing
 
 @MainActor @Suite(.serialized)
 struct QuickCleanupTests {
-    private func fixture(_ paths: [String]) async throws -> (URL, ScanResult, ExplorerModel) {
+    private func fixture(_ paths: [String], exclusionPreferences: UserDefaults = .standard) async throws -> (URL, ScanResult, ExplorerModel) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("storage-direct-\(UUID())")
         for path in paths {
             let url = root.appendingPathComponent(path)
@@ -13,7 +13,7 @@ struct QuickCleanupTests {
             try Data("temporary fixture".utf8).write(to: url)
         }
         let scan = try await DiskScanner.scan(root: root)
-        let model = ExplorerModel(); model.scan = scan
+        let model = ExplorerModel(exclusionPreferences: exclusionPreferences); model.scan = scan
         return (root, scan, model)
     }
 
@@ -155,7 +155,10 @@ struct QuickCleanupTests {
     }
 
     @Test func excludedFolderIsKeptAndExclusionChangesAreBlockedWhileBusy() async throws {
-        let (root, scan, model) = try await fixture(["package.json", "node_modules/index.js", "staged/keep.txt"])
+        let suite = "daddyrad.tests.exclusions." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let (root, scan, model) = try await fixture(["package.json", "node_modules/index.js", "staged/keep.txt"], exclusionPreferences: preferences)
         let dependencies = try id("node_modules", in: scan), staged = try id("staged", in: scan)
         let candidate = root.appendingPathComponent("node_modules")
         model.addExcludedFolders([candidate])

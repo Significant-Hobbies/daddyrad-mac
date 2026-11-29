@@ -41,15 +41,31 @@ enum BrowserTheme {
     static let divider = palette.hairline
 }
 
+extension EnvironmentValues {
+    @Entry var showsBrowserSync = false
+}
+
 /// One quiet page introduction across the app's workspaces.
 struct BrowserPageHeader: View {
     let title: String
     let subtitle: String
     let icon: String
+    @Environment(\.showsBrowserSync) private var showsBrowserSync
 
     var body: some View {
-        SMWorkspaceHeader(title, subtitle: subtitle) { EmptyView() }
+        SMWorkspaceHeader(title, subtitle: subtitle) {
+            if showsBrowserSync { BrowserHistorySyncButton() }
+        }
             .padding(.bottom, 8)
+    }
+}
+
+private struct BrowserHistorySyncButton: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        Button(model.extracting ? "Syncing…" : "Sync history", systemImage: "arrow.triangle.2.circlepath") {
+            model.runExtract()
+        }.disabled(model.extracting)
     }
 }
 

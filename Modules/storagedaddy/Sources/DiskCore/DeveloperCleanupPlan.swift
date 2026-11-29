@@ -32,6 +32,7 @@ public struct DeveloperCleanupPlan: Sendable {
     private let partialPackages: [Int: InstalledPackageCleanup]
     private let quickCleanup: Bool
     private let home: String
+    private static let fleetReservationReason = "Fleet still reserves this workspace for work."
 
     public static func prepare(root: URL, excluding exclusions: [String] = [],
                                promptAvoidanceFolders: [String] = [],
@@ -98,7 +99,7 @@ public struct DeveloperCleanupPlan: Sendable {
             let reason: String?
             do {
                 if quickCleanup && FleetManagedCheckout.containsReservedProject(url) {
-                    throw DiskAnalysisError.unsafePath(path: url.path, reason: "Fleet has an active registration or an uncleared lease for this workspace.")
+                    throw DiskAnalysisError.unsafePath(path: url.path, reason: Self.fleetReservationReason)
                 }
                 if quickCleanup && !isNpxScope {
                     try Self.checkDependencyOwner(url, openFiles: openFiles)
@@ -138,7 +139,7 @@ public struct DeveloperCleanupPlan: Sendable {
                     reason = "Metro project in use by \(user). Quit it and scan again."
                 }
                 else { reason = nil }
-            } catch { reason = error.localizedDescription }
+            } catch { reason = Self.cleanupReason(for: error) }
             items.append(Item(id: node.id, path: url.path, allocatedBytes: partialPackages[node.id]?.bytes ?? node.allocatedBytes,
                               canDeletePermanently: (quickCleanup && CleanupGuidance.isQuickBuildCache(path: url.path)) || CleanupGuidance.canDeletePermanently(path: url.path, home: home),
                               keptReason: reason, recoveryPath: partialPackages[node.id]?.recovery.path, verifiedPackages: partialPackages[node.id]?.ids.count ?? 0, device: node.device, inode: node.inode))
@@ -193,7 +194,7 @@ public struct DeveloperCleanupPlan: Sendable {
                     try CleanupActiveUse.validate(urls: [url.deletingLastPathComponent()], home: home)
                 }
                 if quickCleanup && FleetManagedCheckout.containsReservedProject(url) {
-                    throw DiskAnalysisError.unsafePath(path: url.path, reason: "Fleet has an active registration or an uncleared lease for this workspace.")
+                    throw DiskAnalysisError.unsafePath(path: url.path, reason: Self.fleetReservationReason)
                 }
                 if quickCleanup && !url.path.hasPrefix(URL(fileURLWithPath: home).appendingPathComponent(".npm/_npx").path + "/") {
                     try Self.checkDependencyOwner(url, openFiles: openFiles?.isFresh == true ? openFiles : nil)
@@ -217,11 +218,27 @@ public struct DeveloperCleanupPlan: Sendable {
                 outcome.cancelled = true
                 break
             } catch {
-                outcome.kept[item.id] = error.localizedDescription
+                outcome.kept[item.id] = Self.cleanupReason(for: error)
                 if Task.isCancelled { outcome.cancelled = true; break }
             }
         }
         return outcome
+    }
+
+    private static func cleanupReason(for error: Error) -> String {
+        switch error {
+        case DiskAnalysisError.unsafePath(_, let detail):
+            switch detail {
+            case "symlink": return "This item is a symbolic link."
+            case "path traverses a symlink": return "The path to this item passes through a symbolic link."
+            case "sensitive path": return "This location contains protected data."
+            case "protected system or container root": return "This is a protected system or container folder."
+            case "outside the scan root or is the root": return "Cleanup is limited to items inside the scanned folder."
+            default: return detail
+            }
+        case GitWorktreeError.unsafe(let detail): return detail
+        default: return error.localizedDescription
+        }
     }
 
     static func checkDependencyOwner(_ url: URL, openFiles: CleanupActiveUse.OpenFiles?) throws {

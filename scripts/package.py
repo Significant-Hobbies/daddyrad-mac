@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import tempfile
 
+from native_resources import required_resource_bundles
+
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ROOT / "Modules"
 STORAGE = MODULES / "storagedaddy"
@@ -24,7 +26,12 @@ parser.add_argument("--storage-support", type=Path, default=STORAGE / "artifacts
 parser.add_argument("--output", type=Path, required=True, help="New output path ending in .app")
 parser.add_argument("--filter-extension", type=Path)
 parser.add_argument("--filter-host-profile", type=Path)
+parser.add_argument("--host-bundle-id", choices=["com.significanthobbies.daddyrad", "com.significanthobbies.browserdaddy"],
+                    default="com.significanthobbies.daddyrad",
+                    help="Use the existing BrowserDaddy identity for a signed in-place upgrade of its network filter.")
 args = parser.parse_args()
+if args.host_bundle_id.endswith(".browserdaddy") and not (args.filter_extension and args.filter_host_profile):
+    parser.error("A BrowserDaddy identity upgrade requires the signed filter and its host profile.")
 if args.build < 1 or not all(piece.isdigit() for piece in args.version.split(".")):
     parser.error("Supply a numeric version and a positive build number.")
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
@@ -63,7 +70,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     for folder in (macos, resources, helpers, frameworks):
         folder.mkdir(parents=True)
     copy(binaries / "daddyrad", macos)
-    for bundle in binaries.glob("*.bundle"):
+    for bundle in required_resource_bundles(binaries):
         copy(bundle, resources)
     copy(binaries / "Sparkle.framework", frameworks)
     sys.path.insert(0, str(STORAGE / "scripts"))
@@ -103,10 +110,10 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     copy(ROOT / ".build/checkouts/Sparkle/LICENSE", resources, "Sparkle-LICENSE.txt")
     copy(ROOT / ".build/checkouts/ui-library/THIRD_PARTY_NOTICES.md", resources, "UI-THIRD_PARTY_NOTICES.md")
     iconset = Path(stage) / "daddyrad.iconset"
-    run("swift", ROOT / "scripts/make-icon.swift", iconset)
+    run("swift", ROOT / "scripts/make-icon.swift", iconset, ROOT / "Sources/daddyrad/Resources/FieldDoctor.svg")
     run("iconutil", "-c", "icns", iconset, "-o", resources / "daddyrad.icns")
     info = {
-        "CFBundleExecutable": "daddyrad", "CFBundleIdentifier": "com.significanthobbies.daddyrad",
+        "CFBundleExecutable": "daddyrad", "CFBundleIdentifier": args.host_bundle_id,
         "CFBundleName": "daddyrad", "CFBundleDisplayName": "daddyrad", "CFBundlePackageType": "APPL",
         "DRSourceRevision": revision, "CFBundleShortVersionString": args.version, "CFBundleVersion": str(args.build), "LSMinimumSystemVersion": "15.0",
         "CFBundleIconFile": "daddyrad.icns", "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": True,
@@ -128,7 +135,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as stage:
     rights = {"com.apple.security.automation.apple-events": True,
               "com.apple.security.application-groups": ["8F7LXHTJZR.com.significanthobbies.browserdaddy"]}
     if args.filter_host_profile:
-        rights.update({"com.apple.application-identifier": "8F7LXHTJZR.com.significanthobbies.daddyrad",
+        rights.update({"com.apple.application-identifier": "8F7LXHTJZR." + args.host_bundle_id,
                        "com.apple.developer.team-identifier": "8F7LXHTJZR",
                        "com.apple.developer.system-extension.install": True,
                        "com.apple.developer.networking.networkextension": ["content-filter-provider-systemextension"]})

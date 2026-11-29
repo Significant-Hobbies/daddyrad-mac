@@ -203,6 +203,7 @@ final class SystemBlockingPreferences: BlockingPreferences {
 @MainActor
 final class BlockingController: NSObject, ObservableObject, OSSystemExtensionRequestDelegate {
     private enum RuleDelivery { case current, pending, failed }
+    private static let mismatchStatus = "Saved rules differ from filter · apply protected rules"
     private var ruleDelivery = RuleDelivery.current
     static let shared = BlockingController()
     @Published private(set) var ready = false
@@ -220,6 +221,9 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     @Published private(set) var loadError = ""
     @Published private(set) var nativeRepairWarning = ""
     @Published private(set) var nativeRecoveryNote = ""
+    var showsRuleDeliveryRetry: Bool {
+        enabled && ready && (status == Self.mismatchStatus || ruleDelivery == .failed)
+    }
     private var refreshGeneration: UInt64 = 0
     private let preview: Bool
     private var rulesURL: URL?
@@ -288,7 +292,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
         }
     }
 
-    nonisolated private static let bundledListCatalog = BlockingListCatalog { category in
+    nonisolated static let bundledListCatalog = BlockingListCatalog { category in
         let name = category == .adult ? "Adult" : "Gambling"
         guard let url = Bundle.module.url(forResource: name, withExtension: "txt") else {
             throw BlockingTransportError.missingResource
@@ -325,7 +329,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                 guard let payload else { return }
                 let matches = payload.matches(state.payload)
                 guard self.refreshGeneration == generation else { return }
-                self.status = matches ? "Filter configured · runtime unverified" : "Saved rules differ from filter · apply protected rules"
+                self.status = matches ? "Filter configured · runtime unverified" : Self.mismatchStatus
             } catch {
                 guard refreshGeneration == generation else { return }
                 let message = "Could not read filter preferences: \(error.localizedDescription)"
@@ -464,12 +468,13 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
                             withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        guard Bundle.main.bundleIdentifier == "com.significanthobbies.daddyrad" else { return .replace }
-        return Self.replacementAction(installed: existing.bundleVersion, candidate: ext.bundleVersion)
+        return Self.replacementAction(hostExecutable: Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String,
+                                      installed: existing.bundleVersion, candidate: ext.bundleVersion)
     }
 
-    nonisolated static func replacementAction(installed: String, candidate: String) -> OSSystemExtensionRequest.ReplacementAction {
-        candidate.compare(installed, options: .numeric) == .orderedAscending ? .cancel : .replace
+    nonisolated static func replacementAction(hostExecutable: String?, installed: String, candidate: String) -> OSSystemExtensionRequest.ReplacementAction {
+        guard hostExecutable == "daddyrad" else { return .replace }
+        return candidate.compare(installed, options: .numeric) == .orderedAscending ? .cancel : .replace
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
         Task { @MainActor in
@@ -477,7 +482,9 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
             self.pendingApproval = false
             self.activationVerified = false
             self.ruleDelivery = .failed
-            self.finish(error)
+            self.busy = false
+            self.error = "The site filter could not be activated. \(error.localizedDescription)"
+            self.refresh()
         }
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {

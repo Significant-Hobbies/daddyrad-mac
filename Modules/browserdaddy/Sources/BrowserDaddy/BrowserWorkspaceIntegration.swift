@@ -6,6 +6,33 @@ import SwiftUI
 /// The unified host receives URL events centrally; BrowserDaddy retains its own
 /// GURL registration and Sparkle updater only in the standalone executable.
 @MainActor public enum BrowserWorkspaceRuntime {
+    /// Native cutover check. Never initializes the controller, saves rules or requests activation.
+    public static func runFilterCheck() -> Never {
+        Task { @MainActor in
+            var report = ["filterBundled": BlockingController.hostIncludesFilter, "preferencesReadable": false,
+                          "filterEnabled": false, "nativeRulesVerified": false]
+            do {
+                let state = try await SystemBlockingPreferences().load()
+                report["preferencesReadable"] = true
+                report["filterEnabled"] = state.enabled
+                let (rules, warning, incomplete) = try state.maintenanceRules(catalog: BlockingController.bundledListCatalog)
+                report["nativeRulesVerified"] = rules != nil && warning.isEmpty && !incomplete
+            } catch {
+                let message = report["preferencesReadable"] == true
+                    ? "Native filter rules could not be verified."
+                    : "Native filter preferences could not be read."
+                FileHandle.standardError.write(Data((message + "\n").utf8))
+            }
+            if let json = try? JSONSerialization.data(withJSONObject: report, options: .sortedKeys) {
+                FileHandle.standardOutput.write(json)
+                FileHandle.standardOutput.write(Data("\n".utf8))
+            }
+            exit(report.values.allSatisfy { $0 } ? 0 : 1)
+        }
+        RunLoop.main.run()
+        exit(1)
+    }
+
     public static func start() { EmbeddedBrowser.shared.resume() }
 
     @discardableResult public static func handleURL(_ url: URL) -> Bool {
@@ -25,6 +52,11 @@ import SwiftUI
         .appendingPathComponent("daddyrad/Browser/Archive", isDirectory: true)) {
         self.directory = directory
     }
+    static func grantDefaults(hostBundleID: String?) -> UserDefaults? {
+        let domain = "com.significanthobbies.daddyrad"
+        return hostBundleID == domain ? .standard : UserDefaults(suiteName: domain)
+    }
+
     private var database: URL { directory.appendingPathComponent("browserdaddy.db") }
     @Published private(set) var model: AppModel?
     @Published private(set) var needsRecovery = false
@@ -54,7 +86,12 @@ import SwiftUI
             return
         }
         do {
-            let app = AppModel(store: try ArchiveStore(url: database))
+            // daddyrad always uses its own grants, even when the system filter keeps
+            // the predecessor's signing identity. Never inherit standalone bookmarks.
+            guard let defaults = Self.grantDefaults(hostBundleID: Bundle.main.bundleIdentifier) else {
+                throw CocoaError(.featureUnsupported)
+            }
+            let app = AppModel(store: try ArchiveStore(url: database), deferReportUntilVisible: true, browserGrantStore: BrowserGrantStore(defaults: defaults))
             self.model = app
             needsRecovery = false
             app.boot()
@@ -102,14 +139,32 @@ import SwiftUI
 public struct BrowserWorkspaceView: View {
     private let route: String
     @ObservedObject private var browser = EmbeddedBrowser.shared
-    public init(route: String) { self.route = route }
+    private let onNavigate: ((String) -> Void)?
+    private let onExplainProtection: (@MainActor (String) -> Void)?
+    private var isBlockingRoute: Bool {
+        route.caseInsensitiveCompare(Workspace.blocking.rawValue) == .orderedSame
+    }
+
+    public init(route: String, onNavigate: ((String) -> Void)? = nil) {
+        self.init(route: route, onExplainProtection: nil, onNavigate: onNavigate)
+    }
+
+    public init(route: String, onExplainProtection: (@MainActor (String) -> Void)?, onNavigate: ((String) -> Void)?) {
+        self.route = route
+        self.onExplainProtection = onExplainProtection
+        self.onNavigate = onNavigate
+    }
 
     public var body: some View {
         Group {
-            if route.lowercased() == Workspace.blocking.rawValue.lowercased() && !BlockingController.hostIncludesFilter {
-                MissingBrowserFilterView()
+            if isBlockingRoute {
+                if BlockingController.hostIncludesFilter {
+                    BlockingView()
+                } else {
+                    MissingBrowserFilterView()
+                }
             } else if let model = browser.model {
-                EmbeddedBrowserContent(model: model, route: route)
+                EmbeddedBrowserContent(model: model, route: route, onNavigate: onNavigate)
             } else if browser.needsRecovery {
                 ContentUnavailableView {
                     Label("Browsing archive needs attention", systemImage: "externaldrive.badge.exclamationmark")
@@ -144,7 +199,11 @@ public struct BrowserWorkspaceView: View {
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .onAppear { BrowserWorkspaceRuntime.start() }
+        .environment(\.explainBrowserProtection, onExplainProtection)
+        .onAppear { if !isBlockingRoute { BrowserWorkspaceRuntime.start() } }
+        .onChange(of: isBlockingRoute) { _, isBlocking in
+            if !isBlocking { BrowserWorkspaceRuntime.start() }
+        }
         .browserTheme(BrowserTheme.palette)
         .buttonStyle(SMMacButtonStyle(.secondary))
     }
@@ -181,17 +240,35 @@ private struct MissingBrowserFilterView: View {
 private struct EmbeddedBrowserContent: View {
     @ObservedObject var model: AppModel
     let route: String
+    let onNavigate: ((String) -> Void)?
     var body: some View {
         Group {
             if model.needsOnboarding {
-                OnboardingView()
+                OnboardingView(embedded: true)
             } else if let workspace = Workspace.allCases.first(where: { $0.rawValue.lowercased() == route.lowercased() }) {
-                RootView(embeddedWorkspace: workspace).id(workspace)
+                EmbeddedBrowserPage(model: model, workspace: workspace, onNavigate: onNavigate).id(workspace)
             } else {
                 ContentUnavailableView("Browser workspace unavailable", systemImage: "rectangle.stack")
             }
         }
         .environmentObject(model)
+    }
+}
+
+private struct EmbeddedBrowserPage: View {
+    let model: AppModel
+    let workspace: Workspace
+    let onNavigate: ((String) -> Void)?
+    @State private var readerID = UUID()
+
+    var body: some View {
+        RootView(embeddedWorkspace: workspace, onNavigate: onNavigate)
+            .onAppear {
+                if [.dashboard, .attention].contains(workspace) {
+                    model.setReportVisible(true, reader: readerID)
+                }
+            }
+            .onDisappear { model.setReportVisible(false, reader: readerID) }
     }
 }
 

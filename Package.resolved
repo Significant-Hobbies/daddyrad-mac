@@ -1,5 +1,5 @@
 {
-  "originHash" : "d011116b5ace12dedb6ef7f931adc3053f07de18cd31f56190137af4090a5e0e",
+  "originHash" : "4847e59683a424b089e0433021636d83d309dd21d6669b643345e45a55cedfdf",
   "pins" : [
     {
       "identity" : "app-health",
@@ -24,7 +24,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/sass-maker/ui-library",
       "state" : {
-        "revision" : "f45faf3eb04af08cff2022710c8b8157a60bf5fa"
+        "revision" : "a55d1da212a8c5441f842906509984d27c35f881"
       }
     }
   ],
