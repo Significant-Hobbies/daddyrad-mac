@@ -187,7 +187,8 @@ struct DeveloperCleanupView: View {
                     if a.allocatedBytes == b.allocatedBytes { return a.path < b.path }
                     return a.allocatedBytes > b.allocatedBytes
                 }.map(\.path)
-            guard !paths.isEmpty || (finishedLargeItems && model.culpritScanStage != .caches) else { return nil }
+            let canShowLargeItems = finishedLargeItems && (model.retainingCulpritInventory || model.culpritScanStage != .caches)
+            guard !paths.isEmpty || canShowLargeItems else { return nil }
             return ScanPreview(runID: model.culpritScanRunID, paths: paths)
         }()
         let includedReady: [DeveloperCleanupReview.Item] = {
@@ -277,7 +278,10 @@ struct DeveloperCleanupView: View {
                                                 : recommended
                                             model.setDeveloperCleanupSelection(selected, planID: plan.id)
                                         }
-                                        Button("Deselect all") { model.setDeveloperCleanupSelection([], planID: plan.id) }
+                                        Button(scanning ? "Deselect shown" : "Deselect all") {
+                                            let remaining = scanning ? model.developerCleanupSelectedIDs.subtracting(includedIDs) : []
+                                            model.setDeveloperCleanupSelection(remaining, planID: plan.id)
+                                        }
                                     }.disabled(!model.canEditCleanupReview)
                                 }
                                 recoveryButton
