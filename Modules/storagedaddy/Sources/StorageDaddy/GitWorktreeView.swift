@@ -15,10 +15,10 @@ final class GitWorktreeReviewModel: ObservableObject {
     private var task: Task<Void, Never>?
     private weak var explorer: ExplorerModel?
 
-    func inspect(_ candidate: GitWorktreeCandidate, explorer: ExplorerModel) {
+    func inspect(_ candidate: GitWorktreeCandidate, explorer: ExplorerModel, within sheet: NSWindow? = nil) {
         guard !working else { return }
         let interrupted = explorer.measuringCulprits
-        guard explorer.storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else { return }
+        guard explorer.storageOperationBlockReason(scheduled: false, allowingDiscovery: true, allowingAttachedSheet: sheet) == nil else { return }
         if interrupted { explorer.freezeCleanupReview() }
         self.explorer = explorer; explorer.busy = true
         review = nil; managed = nil; refreshOnClose = interrupted; message = nil; presented = true; working = true

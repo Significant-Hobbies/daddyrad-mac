@@ -2188,7 +2188,7 @@ extension ExplorerModel {
     }
     var scanScheduleBlockReason: String? { storageOperationBlockReason(scheduled: true) }
 
-    func storageOperationBlockReason(scheduled: Bool, allowingDiscovery: Bool = false) -> String? {
+    func storageOperationBlockReason(scheduled: Bool, allowingDiscovery: Bool = false, allowingAttachedSheet: NSWindow? = nil) -> String? {
         if (busy && !(allowingDiscovery && measuringCulprits)) || isScanning { return "A scan, cleanup or package command is running." }
         if !staged.isEmpty || showCleanup || !incompleteCleanup.isEmpty { return "Your cleanup selections are waiting for review." }
         if macTools?.isBusy == true { return "Mac Controls is busy." }
@@ -2199,7 +2199,10 @@ extension ExplorerModel {
         if duplicatesLoading || appDataReviewLoading || projectReviewStatus == .loading || projectDependenciesBusy || ageRefreshing { return "A storage analysis is in progress." }
         if folderExplanation != nil { return "A folder explanation is open." }
         if agentAccess.waitingReviewCount > 0 || !agentAccess.pairings.isEmpty { return "An agent request is waiting for review." }
-        if NSApplication.shared.modalWindow != nil || NSApplication.shared.windows.contains(where: { $0.attachedSheet != nil }) { return "A dialog or review sheet is open." }
+        if NSApplication.shared.modalWindow != nil || NSApplication.shared.windows.contains(where: {
+            guard let sheet = $0.attachedSheet else { return false }
+            return sheet !== allowingAttachedSheet
+        }) { return "A dialog or review sheet is open." }
         if scheduled, DaddyCompletionNotices.hasVisibleAppWindow,
            [.duplicates, .projects, .appData, .cleanup, .developer, .applications, .snapshots, .agents].contains(workspace) { return "You are reviewing storage results." }
         return nil

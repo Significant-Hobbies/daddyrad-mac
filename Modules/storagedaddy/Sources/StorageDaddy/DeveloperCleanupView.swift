@@ -6,7 +6,8 @@ struct DeveloperCleanupView: View {
     var embedded = false
     @EnvironmentObject private var model: ExplorerModel
     @StateObject private var worktreeReview = GitWorktreeReviewModel()
-    @State private var worktreesExpanded = false
+    @State private var showScanDetails = false
+    @State private var showSmallerFindings = false
     @State private var inventory: LargeStorageEntry.Inventory?
     @State private var measuringLargeItems = false
     @State private var trashedPaths = Set<String>()
@@ -26,6 +27,10 @@ struct DeveloperCleanupView: View {
         VStack(alignment: .leading, spacing: 18) {
             if !(embedded && model.isFindingStorageCulprits && model.developerCleanupOutcome != nil) {
                 SMWorkspaceHeader(model.isFindingStorageCulprits ? "Storage culprits" : "Developer Cleanup", subtitle: subtitle) {
+                    if model.isFindingStorageCulprits && model.developerCleanupOutcome == nil {
+                        Button("Scan details") { showScanDetails = true }
+                            .disabled(model.developerCleanupPlan == nil && inventory == nil)
+                    }
                     Button("Other Cleanup", action: model.openQuickCleanup)
                         .disabled(model.busy)
                 }
@@ -120,7 +125,13 @@ struct DeveloperCleanupView: View {
             UVCacheReviewSheet(entry: entry, onPrune: { rescanAfterUVReview = true })
                 .environmentObject(model)
         }
-        .sheet(isPresented: $worktreeReview.presented) { GitWorktreeReviewSheet(model: worktreeReview) }
+        .sheet(isPresented: $showScanDetails) {
+            if worktreeReview.presented {
+                GitWorktreeReviewSheet(model: worktreeReview)
+            } else {
+                scanDetails
+            }
+        }
         .sheet(isPresented: $showingLargeItems, onDismiss: {
             model.busy = false
             if let url = inspectAfterDismissal {
@@ -162,6 +173,10 @@ struct DeveloperCleanupView: View {
         var bytes: Int64 {
             switch self { case .ready(let item): item.allocatedBytes; case .review(let entry): entry.bytes }
         }
+        var inCleanupPlan: Bool {
+            if case .ready = self { return true }
+            return false
+        }
     }
 
     private func rankedCulprits(plan: DeveloperCleanupReview?) -> [Culprit] {
@@ -173,6 +188,7 @@ struct DeveloperCleanupView: View {
             rows.append(.review(entry))
         }
         return rows.sorted { a, b in
+            if a.inCleanupPlan != b.inCleanupPlan { return a.inCleanupPlan }
             if a.bytes == b.bytes { return a.id < b.id }
             return a.bytes > b.bytes
         }
@@ -184,6 +200,12 @@ struct DeveloperCleanupView: View {
                                 projects: model.developerCleanupFolders, outcome: model.developerCleanupOutcome != nil,
                                 cancelled: model.culpritInventoryCancelled, showingSheet: showingLargeItems || uvReview != nil)
         let ranked = rankedCulprits(plan: plan)
+        let largest = ranked.map(\.bytes).max()
+        let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
+        let featured = ranked.filter { $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
+        let smaller = ranked.filter { $0.bytes < 1_000_000_000 && !recommended.contains($0.id) }
+        let limitedAccess = inventory?.skippedProtectedRoots.isEmpty == false
+        let scanIncomplete = inventory?.errors.isEmpty == false || plan?.scopes.contains { $0.error != nil } == true
         return VStack(alignment: .leading, spacing: 12) {
             if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
             if let fileOutcome { Text(fileOutcome).font(.callout) }
@@ -215,89 +237,46 @@ struct DeveloperCleanupView: View {
                     }
                         .font(.callout).foregroundStyle(Tints.secondaryText)
                 }
+                if limitedAccess || scanIncomplete {
+                    HStack(spacing: 8) {
+                        Label(scanIncomplete ? "Some locations could not be fully checked" : "Some folders need macOS access",
+                              systemImage: scanIncomplete ? "info.circle" : "lock")
+                            .font(.caption).foregroundStyle(Tints.secondaryText)
+                        if limitedAccess {
+                            Spacer()
+                            Button("Scan a folder…", action: model.chooseFolder)
+                                .disabled(!model.canStartDeveloperCleanup)
+                        }
+                    }
+                }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if let inventory {
-                            if !inventory.skippedProtectedRoots.isEmpty {
-                                Text("Skipped without Full Disk Access: " + inventory.skippedProtectedRoots.joined(separator: ", ") + ". Choose a folder to scan it directly.")
-                                    .font(.caption).foregroundStyle(Tints.yellow).padding(.bottom, 4)
-                                Button("Scan a folder…", action: model.chooseFolder)
-                                    .disabled(!model.canStartDeveloperCleanup).padding(.bottom, 6)
+                        culpritRows(featured, plan: plan, largest: largest)
+                        if !smaller.isEmpty {
+                            DisclosureGroup("Smaller findings (\(smaller.count.formatted()))", isExpanded: $showSmallerFindings) {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    culpritRows(smaller, plan: plan, largest: largest)
+                                }.padding(.top, 8)
                             }
-                            ForEach(inventory.errors, id: \.self) { Text($0).font(.caption).foregroundStyle(Tints.yellow) }
-                        }
-                        if let plan, plan.skipped > 0 {
-                            Text("\(plan.skipped.formatted()) excluded, protected or unreadable locations skipped.")
-                                .font(.caption).foregroundStyle(Tints.secondaryText)
-                        }
-                        if let plan { worktreeDetails(plan) }
-                        ForEach(ranked) { culprit in
-                            switch culprit {
-                            case .ready(let item):
-                                if let plan { row(item, planID: plan.id, largest: ranked.first?.bytes) }
-                            case .review(let entry):
-                                HStack(alignment: .top, spacing: 12) {
-                                    Image(systemName: "eye").foregroundStyle(Tints.secondaryText)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(entry.title).font(.callout.weight(.semibold))
-                                        Text(entry.explanation).font(.caption)
-                                        Text(StorageLabels.location(entry.url.path)).font(.caption).lineLimit(1).truncationMode(.middle)
-                                    }
-                                    Spacer()
-                                    VStack(alignment: .trailing) {
-                                        measuredSize(entry.bytes, largest: ranked.first?.bytes)
-                                        HStack {
-                                            Button("Explain with Codex") { explanation = entry.finding }
-                                                .accessibilityLabel("Explain " + entry.title + " with Codex")
-                                            if entry.knownKind == .uv {
-                                                Button("Review uv cache…") { uvReview = entry }
-                                                    .disabled(!model.canEditCleanupReview)
-                                            } else if entry.vm != nil {
-                                                Button("Review VM…") { openLargeReview(usingCodex: false) }
-                                                    .disabled(!model.canEditCleanupReview)
-                                            } else if entry.ordinaryFile != nil {
-                                                Button("Move to Trash") {
-                                                    Task {
-                                                        do {
-                                                            try await model.trashLargeFile(entry)
-                                                            trashedPaths.insert(entry.id)
-                                                            fileOutcome = "\(entry.title) moved to Trash. Empty Trash to reclaim space."
-                                                        } catch { fileOutcome = error.localizedDescription }
-                                                    }
-                                                }.disabled(!model.canEditCleanupReview)
-                                                .accessibilityLabel("Move " + entry.title + " to Trash")
-                                            } else {
-                                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
-                                            }
-                                        }
-                                    }
-                                }.padding(.vertical, 10).padding(.horizontal, 16)
-                            }
-                            Divider()
+                            .font(.callout)
+                            .padding(.vertical, 12)
                         }
                         if !scope.cancelled && ranked.isEmpty && plan != nil && model.developerCleanupError == nil && !model.busy && !measuringLargeItems && inventory != nil {
-                            Text("No cleanup candidates or large files found in the checked locations.")
+                            Text("No cleanup candidates or large files found in the locations scanned.")
                                 .foregroundStyle(Tints.secondaryText).padding(.vertical)
                         }
                         if !model.busy {
                             repeatSearch
                         }
-                        DisclosureGroup("Scan details and other locations", isExpanded: $searchDetails) {
+                        DisclosureGroup("Other cleanup options", isExpanded: $searchDetails) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Checks common project and media folders, user downloads, developer caches and known large items. Protected locations require access. Lists up to 20 personal files of at least 100 MB.")
-                                    .font(.caption).foregroundStyle(Tints.secondaryText)
-                                if let plan {
-                                    ForEach(plan.scopes) { scope in
-                                        Text(StorageLabels.location(scope.path) + (scope.error.map { " · " + $0 } ?? "")).font(.caption)
-                                    }
-                                    if !plan.items.isEmpty {
-                                        HStack {
-                                            Button("Select recommended") {
-                                                model.setDeveloperCleanupSelection(Set(plan.recommendedItems.map(\.id)), planID: plan.id)
-                                            }
-                                            Button("Deselect all") { model.setDeveloperCleanupSelection([], planID: plan.id) }
-                                        }.disabled(!model.canEditCleanupReview)
-                                    }
+                                if let plan, !plan.items.isEmpty {
+                                    HStack {
+                                        Button("Select recommended") {
+                                            model.setDeveloperCleanupSelection(Set(plan.recommendedItems.map(\.id)), planID: plan.id)
+                                        }
+                                        Button("Deselect all") { model.setDeveloperCleanupSelection([], planID: plan.id) }
+                                    }.disabled(!model.canEditCleanupReview)
                                 }
                                 recoveryButton
                                 Button("Other developer folders", action: model.openDeveloperCleanup)
@@ -313,6 +292,7 @@ struct DeveloperCleanupView: View {
         .onChange(of: model.culpritSearchID) { _, _ in
             trashedPaths.removeAll()
             fileOutcome = nil
+            showSmallerFindings = false
         }
         .task(id: scope) {
             guard let home = scope.home, !scope.outcome, !scope.showingSheet, !scope.cancelled else {
@@ -327,6 +307,27 @@ struct DeveloperCleanupView: View {
             guard !Task.isCancelled else { return }
             inventory = result
             measuringLargeItems = false
+        }
+    }
+
+    private func culpritRows(_ rows: [Culprit], plan: DeveloperCleanupReview?, largest: Int64?) -> some View {
+        let firstID = rows.first?.id
+        let firstReviewID = rows.first { !$0.inCleanupPlan }?.id
+        return ForEach(rows) { culprit in
+            if culprit.id == firstID || culprit.id == firstReviewID {
+                Text(culprit.inCleanupPlan ? "Available to clean" : "Review separately")
+                    .font(.callout.weight(.semibold))
+                    .padding(.top, culprit.id == firstID ? 0 : 18)
+                    .padding(.bottom, 6)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            switch culprit {
+            case .ready(let item):
+                if let plan { row(item, planID: plan.id, largest: largest) }
+            case .review(let entry):
+                reviewRow(entry, largest: largest)
+            }
+            Divider()
         }
     }
 
@@ -345,44 +346,141 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    @ViewBuilder private func worktreeDetails(_ plan: DeveloperCleanupReview) -> some View {
-        let dependencies = plan.items.filter { $0.path.hasSuffix("/node_modules") }
-        if plan.projectsMeasured || !dependencies.isEmpty {
-            let kept = plan.withheld.filter { $0.item.path.hasSuffix("/node_modules") }.count
-            Text("node_modules · \(dependencies.count) available to review (\(bytes(dependencies))) · \(kept) kept")
-                .font(.callout.weight(.semibold))
-        }
-        let worktrees = plan.idleWorktrees
-        if !worktrees.isEmpty {
-            DisclosureGroup("\(worktrees.count) Git \(worktrees.count == 1 ? "worktree" : "worktrees") with no open files detected", isExpanded: $worktreesExpanded) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(worktrees) { candidate in
-                            HStack {
-                                Text(StorageLabels.location(candidate.url.path)).lineLimit(1).truncationMode(.middle)
-                                    .help(candidate.url.path)
-                                if let preview = plan.checkedWorktrees[candidate.url.path] { Text(preview.status).foregroundStyle(Tints.secondaryText) }
-                                Spacer()
-                                if candidate.allocatedBytes > 0 { Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit() }
-                                Button("Review") {
-                                    worktreeReview.inspect(candidate, explorer: model)
-                                }.disabled(!model.canEditCleanupReview)
+    private func reviewRow(_ entry: LargeStorageEntry, largest: Int64?) -> some View {
+        let reviewOnly = entry.knownKind != .uv && entry.vm == nil && entry.ordinaryFile == nil
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "eye").foregroundStyle(Tints.secondaryText).frame(width: 18)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.title).font(.callout.weight(.semibold))
+                    Text(entry.explanation).font(.caption)
+                    Text(StorageLabels.location(entry.url.path)).font(.caption)
+                        .foregroundStyle(Tints.secondaryText)
+                        .lineLimit(1).truncationMode(.middle).help(entry.url.path)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 4) {
+                    measuredSize(entry.bytes, largest: largest)
+                    if reviewOnly { Text("Review only").font(.caption).foregroundStyle(Tints.secondaryText) }
+                }.fixedSize(horizontal: true, vertical: false)
+            }
+            HStack(spacing: 8) {
+                if entry.knownKind == .uv {
+                    Button("Review uv cache…") { uvReview = entry }
+                        .disabled(!model.canEditCleanupReview)
+                } else if entry.vm != nil {
+                    Button("Review VM…") { openLargeReview(usingCodex: false) }
+                        .disabled(!model.canEditCleanupReview)
+                } else if entry.ordinaryFile != nil {
+                    Button("Move to Trash") {
+                        Task {
+                            do {
+                                try await model.trashLargeFile(entry)
+                                trashedPaths.insert(entry.id)
+                                fileOutcome = "\(entry.title) moved to Trash. Empty Trash to reclaim space."
+                            } catch { fileOutcome = error.localizedDescription }
+                        }
+                    }.disabled(!model.canEditCleanupReview)
+                        .accessibilityLabel("Move " + entry.title + " to Trash")
+                } else {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+                }
+                Button("Explain with Codex", systemImage: "sparkle") { explanation = entry.finding }
+                    .labelStyle(.iconOnly).help("Explain with Codex")
+                    .accessibilityLabel("Explain " + entry.title + " with Codex")
+            }.padding(.leading, 30)
+        }.padding(.vertical, 10).padding(.horizontal, 16)
+    }
+
+    private var scanDetails: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SMWorkspaceHeader("Scan details", subtitle: "Locations checked, items kept, and Git worktrees to review.") {
+                Button("Done") { showScanDetails = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if let inventory {
+                        if !inventory.skippedProtectedRoots.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Folders needing macOS access").font(.headline)
+                                Text(inventory.skippedProtectedRoots.joined(separator: ", "))
+                                Text("You can use Scan a folder to check one directly.")
+                                    .foregroundStyle(Tints.secondaryText)
                             }
                         }
-                    }.font(.caption)
-                }.frame(maxHeight: 140)
+                        ForEach(inventory.errors, id: \.self) { Text($0).foregroundStyle(Tints.yellow) }
+                    }
+                    if let plan = model.developerCleanupPlan { scanPlanDetails(plan) }
+                }.font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(24).frame(width: 660, height: 480)
+        .background(AppColors.canvas)
+        .buttonStyle(SMMacButtonStyle(.secondary))
+    }
+
+    @ViewBuilder private func scanPlanDetails(_ plan: DeveloperCleanupReview) -> some View {
+        let worktrees = plan.idleWorktrees
+        if !worktrees.isEmpty {
+            DisclosureGroup("Git worktrees to review (\(worktrees.count.formatted()))") {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    Text("No open files were detected in these checkouts during the scan. Review a worktree to check whether Git can remove it.")
+                        .foregroundStyle(Tints.secondaryText)
+                    ForEach(worktrees) { candidate in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(StorageLabels.location(candidate.url.path)).lineLimit(1).truncationMode(.middle)
+                                    .help(candidate.url.path)
+                                if let preview = plan.checkedWorktrees[candidate.url.path] {
+                                    Text(preview.status).font(.caption).foregroundStyle(Tints.secondaryText)
+                                }
+                            }
+                            Spacer()
+                            if candidate.allocatedBytes > 0 { Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit() }
+                            Button("Review") {
+                                let window = NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow
+                                let sheet = window?.sheetParent == nil ? window?.attachedSheet : window
+                                worktreeReview.inspect(candidate, explorer: model, within: sheet)
+                            }.disabled(!model.canEditCleanupReview)
+                                .accessibilityLabel("Review worktree " + candidate.url.lastPathComponent)
+                        }
+                    }
+                }.padding(.vertical, 8)
             }
         }
         if !plan.withheld.isEmpty {
-            DisclosureGroup("\(plan.withheld.count.formatted()) folders and caches kept") {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(plan.withheld) { entry in
-                            Text(StorageLabels.location(entry.item.path) + (entry.item.allocatedBytes > 0 ? " · " + DiskFormat.bytes(entry.item.allocatedBytes) : ""))
-                            Text(entry.reason).foregroundStyle(Tints.secondaryText)
+            DisclosureGroup("Folders and caches kept (\(plan.withheld.count.formatted()))") {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(plan.withheld) { entry in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(StorageLabels.location(entry.item.path)).lineLimit(1).truncationMode(.middle)
+                                    .help(entry.item.path)
+                                Spacer()
+                                if entry.item.allocatedBytes > 0 { Text(DiskFormat.bytes(entry.item.allocatedBytes)).monospacedDigit() }
+                            }
+                            Text(entry.reason).font(.caption).foregroundStyle(Tints.secondaryText)
                         }
-                    }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 120)
+                    }
+                }.padding(.vertical, 8)
+            }
+        }
+        if !plan.scopes.isEmpty || plan.skipped > 0 {
+            DisclosureGroup("Scan locations") {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if plan.skipped > 0 {
+                        Text("\(plan.skipped.formatted()) locations skipped because they were excluded, protected or unreadable.")
+                            .foregroundStyle(Tints.secondaryText)
+                    }
+                    ForEach(plan.scopes) { scope in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(StorageLabels.location(scope.path)).lineLimit(1).truncationMode(.middle).help(scope.path)
+                            if let error = scope.error { Text(error).font(.caption).foregroundStyle(Tints.yellow) }
+                        }
+                    }
+                }.padding(.vertical, 8)
             }
         }
     }
@@ -400,7 +498,7 @@ struct DeveloperCleanupView: View {
     private var subtitle: String {
         if model.isFindingStorageCulprits {
             let capacity = model.spaceTarget.map { "\(DiskFormat.bytes($0.available)) available · " } ?? ""
-            return capacity + "Largest measured items in the checked locations."
+            return capacity + "Measured in the folders checked."
         }
         if let root = model.developerCleanupFolders.first, model.developerCleanupFolders.count == 1 {
             return StorageLabels.location(root)
@@ -481,7 +579,9 @@ struct DeveloperCleanupView: View {
                 if let cache, cache.tool == .pnpm || cache.tool == .lume {
                     Text(cache.tool.consequence).font(.caption).foregroundStyle(Tints.secondaryText)
                 }
-                if let cache { Text(cache.tool.command).font(.caption.monospaced()).foregroundStyle(Tints.secondaryText) }
+                if let cache, !model.isFindingStorageCulprits {
+                    Text(cache.tool.command).font(.caption.monospaced()).foregroundStyle(Tints.secondaryText)
+                }
                 if let reason { Text(reason).font(.caption).foregroundStyle(Tints.yellow) }
             }
             Spacer(minLength: 8)
