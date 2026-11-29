@@ -81,10 +81,16 @@ struct CodexStorageDiscoveryTests {
     }
     @Test func workspaceExplanationsSendOnlyTheirTopic() {
         let localReading = "Private home network, signal to noise 37 dB"
-        let topics: [StorageFindingExplanation.Kind] = [.macHealth, .performance, .network, .usage, .protection]
-        #expect(Set(topics.map(\.prompt)).count == topics.count)
-        for topic in topics {
-            let context = StorageFindingExplanation(title: "Private dashboard", bytes: nil, detail: localReading, kind: topic)
+        let topics: [(CodexWorkspaceExplanation.Topic, StorageFindingExplanation.Kind)] = [
+            (.macHealth, .macHealth), (.performance, .performance), (.network, .network),
+            (.usage, .usage), (.protection, .protection),
+        ]
+        #expect(Set(topics.map { $0.1.prompt }).count == topics.count)
+        for (topic, kind) in topics {
+            let context = CodexWorkspaceExplanation(topic, reading: localReading).finding
+            #expect(context.kind == kind)
+            #expect(context.detail == localReading)
+            #expect(context.bytes == nil)
             let prompt = context.kind.prompt
             #expect(prompt.contains("a common mistake when interpreting them"))
             #expect(!prompt.contains(context.detail))

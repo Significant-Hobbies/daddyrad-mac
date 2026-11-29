@@ -148,6 +148,7 @@ struct StorageFindingExplanationSheet: View {
         .padding(24)
         .frame(width: 550, height: 432)
         .background(AppColors.canvas)
+        .environment(\.smPalette, DaddyTheme.palette)
         .task(id: request) {
             error = nil
             do {
@@ -184,7 +185,7 @@ public struct CodexWorkspaceExplanation: Identifiable, Sendable {
         }
     }
 
-    private let finding: StorageFindingExplanation
+    let finding: StorageFindingExplanation
     public var id: UUID { finding.id }
 
     public init(_ topic: Topic, reading: String) {

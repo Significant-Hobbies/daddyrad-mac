@@ -28,7 +28,9 @@ struct MacOverview: View {
                     if let onExplain {
                         Button("Explain Mac health", systemImage: "sparkle") {
                             let reading = capacity.map { "\(format($0.freeBytes)) free on the startup disk out of \(format($0.totalBytes))." }
-                            onExplain(reading ?? "Startup disk capacity is unavailable.")
+                            let disk = reading ?? readingCapacityStatus
+                            let activity = PerformanceActivityOverview.latestSummary(in: sessions.performance)
+                            onExplain(disk + " " + activity)
                         }
                         .buttonStyle(SMMacButtonStyle(.secondary))
                     }
@@ -95,6 +97,10 @@ struct MacOverview: View {
             }.padding(24).frame(maxWidth: 1400, alignment: .leading)
         }.task { await refreshCapacity() }
     }
+    private var readingCapacityStatus: String {
+        reading ? "Measuring startup disk capacity." : "Startup disk capacity is unavailable."
+    }
+
     private func refreshCapacity() async {
         guard !reading else { return }
         reading = true

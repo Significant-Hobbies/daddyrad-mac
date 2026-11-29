@@ -67,8 +67,12 @@ public struct ContextWorkspaceView: View {
     private let onNavigate: (ContextRoute) -> Void
     private let onExplain: ((String) -> Void)?
 
-    public init(session: ContextWorkspaceSession, route: ContextRoute, onExplain: ((String) -> Void)? = nil,
-                onNavigate: @escaping (ContextRoute) -> Void = { _ in }) {
+    public init(session: ContextWorkspaceSession, route: ContextRoute, onNavigate: @escaping (ContextRoute) -> Void = { _ in }) {
+        self.init(session: session, route: route, onExplain: nil, onNavigate: onNavigate)
+    }
+
+    public init(session: ContextWorkspaceSession, route: ContextRoute, onExplain: ((String) -> Void)?,
+                onNavigate: @escaping (ContextRoute) -> Void) {
         self.onNavigate = onNavigate
         self.onExplain = onExplain
         self.session = session

@@ -142,7 +142,11 @@ public struct BrowserWorkspaceView: View {
     private let onNavigate: ((String) -> Void)?
     private let onExplainProtection: (@MainActor (String) -> Void)?
 
-    public init(route: String, onExplainProtection: (@MainActor (String) -> Void)? = nil, onNavigate: ((String) -> Void)? = nil) {
+    public init(route: String, onNavigate: ((String) -> Void)? = nil) {
+        self.init(route: route, onExplainProtection: nil, onNavigate: onNavigate)
+    }
+
+    public init(route: String, onExplainProtection: (@MainActor (String) -> Void)?, onNavigate: ((String) -> Void)?) {
         self.route = route
         self.onExplainProtection = onExplainProtection
         self.onNavigate = onNavigate
