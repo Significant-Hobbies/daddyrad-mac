@@ -140,7 +140,13 @@ public struct BrowserWorkspaceView: View {
     private let route: String
     @ObservedObject private var browser = EmbeddedBrowser.shared
     private let onNavigate: ((String) -> Void)?
-    public init(route: String, onNavigate: ((String) -> Void)? = nil) { self.route = route; self.onNavigate = onNavigate }
+    private let onExplainProtection: (@MainActor (String) -> Void)?
+
+    public init(route: String, onExplainProtection: (@MainActor (String) -> Void)? = nil, onNavigate: ((String) -> Void)? = nil) {
+        self.route = route
+        self.onExplainProtection = onExplainProtection
+        self.onNavigate = onNavigate
+    }
 
     public var body: some View {
         Group {
@@ -182,6 +188,7 @@ public struct BrowserWorkspaceView: View {
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .environment(\.explainBrowserProtection, onExplainProtection)
         .onAppear { BrowserWorkspaceRuntime.start() }
         .browserTheme(BrowserTheme.palette)
         .buttonStyle(SMMacButtonStyle(.secondary))

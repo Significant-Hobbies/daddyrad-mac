@@ -102,12 +102,14 @@ public struct PerformanceWorkspaceView: View {
     let session: PerformanceWorkspaceSession
     let route: PerformanceRoute
     let onNavigate: (PerformanceRoute) -> Void
+    let onExplain: ((String) -> Void)?
 
     public init(session: PerformanceWorkspaceSession, route: PerformanceRoute,
-                onNavigate: @escaping (PerformanceRoute) -> Void) {
+                onExplain: ((String) -> Void)? = nil, onNavigate: @escaping (PerformanceRoute) -> Void) {
         self.session = session
         self.route = route
         self.onNavigate = onNavigate
+        self.onExplain = onExplain
     }
 
     public var body: some View {
@@ -116,7 +118,7 @@ public struct PerformanceWorkspaceView: View {
             case .alerts:
                 LoadAlertSettingsView(alerts: session.alerts, live: session.live, embedded: true)
             case .culprits:
-                ResourceLeadersView(model: session.live, onDone: { onNavigate(.processes) })
+                ResourceLeadersView(model: session.live, onDone: { onNavigate(.processes) }, onExplain: onExplain)
             default:
                 DashboardView(model: session.diagnosis, live: session.live,
                               initialDestination: route.dashboardDestination, embedded: true,

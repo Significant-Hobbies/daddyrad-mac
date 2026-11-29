@@ -3,10 +3,15 @@ import SaaSMakerUI
 import SwiftUI
 
 struct NetworkView: View {
+    private let onExplain: ((String) -> Void)?
     @State private var history: [WiFiReadings] = []
     @State private var paused = false
 
     @StateObject private var speedTest = InternetSpeedTest()
+
+    init(onExplain: ((String) -> Void)? = nil) {
+        self.onExplain = onExplain
+    }
 
     private var latest: WiFiReadings? { history.last }
 
@@ -14,6 +19,12 @@ struct NetworkView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SMWorkspaceHeader("Wi-Fi signal monitor") {
+                    if let onExplain {
+                        Button("Explain Wi-Fi readings", systemImage: "sparkle") {
+                            onExplain(explanationReading)
+                        }
+                        .buttonStyle(SMMacButtonStyle(.secondary))
+                    }
                     Button(paused ? "Resume sampling" : "Pause sampling",
                            systemImage: paused ? "play.fill" : "pause.fill") {
                         if paused { history.removeAll() }
@@ -79,6 +90,15 @@ struct NetworkView: View {
                 history.append(reading)
             }
         }
+    }
+
+    private var explanationReading: String {
+        guard let latest else { return "Waiting for a Wi-Fi sample." }
+        let rate = latest.transmitMbps.map { "Link rate \($0.formatted()) Mbps" }
+        let signal = latest.signalToNoiseDB.map { "Signal to noise \($0) dB" }
+        let status = paused ? "Last sample before pausing" : "Latest Wi-Fi sample"
+        let readings = [rate, signal].compactMap { $0 }.joined(separator: " · ")
+        return readings.isEmpty ? "Link rate and signal readings are unavailable." : "\(status). \(readings)."
     }
 
     private func connectionHeader(_ reading: WiFiReadings) -> some View {

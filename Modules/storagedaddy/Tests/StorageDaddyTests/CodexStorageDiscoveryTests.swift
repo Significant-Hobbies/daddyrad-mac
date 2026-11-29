@@ -79,4 +79,17 @@ struct CodexStorageDiscoveryTests {
             try StorageFindingExplanation.Answer.decode(#"{"purpose":"Cache","consequence":" "}"#)
         }
     }
+    @Test func workspaceExplanationsSendOnlyTheirTopic() {
+        let localReading = "Private home network, signal to noise 37 dB"
+        let topics: [StorageFindingExplanation.Kind] = [.macHealth, .performance, .network, .usage, .protection]
+        #expect(Set(topics.map(\.prompt)).count == topics.count)
+        for topic in topics {
+            let context = StorageFindingExplanation(title: "Private dashboard", bytes: nil, detail: localReading, kind: topic)
+            let prompt = context.kind.prompt
+            #expect(prompt.contains("a common mistake when interpreting them"))
+            #expect(!prompt.contains(context.detail))
+            #expect(!prompt.contains(context.title))
+            #expect(!prompt.contains(topic.policy))
+        }
+    }
 }

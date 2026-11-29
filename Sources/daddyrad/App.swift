@@ -275,6 +275,8 @@ struct DaddyradApp: App {
 struct Shell: View {
     let sessions: Sessions
     @ObservedObject var nav: Navigation
+    @State private var explanation: CodexWorkspaceExplanation?
+
     var body: some View {
         HSplitView {
             WorkspaceSidebar(nav: nav)
@@ -288,6 +290,7 @@ struct Shell: View {
             }
             .background(Color(white: 0.08))
         }
+        .sheet(item: $explanation) { $0 }
         .background(WindowChrome())
         .ignoresSafeArea(.container, edges: .top)
     }
@@ -295,16 +298,27 @@ struct Shell: View {
     @ViewBuilder
     private var workspaceContent: some View {
         switch nav.selected.workspace {
-        case .overview: MacOverview(sessions: sessions)
-        case .storage: StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
+        case .overview:
+            MacOverview(sessions: sessions) { explain(.macHealth, $0) }
+        case .storage:
+            StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
         case .performance:
             PerformanceWorkspaceView(session: sessions.performance,
-                route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits) { nav.open(.performance, $0.rawValue) }
+                route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits,
+                onExplain: { explain(.performance, $0) }) { nav.open(.performance, $0.rawValue) }
         case .agents:
-            ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage) { nav.open(.agents, $0.rawValue) }
-        case .browser: BrowserWorkspaceView(route: nav.selected.key) { nav.open(.browser, $0) }
-        case .network: NetworkView()
+            ContextWorkspaceView(session: sessions.context, route: ContextRoute(rawValue: nav.selected.key) ?? .usage,
+                onExplain: { explain(.usage, $0) }) { nav.open(.agents, $0.rawValue) }
+        case .browser:
+            BrowserWorkspaceView(route: nav.selected.key,
+                onExplainProtection: { explain(.protection, $0) }) { nav.open(.browser, $0) }
+        case .network:
+            NetworkView { explain(.network, $0) }
         }
+    }
+
+    private func explain(_ topic: CodexWorkspaceExplanation.Topic, _ reading: String) {
+        explanation = CodexWorkspaceExplanation(topic, reading: reading)
     }
 }
 

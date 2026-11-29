@@ -3,7 +3,19 @@ import BrowserCore
 import SwiftUI
 import SaaSMakerUI
 
+private struct ExplainBrowserProtectionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var explainBrowserProtection: (@MainActor (String) -> Void)? {
+        get { self[ExplainBrowserProtectionKey.self] }
+        set { self[ExplainBrowserProtectionKey.self] = newValue }
+    }
+}
+
 struct BlockingView: View {
+    @Environment(\.explainBrowserProtection) private var onExplain
     private enum RuleEditor: Identifiable, Hashable {
         case newSchedule, schedule(ScheduledSiteBlock), website(BlockingHostname)
         var id: Self { self }
@@ -170,6 +182,11 @@ struct BlockingView: View {
                         .disabled(controller.busy || !controller.ready)
                 }
                 Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
+                if let onExplain {
+                    Button("Explain protection", systemImage: "sparkle") {
+                        onExplain(controller.status)
+                    }
+                }
             }
             if !controller.extensionBundled {
                 Text("Rules are saved locally. This build needs the signed network filter before it can block connections.")

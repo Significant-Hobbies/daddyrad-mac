@@ -65,15 +65,18 @@ public struct ContextWorkspaceView: View {
     private let route: ContextRoute
 
     private let onNavigate: (ContextRoute) -> Void
+    private let onExplain: ((String) -> Void)?
 
-    public init(session: ContextWorkspaceSession, route: ContextRoute, onNavigate: @escaping (ContextRoute) -> Void = { _ in }) {
+    public init(session: ContextWorkspaceSession, route: ContextRoute, onExplain: ((String) -> Void)? = nil,
+                onNavigate: @escaping (ContextRoute) -> Void = { _ in }) {
         self.onNavigate = onNavigate
+        self.onExplain = onExplain
         self.session = session
         self.route = route
     }
 
     public var body: some View {
-        RootView(refreshOnAppear: false, embedded: true)
+        RootView(refreshOnAppear: false, embedded: true, onExplainUsage: onExplain)
             .safeAreaInset(edge: .top) {
                 if showFolderNotice && (route == .skills || route == .files) {
                     HStack {

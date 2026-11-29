@@ -6,6 +6,7 @@ import SwiftUI
 struct ResourceLeadersView: View {
     @ObservedObject var model: LiveViewModel
     var onDone: (() -> Void)? = nil
+    var onExplain: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var leaders: LiveViewModel.ResourceLeaders?
     @State private var outcome: String?
@@ -18,6 +19,17 @@ struct ResourceLeadersView: View {
             HStack {
                 Text("CPU & RAM culprits").font(.title2.bold())
                 Spacer()
+                if let onExplain {
+                    Button("Explain CPU & RAM", systemImage: "sparkle") {
+                        guard let leaders else {
+                            onExplain("No current workload sample is available.")
+                            return
+                        }
+                        let cpu = leaders.cpu.first.map { String(format: "Highest listed CPU use: %.2f cores.", $0.cpuCores) }
+                        let memory = leaders.memory.first.map { "Largest listed resident memory: \(LiveViewModel.bytes($0.memoryBytes))." }
+                        onExplain((["Memory pressure: \(leaders.pressure)."] + [cpu, memory].compactMap { $0 }).joined(separator: " "))
+                    }
+                }
                 Button("Done") { if let onDone { onDone() } else { dismiss() } }.keyboardShortcut(.cancelAction)
             }
             if let leaders {

@@ -8,6 +8,7 @@ struct RootView: View {
     /// Disable automatic refresh for a supplied, already-loaded preview model.
     var refreshOnAppear = true
     var embedded = false
+    var onExplainUsage: ((String) -> Void)? = nil
 
     /// Supplied only by the isolated native review host.
     var memorySnapshot: MemoryInventory?
@@ -65,7 +66,7 @@ struct RootView: View {
                                 SourcesHubView()
                             } else {
                                 switch model.section ?? .overview {
-                                case .overview: LiveRunsView()
+                                case .overview: LiveRunsView(onExplain: onExplainUsage)
                                 case .skills: SkillsLedgerView()
                                 case .memory: MemoryLibraryView(snapshot: memorySnapshot, manager: memoryManager, initialSelection: memorySelection)
                                 case .projects: ProjectsContextView()
@@ -193,7 +194,8 @@ struct ScreenHeader: View {
 }
 
 struct LiveRunsView: View {
-    var body: some View { FocusDeskView() }
+    var onExplain: ((String) -> Void)? = nil
+    var body: some View { FocusDeskView(onExplain: onExplain) }
 }
 
 struct SourcesHubView: View {

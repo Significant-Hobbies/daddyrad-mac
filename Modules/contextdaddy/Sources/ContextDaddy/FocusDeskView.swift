@@ -4,6 +4,7 @@ import SwiftUI
 
 struct FocusDeskView: View {
     @Environment(ContextDaddyModel.self) private var model
+    private let onExplain: ((String) -> Void)?
     @State private var showModels = false
     @State private var showProjects = false
     @State private var showAllProjects = false
@@ -15,6 +16,10 @@ struct FocusDeskView: View {
     /// The visible page size, read from the scroll view itself so content never
     /// lays out wider than the area that can show it.
     @State private var pageSize = CGSize(width: 1000, height: 800)
+
+    init(onExplain: ((String) -> Void)? = nil) {
+        self.onExplain = onExplain
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -50,7 +55,20 @@ struct FocusDeskView: View {
                     compact: compact
                 )
 
-                UsageAllowanceView(stacked: narrowFilters, sideBySide: pageSize.width >= 680)
+                VStack(alignment: .leading, spacing: 10) {
+                    if let onExplain {
+                        Button("Explain agent usage", systemImage: "sparkle") {
+                            let reading = if let dashboard, dashboard.sessionCount > 0 {
+                                "\(dashboard.sessionCount.formatted()) indexed local sessions in this view. Check the displayed provider allowances for remaining usage."
+                            } else {
+                                "No session detail is available in this view. Provider allowances are checked separately."
+                            }
+                            onExplain(reading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    UsageAllowanceView(stacked: narrowFilters, sideBySide: pageSize.width >= 680)
+                }
                 UnifiedUsageHistoryView()
 
                 Button {

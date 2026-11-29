@@ -14,6 +14,11 @@ struct StorageFindingExplanation: Identifiable, Sendable {
         case dependencies = "installed project dependencies"
         case cache = "a generated application or developer cache"
         case unknown = "a local storage finding without a confirmed purpose"
+        case macHealth = "a Mac health overview showing startup disk capacity, CPU load, and memory pressure"
+        case performance = "a macOS workload ranking by CPU cores and resident memory"
+        case network = "a Mac Wi-Fi monitor showing link rate, signal-to-noise ratio, and a separate internet speed test"
+        case usage = "coding-agent provider allowances and locally recorded token usage"
+        case protection = "macOS website blocking with a network filter, protected rules, schedules, and a connection check"
 
         var policy: String {
             switch self {
@@ -26,14 +31,28 @@ struct StorageFindingExplanation: Identifiable, Sendable {
             case .dependencies: "Check whether the project is active and whether its lockfile can restore the dependencies."
             case .cache: "Apps or tools may need to download or rebuild this data. Keep it while the tool is actively using it."
             case .unknown: "Inspect the item before deciding whether to remove it."
+            case .macHealth: "Compare readings while the problem is happening. Use Storage to find reclaimable space and Performance to measure a slowdown."
+            case .performance: "A brief CPU spike can be normal. Compare samples and look at memory pressure before stopping an app. Save work first."
+            case .network: "The link rate describes the connection from your Mac to the access point. Use the separate internet speed test for throughput beyond it."
+            case .usage: "Use the provider’s allowance to check what remains. Local usage covers the agents and sessions this Mac could read."
+            case .protection: "Run Check protection for a fresh connection test. The saved rules and filter status alone cannot confirm the result for every website."
+            }
+        }
+
+        private var question: String {
+            switch self {
+            case .macHealth, .performance, .network, .usage, .protection:
+                "Explain the readings and a common mistake when interpreting them."
+            default:
+                "Explain what usually uses this item and what removing it would affect."
             }
         }
 
         var prompt: String {
             """
-            Explain this macOS storage category in plain English: \(rawValue).
+            Explain this topic in plain English: \(rawValue).
             This is generic guidance. You have no evidence from the user's computer.
-            Explain what usually uses it and what clearing it would affect. Limit each field to 160 characters.
+            \(question) Limit each field to 160 characters.
             Give context only, in plain sentences without Markdown. Leave recommendations to the app.
             Do not invoke tools, name command-line subcommands, give deletion instructions,
             claim the item is safe to remove, or estimate how many bytes could be freed.
@@ -42,7 +61,7 @@ struct StorageFindingExplanation: Identifiable, Sendable {
     }
 
     let title: String
-    let bytes: Int64
+    let bytes: Int64?
     let detail: String
     let kind: Kind
     let id = UUID()
@@ -98,12 +117,14 @@ struct StorageFindingExplanationSheet: View {
                 Text(finding.title).font(.title2.weight(.semibold))
                     .lineLimit(2).truncationMode(.middle)
                 Spacer()
-                Text(DiskFormat.bytes(finding.bytes)).monospacedDigit().fontWeight(.medium)
+                if let bytes = finding.bytes {
+                    Text(DiskFormat.bytes(bytes)).monospacedDigit().fontWeight(.medium)
+                }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     section("On this Mac", finding.detail)
-                    section("Before you clean", finding.kind.policy)
+                    section(finding.bytes == nil ? "What to check" : "Before you clean", finding.kind.policy)
                     Divider()
                     if let answer {
                         section("Codex explanation · general context", answer.purpose + "\n\n" + answer.consequence)
@@ -117,7 +138,7 @@ struct StorageFindingExplanationSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
-                Text("Codex receives the item category. Your paths and file contents stay on this Mac.")
+                Text("Codex receives the topic. The readings and personal data shown here stay on this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 12)
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -145,4 +166,31 @@ struct StorageFindingExplanationSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
+
+/// The host can show the same explanation sheet without handing its readings to Codex.
+public struct CodexWorkspaceExplanation: View, Identifiable {
+    public enum Topic {
+        case macHealth, performance, network, usage, protection
+
+        fileprivate var presentation: (title: String, kind: StorageFindingExplanation.Kind) {
+            switch self {
+            case .macHealth: ("Mac health", .macHealth)
+            case .performance: ("CPU and memory measurements", .performance)
+            case .network: ("Wi-Fi readings", .network)
+            case .usage: ("Agent usage and allowances", .usage)
+            case .protection: ("Browser protection", .protection)
+            }
+        }
+    }
+
+    private let finding: StorageFindingExplanation
+    public var id: UUID { finding.id }
+
+    public init(_ topic: Topic, reading: String) {
+        let presentation = topic.presentation
+        finding = StorageFindingExplanation(title: presentation.title, bytes: nil, detail: reading, kind: presentation.kind)
+    }
+
+    public var body: some View { StorageFindingExplanationSheet(finding: finding) }
 }

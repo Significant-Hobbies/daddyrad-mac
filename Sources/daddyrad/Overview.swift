@@ -1,25 +1,38 @@
 import AppKit
 import StorageWorkspaceKit
 import PerformanceWorkspaceKit
+import SaaSMakerUI
 import SwiftUI
 
 struct MacOverview: View {
     let sessions: Sessions
     @ObservedObject private var storage: StorageWorkspaceSession
+    private let onExplain: ((String) -> Void)?
     @State private var capacity: StorageWorkspaceCapacity?
     @State private var readDate: Date?
     @State private var reading = false
     private static let artwork = Bundle.module.url(forResource: "Review", withExtension: "png").flatMap(NSImage.init(contentsOf:))
 
-    init(sessions: Sessions) {
+    init(sessions: Sessions, onExplain: ((String) -> Void)? = nil) {
         self.sessions = sessions
+        self.onExplain = onExplain
         _storage = ObservedObject(wrappedValue: sessions.storage)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Mac overview").font(.system(size: 30, weight: .semibold)).tracking(-1)
+                HStack {
+                    Text("Mac overview").font(.system(size: 30, weight: .semibold)).tracking(-1)
+                    Spacer()
+                    if let onExplain {
+                        Button("Explain Mac health", systemImage: "sparkle") {
+                            let reading = capacity.map { "\(format($0.freeBytes)) free on the startup disk out of \(format($0.totalBytes))." }
+                            onExplain(reading ?? "Startup disk capacity is unavailable.")
+                        }
+                        .buttonStyle(SMMacButtonStyle(.secondary))
+                    }
+                }
                 HStack(alignment: .top, spacing: 22) {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack {
