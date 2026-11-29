@@ -317,6 +317,7 @@ struct FileTypeStats: Sendable {
             task?.cancel()
             discoveryID = nil
             searchingForMoreCleanup = false
+            culpritScanStage = nil
             busy = false
         }
         excludedFolders = current
@@ -1007,6 +1008,7 @@ struct FileTypeStats: Sendable {
     private var discoveryID: UUID?
     var measuringCulprits: Bool { discoveryID != nil && isFindingStorageCulprits }
     @Published private(set) var searchingForMoreCleanup = false
+    @Published private(set) var culpritScanStage: CulpritScanStage?
 
     var canEditCleanupReview: Bool {
         canStartDeveloperCleanup || (measuringCulprits && busy && !moves.busy && moves.plan == nil
@@ -1020,6 +1022,7 @@ struct FileTypeStats: Sendable {
         task?.cancel()
         discoveryID = nil
         searchingForMoreCleanup = false
+        culpritScanStage = nil
         busy = false
         progress = "Reviewing measured items"
     }
@@ -1121,7 +1124,8 @@ struct FileTypeStats: Sendable {
         }
         developerCleanupError = nil
         busy = true
-        progress = cacheHome != nil ? "Measuring package caches and project dependencies…" : "Finding developer files in \(roots.count) \(roots.count == 1 ? "folder" : "folders")…"
+        culpritScanStage = cacheHome == nil ? nil : .caches
+        progress = culpritScanStage?.detail ?? "Finding developer files in \(roots.count) \(roots.count == 1 ? "folder" : "folders")…"
         let exclusions = excludedFolders
         let planner = developerCleanupPlanner
         let quickPlanner = quickProjectPlanner
@@ -1132,6 +1136,7 @@ struct FileTypeStats: Sendable {
                 if discoveryID == runID {
                     busy = false
                     searchingForMoreCleanup = false
+                    culpritScanStage = nil
                     discoveryID = nil
                 }
             }
@@ -1156,6 +1161,7 @@ struct FileTypeStats: Sendable {
                 if !initial.items.isEmpty {
                     await showInitialCleanupReview(initial, runID: runID)
                 }
+                await updateCulpritScanStage(.projects, runID: runID)
                 let npm = try await npmPlan
                 let early = npm.reclaimable(on: device, caches: caches, exclusions: exclusions)
                 if !npm.items.isEmpty { await showInitialCleanupReview(early, runID: runID) }
@@ -1195,6 +1201,7 @@ struct FileTypeStats: Sendable {
                 let candidates = measured.idleWorktrees.filter { $0.device == device && FleetManagedCheckout.manages($0.url) }
                 if !candidates.isEmpty {
                     await showInitialCleanupReview(measured, runID: runID)
+                    await updateCulpritScanStage(.worktrees(checked: 0, total: candidates.count), runID: runID)
                     var checkedWorktrees: [FleetManagedCheckout.Preview] = []
                     var next = candidates.makeIterator()
                     try await withThrowingTaskGroup(of: FleetManagedCheckout.Preview?.self) { group in
@@ -1208,6 +1215,7 @@ struct FileTypeStats: Sendable {
                         var checked = 0
                         var published = 0
                         var lastUpdate = ContinuousClock.now
+                        let progressStride = max(1, candidates.count / 100)
                         for try await result in group {
                             try Task.checkCancellation()
                             checked += 1
@@ -1218,8 +1226,8 @@ struct FileTypeStats: Sendable {
                                 published = checkedWorktrees.count
                                 lastUpdate = .now
                             }
-                            if checked == 1 || checked.isMultiple(of: 10) {
-                                await updateWorktreeProgress(checked: checked, total: candidates.count, runID: runID)
+                            if checked == 1 || checked == candidates.count || checked.isMultiple(of: progressStride) {
+                                await updateCulpritScanStage(.worktrees(checked: checked, total: candidates.count), runID: runID)
                             }
                             if let candidate = next.next() { inspect(candidate) }
                         }
@@ -1250,16 +1258,16 @@ struct FileTypeStats: Sendable {
         developerCleanupError = [developerCleanupError, detail].compactMap { $0 }.joined(separator: "\n")
     }
 
-    private func updateWorktreeProgress(checked: Int, total: Int, runID: UUID) {
-        guard discoveryID == runID else { return }
-        progress = "Checked \(checked) of \(total) retired worktrees"
+    private func updateCulpritScanStage(_ stage: CulpritScanStage, runID: UUID) {
+        guard discoveryID == runID, task?.isCancelled == false else { return }
+        culpritScanStage = stage
+        progress = stage.detail
     }
 
     private func showInitialCleanupReview(_ plan: DeveloperCleanupReview, runID: UUID) {
         guard discoveryID == runID, task?.isCancelled == false else { return }
         developerCleanupPlan = plan
         searchingForMoreCleanup = true
-        progress = "Searching project folders for more space…"
     }
 
     func confirmDeveloperCleanup(planID: UUID, ids: Set<DeveloperCleanupReview.Item.ID>, permanently: Bool) {

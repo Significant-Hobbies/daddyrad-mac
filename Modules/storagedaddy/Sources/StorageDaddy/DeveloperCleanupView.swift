@@ -225,17 +225,13 @@ struct DeveloperCleanupView: View {
                     }
                 }
             } else {
-                if scope.cancelled {
+                if let stage = model.culpritScanStage {
+                    CulpritScanStatus(stage: stage, stopping: scope.cancelled, stop: model.cancel)
+                } else if scope.cancelled {
                     Text("Scan stopped. Only items measured before cancellation are shown.")
                         .font(.callout).foregroundStyle(Tints.secondaryText)
-                }
-                if !model.busy && !scope.cancelled && (measuringLargeItems || inventory == nil) {
-                    HStack {
-                        ProgressView().controlSize(.small).tint(Tints.cyan)
-                        Text("Checking large files…")
-                        Button("Cancel", action: model.cancelCulpritInventory)
-                    }
-                        .font(.callout).foregroundStyle(Tints.secondaryText)
+                } else if !model.busy && (measuringLargeItems || inventory == nil) {
+                    CulpritScanStatus(stage: .largeFiles, stopping: false, stop: model.cancelCulpritInventory)
                 }
                 if limitedAccess || scanIncomplete {
                     HStack(spacing: 8) {

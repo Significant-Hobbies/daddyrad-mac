@@ -27,7 +27,20 @@ struct ExplorerView: View {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if !embedded || (m.workspace == .explore && m.scan != nil) { scopeBar }
-                    if m.busy { HStack { ProgressView().controlSize(.small).tint(Tints.cyan); Text(m.progress).lineLimit(1); Spacer(); Button("cancel") { m.cancel() }.accessibilityLabel("Cancel") }.padding(12).background(AppColors.canvas) }
+                    if let stage = m.culpritScanStage {
+                        if m.workspace != .cleanup {
+                            CulpritScanStatus(stage: stage, stopping: m.culpritInventoryCancelled,
+                                             openResults: { m.workspace = .cleanup }, stop: m.cancel)
+                                .padding(.horizontal, 28).padding(.vertical, 16)
+                        }
+                    } else if m.busy {
+                        HStack {
+                            ProgressView().controlSize(.small).tint(Tints.cyan)
+                            Text(m.progress).lineLimit(1)
+                            Spacer()
+                            Button("cancel", action: m.cancel).accessibilityLabel("Cancel")
+                        }.padding(12).background(AppColors.canvas)
+                    }
                     if !m.busy, m.exclusionResultsStale {
                         HStack {
                             Label("Exclusions changed. Rescan to update these results.", systemImage: "folder.badge.minus")

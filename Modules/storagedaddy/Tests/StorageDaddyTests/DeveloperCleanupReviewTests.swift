@@ -293,8 +293,10 @@ struct DeveloperCleanupReviewTests {
         })
         let capacity = try #require(StartupCapacity(total: 100, available: 50))
         model.openSpaceTarget(capacity, home: home)
+        #expect(model.culpritScanStage == .caches)
         let scan = Task { await model.waitForCurrentStorageOperation() }
-        for _ in 0..<200 where !model.searchingForMoreCleanup { try await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<200 where model.culpritScanStage != .projects { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(model.culpritScanStage == .projects)
         let firstPlan = try #require(model.developerCleanupPlan)
         #expect(model.searchingForMoreCleanup && model.canEditCleanupReview)
         let projects = home.appendingPathComponent("Projects")
@@ -322,6 +324,7 @@ struct DeveloperCleanupReviewTests {
         #expect(model.developerCleanupPlan?.id == initial.id)
         #expect(model.developerCleanupOutcome?.deleted == selected)
         #expect(!model.searchingForMoreCleanup && !model.busy)
+        #expect(model.culpritScanStage == nil)
         #expect(fm.fileExists(atPath: home.appendingPathComponent("confirmed").path))
     }
 
