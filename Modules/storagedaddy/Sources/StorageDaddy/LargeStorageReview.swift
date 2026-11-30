@@ -47,6 +47,12 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 do { return Inventory(entries: try await discover(home: home, exclusions: exclusions)) }
                 catch { return Inventory(errors: ["Large files: " + error.localizedDescription]) }
             }
+            if home.resolvingSymlinksInPath() == FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath() {
+                group.addTask {
+                    let scratch = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+                    return Inventory(entries: previousReleaseBuilds(in: scratch, onVolume: home, exclusions: exclusions))
+                }
+            }
             group.addTask {
                 do {
                     let machines = try LumeVMReview.discover(home: home, exclusions: exclusions)
@@ -156,6 +162,63 @@ struct LargeStorageEntry: Identifiable, Sendable {
             if bytes >= 100_000_000 { entries.append(Self(url: url, title: title, explanation: detail, bytes: bytes, knownKind: kind)) }
         }
         return entries.sorted { $0.bytes > $1.bytes }
+    }
+
+    /// Release scripts keep timestamped copies of the prior build alongside the current one.
+    /// Measure recognized copies together and hand inspection to the existing Disk Explorer.
+    static func previousReleaseBuilds(in scratch: URL, onVolume volume: URL, exclusions: [String],
+                                      minimumBytes: Int64 = 1_000_000_000) -> [Self] {
+        let fm = FileManager.default
+        var volumeInfo = stat()
+        guard lstat(volume.path, &volumeInfo) == 0 else { return [] }
+        let policy = FolderExclusions(paths: exclusions)
+
+        func physical(_ url: URL, type: mode_t) -> Bool {
+            var info = stat()
+            return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == type &&
+                info.st_dev == volumeInfo.st_dev && info.st_uid == getuid() &&
+                url.resolvingSymlinksInPath().path == url.path && !policy.contains(url.path)
+        }
+
+        func folders(_ root: URL) -> [URL] {
+            ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+                .filter { physical($0, type: S_IFDIR) }
+        }
+
+        guard !policy.contains(scratch.path), scratch.resolvingSymlinksInPath().path == scratch.path else { return [] }
+        var findings: [Self] = []
+        for project in folders(scratch) {
+            if Task.isCancelled { return [] }
+            let build = project.appendingPathComponent("build", isDirectory: true)
+            guard physical(build, type: S_IFDIR) else { continue }
+            let backups = folders(build).filter { folder in
+                guard folder.lastPathComponent.wholeMatch(of: /release-mac\.previous-[0-9]{8}T[0-9]{6}Z/) != nil,
+                      !policy.blocksCleanup(folder) else { return false }
+                let derivedData = folder.appendingPathComponent("dd/info.plist")
+                return physical(derivedData, type: S_IFREG) || folders(folder).contains {
+                    $0.pathExtension == "xcarchive" && physical($0.appendingPathComponent("Info.plist"), type: S_IFREG)
+                }
+            }
+            guard !backups.isEmpty,
+                  let size = try? PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/du"),
+                    arguments: ["-skx"] + backups.map(\.path), directory: scratch, timeout: 15,
+                    requireCompleteOutput: true), size.status == 0 else { continue }
+            let lines = size.output.split(separator: "\n")
+            let sizes = lines.compactMap { $0.split(separator: "\t", maxSplits: 1).first.flatMap { Int64($0) } }
+            guard sizes.count == lines.count, lines.count == backups.count else { continue }
+            var total: Int64 = 0
+            for size in sizes {
+                guard size >= 0, size <= (Int64.max - total) / 1024 else { total = 0; break }
+                total += size * 1024
+            }
+            guard total >= minimumBytes else { continue }
+            let count = backups.count.formatted()
+            let builds = backups.count == 1 ? "previous build" : "previous builds"
+            findings.append(Self(url: build, title: "Previous macOS builds · " + project.lastPathComponent,
+                explanation: "\(count) \(builds) on disk. Keep any backups you still need for rollback.",
+                bytes: total, knownKind: .releaseBuild))
+        }
+        return findings
     }
 }
 

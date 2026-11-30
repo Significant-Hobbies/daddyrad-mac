@@ -7,6 +7,7 @@ struct StorageFindingExplanation: Identifiable, Sendable {
         case uv = "uv's Python package cache"
         case history = "local application history or snapshots"
         case backup = "local backups for recovery or rollback"
+        case releaseBuild = "previous macOS release builds"
         case model = "a downloaded on-device model"
         case file = "a personal or project file whose purpose is unknown"
         case vm = "a stopped local virtual machine with guest files and tools"
@@ -23,7 +24,7 @@ struct StorageFindingExplanation: Identifiable, Sendable {
         var policy: String {
             switch self {
             case .uv: "Use uv’s cache controls and keep the folder itself. Check for environments that link to it. Shared blocks can reduce the space reclaimed."
-            case .history, .backup: "Keep anything you still need for history, undo, or recovery."
+            case .history, .backup, .releaseBuild: "Keep anything you still need for history, undo, or recovery."
             case .model: "The app may need to download the model again to restore the feature."
             case .file: "Verify the file’s contents and whether you still need it. Moving it to Trash preserves a recovery path until Trash is emptied."
             case .vm: "A separate VM review is required. Deleting the VM removes the files and tools inside it."
