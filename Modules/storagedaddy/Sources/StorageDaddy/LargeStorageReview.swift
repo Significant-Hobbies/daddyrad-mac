@@ -47,7 +47,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 do { return Inventory(entries: try await discover(home: home, exclusions: exclusions)) }
                 catch { return Inventory(errors: ["Large files: " + error.localizedDescription]) }
             }
-            if home.resolvingSymlinksInPath() == FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath() {
+            if home.resolvingSymlinksInPath().path == FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path {
                 group.addTask {
                     let scratch = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
                     return Inventory(entries: previousReleaseBuilds(in: scratch, onVolume: home, exclusions: exclusions))
@@ -166,18 +166,25 @@ struct LargeStorageEntry: Identifiable, Sendable {
 
     /// Release scripts keep timestamped copies of the prior build alongside the current one.
     /// Measure recognized copies together and hand inspection to the existing Disk Explorer.
-    static func previousReleaseBuilds(in scratch: URL, onVolume volume: URL, exclusions: [String],
+    static func previousReleaseBuilds(in root: URL, onVolume volume: URL, exclusions: [String],
                                       minimumBytes: Int64 = 1_000_000_000) -> [Self] {
         let fm = FileManager.default
         var volumeInfo = stat()
         guard lstat(volume.path, &volumeInfo) == 0 else { return [] }
         let policy = FolderExclusions(paths: exclusions)
 
+        // Foundation can spell the same physical directory as /tmp or /private/tmp.
+        func physicalPath(_ url: URL) -> String? {
+            guard let path = realpath(url.path, nil) else { return nil }
+            defer { free(path) }
+            return String(cString: path)
+        }
+
         func physical(_ url: URL, type: mode_t) -> Bool {
             var info = stat()
             return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == type &&
                 info.st_dev == volumeInfo.st_dev && info.st_uid == getuid() &&
-                url.resolvingSymlinksInPath().path == url.path && !policy.contains(url.path)
+                physicalPath(url) == url.path && !policy.contains(url.path)
         }
 
         func folders(_ root: URL) -> [URL] {
@@ -185,7 +192,8 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 .filter { physical($0, type: S_IFDIR) }
         }
 
-        guard !policy.contains(scratch.path), scratch.resolvingSymlinksInPath().path == scratch.path else { return [] }
+        guard let rootPath = physicalPath(root), !policy.contains(root.path), !policy.contains(rootPath) else { return [] }
+        let scratch = URL(fileURLWithPath: rootPath, isDirectory: true)
         var findings: [Self] = []
         for project in folders(scratch) {
             if Task.isCancelled { return [] }

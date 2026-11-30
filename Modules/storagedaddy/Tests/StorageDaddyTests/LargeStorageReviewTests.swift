@@ -29,7 +29,7 @@ struct LargeStorageReviewTests {
 
         let first = try #require(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch, exclusions: [],
                                                                      minimumBytes: 1).first)
-        #expect(first.url == build)
+        #expect(first.url.resolvingSymlinksInPath() == build.resolvingSymlinksInPath())
         #expect(first.knownKind == .releaseBuild && first.ordinaryFile == nil && first.vm == nil)
         #expect(first.explanation.hasPrefix("2 previous builds"))
         let remaining = try #require(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
