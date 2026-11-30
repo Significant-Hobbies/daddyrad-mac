@@ -92,9 +92,9 @@ public actor GitWorktreeManager {
         self.activeUse = activeUse ?? { try CleanupActiveUse.validate(urls: $0) }
     }
 
-    public static func discover(in scan: ScanResult) throws -> [GitWorktreeCandidate] {
+    public static func discover(in scan: ScanResult, linkedOnly: Bool = false) throws -> [GitWorktreeCandidate] {
         var roots = Set<Int>(), result: [GitWorktreeCandidate] = []
-        for node in scan.nodes where node.name == ".git" {
+        for node in scan.nodes where node.name == ".git" && (!linkedOnly || !node.isDirectory) {
             try Task.checkCancellation()
             guard !node.isSymlink, let parent = node.parent, scan.nodes.indices.contains(parent),
                   scan.nodes[parent].isDirectory, !scan.nodes[parent].isSymlink, roots.insert(parent).inserted else { continue }

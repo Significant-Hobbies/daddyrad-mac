@@ -125,12 +125,12 @@ struct DeveloperCleanupReviewTests {
         try bytes.write(to: archive)
         var moved = false
         await #expect(throws: (any Error).self) {
-            try await model.trashLargeFile(second) { _ in moved = true; return nil }
+            try await model.trashLargeItem(second) { _ in moved = true; return nil }
         }
         #expect(!moved)
         #expect(try Data(contentsOf: archive) == bytes)
         let recovered = temporaryTrash.appendingPathComponent(recording.lastPathComponent)
-        try await model.trashLargeFile(first) { url in
+        try await model.trashLargeItem(first) { url in
             try fm.moveItem(at: url, to: recovered)
             return recovered
         }
@@ -323,7 +323,7 @@ struct DeveloperCleanupReviewTests {
             volume: home, minimumBytes: 4096).entries.first)
         let destination = home.appendingPathComponent("reviewed-demo.zip")
         let searchID = model.culpritSearchID
-        try await model.trashLargeFile(reviewed) { url in
+        try await model.trashLargeItem(reviewed) { url in
             try fm.moveItem(at: url, to: destination)
             return destination
         }

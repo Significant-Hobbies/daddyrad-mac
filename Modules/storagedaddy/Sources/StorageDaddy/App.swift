@@ -1005,14 +1005,29 @@ struct FileTypeStats: Sendable {
         return after.available - before.available
     }
 
-    private var largeFileCheck: Task<Void, Error>?
+    private var largeItemCheck: Task<Void, Error>?
+    @Published private(set) var cleanedWorktreePaths: Set<String> = []
+    var worktreeRemovalTask: Task<Void, Never>?
 
-    func trashLargeFile(_ entry: LargeStorageEntry, moveToTrash: (URL) throws -> URL? = { url in
+    func noteRemovedWorktrees(_ paths: Set<String>) {
+        guard !paths.isEmpty else { return }
+        cleanedWorktreePaths.formUnion(paths)
+        omitCleanedLocations(paths)
+    }
+
+    func omitCleanedLocations(_ paths: Set<String>) {
+        guard !paths.isEmpty else { return }
+        developerCleanupPlan = developerCleanupPlan?.omittingRemovedLocations(paths)
+        culpritInventory?.entries.removeAll { paths.contains($0.id) }
+        dashboard.refresh()
+    }
+
+    func trashLargeItem(_ entry: LargeStorageEntry, moveToTrash: (URL) throws -> URL? = { url in
         var destination: NSURL?
         try FileManager.default.trashItem(at: url, resultingItemURL: &destination)
         return destination as URL?
     }) async throws {
-        guard isFindingStorageCulprits, workspace == .cleanup, let file = entry.ordinaryFile,
+        guard isFindingStorageCulprits, workspace == .cleanup, let file = entry.ordinaryFile ?? entry.releaseFolder,
               storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else {
             throw CocoaError(.userCancelled)
         }
@@ -1020,11 +1035,30 @@ struct FileTypeStats: Sendable {
         freezeCleanupReview()
         busy = true
         progress = "Checking " + entry.title
-        let check = Task.detached(priority: .userInitiated) { try CleanupActiveUse.validateCacheIsIdle(entry.url) }
-        largeFileCheck = check
+        let exclusions = currentExcludedFolders
+        let check = Task.detached(priority: .userInitiated) {
+            if entry.releaseFolder != nil {
+                guard !FolderExclusions(paths: exclusions).blocksCleanup(entry.url) else {
+                    throw CleanupPreflightError.excludedFolder(entry.url.path)
+                }
+                try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
+                let siblings = try FileManager.default.contentsOfDirectory(at: file.root, includingPropertiesForKeys: nil)
+                    .filter { $0.lastPathComponent != entry.url.lastPathComponent }.map(\.path)
+                var scan = try await DiskScanner.scan(root: file.root, excludedFolders: exclusions + siblings)
+                scan.rootPath = file.root.path
+                guard let node = scan.nodes.first(where: { $0.parent == 0 && $0.name == file.node.name }),
+                      node.isDirectory, node.isScanIncomplete != true else {
+                    throw CleanupPreflightError.changedRecord(path: entry.url.path)
+                }
+                try await CleanupPreflight.validate(ids: [node.id], in: scan, excludedFolders: exclusions)
+            } else {
+                try CleanupActiveUse.validateCacheIsIdle(entry.url)
+            }
+        }
+        largeItemCheck = check
         defer {
             busy = false
-            largeFileCheck = nil
+            largeItemCheck = nil
             if resumeDiscovery, !check.isCancelled, workspace == .cleanup, let home = culpritSearchHome {
                 openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
             }
@@ -1039,10 +1073,10 @@ struct FileTypeStats: Sendable {
             }
             try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
             if let destination = try moveToTrash(entry.url) { lastTrashedURLs.append(destination) }
+            omitCleanedLocations([entry.id])
             progress = entry.title + " moved to Trash"
-            dashboard.refresh()
         } catch {
-            progress = "File kept · " + error.localizedDescription
+            progress = "Item kept · " + error.localizedDescription
             throw error
         }
     }
@@ -1534,7 +1568,7 @@ struct FileTypeStats: Sendable {
                 analysisElapsed = Double(readyTime.seconds) + Double(readyTime.attoseconds) / 1e18
                 didPublish = true
                 if result.nodes.count > 1 || result.skipped == 0 { cleanupRefreshPaths.removeAll { $0 == result.rootPath } }
-                self.scan = result; exclusionResultsStale = false; quickWinNodes = summary.0; appNodes = summary.1; fileCount = summary.2; focus = 0; selected = nil
+                self.scan = result; cleanedWorktreePaths.removeAll(); exclusionResultsStale = false; quickWinNodes = summary.0; appNodes = summary.1; fileCount = summary.2; focus = 0; selected = nil
                 if let path = priorFocusPath, path != result.rootPath {
                     focus = result.nodes.first { $0.name == URL(fileURLWithPath: path).lastPathComponent && result.url(for: $0.id).path == path }?.id ?? 0
                 }
@@ -1607,7 +1641,8 @@ struct FileTypeStats: Sendable {
 
     func cancel() {
         if measuringCulprits { cancelCulpritInventory() }
-        largeFileCheck?.cancel()
+        largeItemCheck?.cancel()
+        worktreeRemovalTask?.cancel()
         cacheCommandTask?.cancel()
         savedScanTask?.cancel()
         task?.cancel()
@@ -2269,7 +2304,8 @@ extension ExplorerModel {
         if duplicatesLoading || appDataReviewLoading || projectReviewStatus == .loading || projectDependenciesBusy || ageRefreshing { return "A storage analysis is in progress." }
         if folderExplanation != nil { return "A folder explanation is open." }
         if agentAccess.waitingReviewCount > 0 || !agentAccess.pairings.isEmpty { return "An agent request is waiting for review." }
-        if NSApplication.shared.modalWindow != nil || NSApplication.shared.windows.contains(where: {
+        if let modal = NSApplication.shared.modalWindow, modal !== allowingAttachedSheet { return "A dialog or review sheet is open." }
+        if NSApplication.shared.windows.contains(where: {
             guard let sheet = $0.attachedSheet else { return false }
             return sheet !== allowingAttachedSheet
         }) { return "A dialog or review sheet is open." }
