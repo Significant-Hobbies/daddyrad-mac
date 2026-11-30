@@ -2304,7 +2304,8 @@ extension ExplorerModel {
         if duplicatesLoading || appDataReviewLoading || projectReviewStatus == .loading || projectDependenciesBusy || ageRefreshing { return "A storage analysis is in progress." }
         if folderExplanation != nil { return "A folder explanation is open." }
         if agentAccess.waitingReviewCount > 0 || !agentAccess.pairings.isEmpty { return "An agent request is waiting for review." }
-        if NSApplication.shared.modalWindow != nil || NSApplication.shared.windows.contains(where: {
+        if let modal = NSApplication.shared.modalWindow, modal !== allowingAttachedSheet { return "A dialog or review sheet is open." }
+        if NSApplication.shared.windows.contains(where: {
             guard let sheet = $0.attachedSheet else { return false }
             return sheet !== allowingAttachedSheet
         }) { return "A dialog or review sheet is open." }
