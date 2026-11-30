@@ -127,8 +127,7 @@ struct DeveloperCleanupView: View {
         .sheet(item: $largeItemReview, onDismiss: {
             if let url = inspectAfterDismissal {
                 inspectAfterDismissal = nil
-                model.freezeCleanupReview()
-                model.start(url)
+                inspectFindingFolder(url)
             }
         }) { presentation in
             LargeStorageReviewSheet(presentation: presentation, onScan: { inspectAfterDismissal = $0 })
@@ -358,7 +357,8 @@ struct DeveloperCleanupView: View {
     }
 
     private func reviewRow(_ entry: LargeStorageEntry, largest: Int64?) -> some View {
-        let reviewOnly = entry.knownKind != .uv && entry.vm == nil && entry.ordinaryFile == nil
+        let reviewOnly = entry.knownKind != .uv && entry.knownKind != .releaseBuild
+            && entry.vm == nil && entry.ordinaryFile == nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "eye").foregroundStyle(Tints.secondaryText).frame(width: 18)
@@ -378,6 +378,10 @@ struct DeveloperCleanupView: View {
             HStack(spacing: 8) {
                 if entry.knownKind == .uv {
                     Button("Review uv cache…") { uvReview = entry }
+                        .disabled(!model.canEditCleanupReview)
+                } else if entry.knownKind == .releaseBuild {
+                    Button("Inspect builds") { inspectFindingFolder(entry.url) }
+                        .accessibilityLabel("Inspect builds in " + entry.url.deletingLastPathComponent().lastPathComponent)
                         .disabled(!model.canEditCleanupReview)
                 } else if let vm = entry.vm {
                     Button("Review VM…") { openLargeReview(.virtualMachine(entry)) }
@@ -402,6 +406,12 @@ struct DeveloperCleanupView: View {
                     .accessibilityLabel("Explain " + entry.title + " with Codex")
             }.padding(.leading, 30)
         }.padding(.vertical, 10).padding(.horizontal, 16)
+    }
+
+    private func inspectFindingFolder(_ url: URL) {
+        guard model.storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else { return }
+        model.freezeCleanupReview()
+        model.start(url)
     }
 
     private var scanDetails: some View {
