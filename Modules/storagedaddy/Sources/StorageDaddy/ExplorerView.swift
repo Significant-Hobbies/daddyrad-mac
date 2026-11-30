@@ -70,7 +70,8 @@ struct ExplorerView: View {
                     }
                     if !m.busy, m.workspace == .explore, m.showWelcome || (!accessIntroductionSeen && m.scan == nil) { accessIntroduction }
                     else if m.isScanning, (m.workspace == .explore && m.storageSection == .explore) || (embedded && m.workspace.requiresScan), let live = m.liveProgress { LiveScanView(progress: live) }
-                    else if m.scan == nil, m.workspace.requiresScan || m.workspace == .explore { emptyState }
+                    else if m.scan == nil, m.workspace.requiresScan || m.workspace == .explore,
+                            !(worktreesOnly && m.developerCleanupPlan?.idleWorktrees.isEmpty == false) { emptyState }
                     else { content }
                     if !embedded || (m.workspace == .explore && m.scan != nil) || (m.workspace.requiresScan && (m.scan?.skipped ?? 0) > 0) {
                         Divider().overlay(Tints.secondaryText.opacity(0.18))

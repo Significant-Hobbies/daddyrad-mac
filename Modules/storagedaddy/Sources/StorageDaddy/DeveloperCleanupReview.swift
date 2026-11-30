@@ -144,13 +144,24 @@ struct DeveloperCleanupReview: Sendable {
     var projectsMeasured = false
     var managedInventory: [GitWorktreeCandidate] = []
     var startupDevice: UInt64?
+    var removedLocations: Set<String> = []
     var idleWorktrees: [GitWorktreeCandidate] {
         let rows: [GitWorktreeCandidate] = scopes.compactMap(\.plan).flatMap(\.idleWorktrees)
         var paths = Set<String>()
-        return (managedInventory + rows).filter { paths.insert($0.url.path).inserted && (startupDevice == nil || $0.device == startupDevice) }.sorted { first, second in
+        return (managedInventory + rows).filter { !removedLocations.contains($0.id) &&
+            paths.insert($0.id).inserted && (startupDevice == nil || $0.device == startupDevice) }.sorted { first, second in
             if first.allocatedBytes == second.allocatedBytes { return first.url.path < second.url.path }
             return first.allocatedBytes > second.allocatedBytes
         }
+    }
+    func omittingRemovedLocations(_ paths: Set<String>) -> Self {
+        let removed = FolderExclusions(paths: Array(paths), resolveAliases: false)
+        var result = Self(scopes: scopes, items: items.filter { !removed.contains($0.path) },
+            withheld: withheld.filter { !removed.contains($0.item.path) }, exclusions: exclusions,
+            checkedWorktrees: checkedWorktrees.filter { !removed.contains($0.key) },
+            projectsMeasured: projectsMeasured, managedInventory: managedInventory, startupDevice: startupDevice)
+        result.removedLocations = removedLocations.union(paths)
+        return result
     }
     var skipped: Int { scopes.reduce(0) { $0 + ($1.plan?.skipped ?? 0) } }
 
