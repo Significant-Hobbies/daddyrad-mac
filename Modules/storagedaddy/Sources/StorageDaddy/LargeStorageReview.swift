@@ -15,6 +15,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
     }
 
     var ordinaryFile: ReviewedFile?
+    var releaseFolder: ReviewedFile?
     var vm: LumeVMReview?
     var knownKind: StorageFindingExplanation.Kind = .unknown
     var finding: StorageFindingExplanation {
@@ -220,11 +221,18 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 total += size * 1024
             }
             guard total >= minimumBytes else { continue }
+            var info = stat()
+            guard lstat(build.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                  info.st_dev == volumeInfo.st_dev, info.st_uid == getuid(), physicalPath(build) == build.path else { continue }
+            let stamp = info.st_mtimespec
+            let node = DiskNode(id: 1, parent: 0, name: build.lastPathComponent, isDirectory: true,
+                modified: Date(timeIntervalSince1970: Double(stamp.tv_sec) + Double(stamp.tv_nsec) / 1_000_000_000),
+                device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)
             let count = backups.count.formatted()
             let builds = backups.count == 1 ? "previous build" : "previous builds"
             findings.append(Self(url: build, title: "Previous macOS builds · " + project.lastPathComponent,
                 explanation: "\(count) \(builds) on disk. Keep any backups you still need for rollback.",
-                bytes: total, knownKind: .releaseBuild))
+                bytes: total, releaseFolder: ReviewedFile(root: project, node: node), knownKind: .releaseBuild))
         }
         return findings
     }

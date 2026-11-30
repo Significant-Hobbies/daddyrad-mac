@@ -52,6 +52,57 @@ final class GitWorktreeReviewModel: ObservableObject {
             working = false; task = nil
         }
     }
+
+    struct BatchResult {
+        var removed: Set<String> = []
+        var kept: [String: String] = [:]
+        var cancelled = false
+    }
+
+    func removeSelected(_ candidates: [GitWorktreeCandidate], explorer: ExplorerModel) async -> BatchResult? {
+        guard !working, !candidates.isEmpty,
+              explorer.storageOperationBlockReason(scheduled: false) == nil else { return nil }
+        working = true
+        explorer.busy = true
+        defer { working = false; explorer.busy = false }
+        var result = BatchResult()
+        for (index, candidate) in candidates.enumerated() {
+            guard !Task.isCancelled else { break }
+            explorer.progress = "Checking worktree \(index + 1) of \(candidates.count)…"
+            let exclusions = explorer.currentExcludedFolders
+            do {
+                if FleetManagedCheckout.manages(candidate.url) {
+                    let checked = try await Task.detached(priority: .utility) {
+                        try FleetManagedCheckout.inspect(candidate, exclusions: exclusions)
+                    }.value
+                    guard checked.eligible else {
+                        result.kept[candidate.id] = checked.status
+                        continue
+                    }
+                    try Task.checkCancellation()
+                    let current = explorer.currentExcludedFolders
+                    try await Task.detached(priority: .utility) {
+                        try FleetManagedCheckout.remove(checked, exclusions: current)
+                    }.value
+                } else {
+                    let checked = try await manager.inspect(candidate: candidate, excludedFolders: exclusions)
+                    guard checked.canRemove else {
+                        result.kept[candidate.id] = checked.removalBlockers.joined(separator: " ")
+                        continue
+                    }
+                    try Task.checkCancellation()
+                    try await manager.remove(reviewed: checked, excludedFolders: explorer.currentExcludedFolders)
+                }
+                result.removed.insert(candidate.id)
+            } catch is CancellationError { break }
+            catch { result.kept[candidate.id] = error.localizedDescription }
+        }
+        result.cancelled = Task.isCancelled
+        explorer.noteRemovedWorktrees(result.removed)
+        explorer.progress = "\(result.removed.count) worktrees removed · \(result.kept.count) kept"
+        return result
+    }
+
     func close() {
         guard !working else { return }
         presented = false; review = nil; managed = nil; explorer?.busy = false
@@ -66,56 +117,95 @@ final class GitWorktreeReviewModel: ObservableObject {
 struct GitWorktreeView: View {
     @EnvironmentObject private var m: ExplorerModel
     @StateObject private var reviewModel = GitWorktreeReviewModel()
-    @State private var groups: [String: [GitWorktreeCandidate]] = [:]
+    @State private var scanned: [GitWorktreeCandidate] = []
+    @State private var selected = Set<String>()
+    @State private var confirming: [GitWorktreeCandidate]?
+    @State private var outcome: GitWorktreeReviewModel.BatchResult?
     @State private var loading = false
     @State private var error: String?
+
+    private var candidates: [GitWorktreeCandidate] {
+        var paths = Set<String>()
+        return (scanned + (m.developerCleanupPlan?.idleWorktrees ?? []))
+            .filter { !m.cleanedWorktreePaths.contains($0.id) && paths.insert($0.id).inserted }
+            .sorted { $0.allocatedBytes == $1.allocatedBytes ? $0.id < $1.id : $0.allocatedBytes > $1.allocatedBytes }
+    }
+
     var body: some View {
+        let rows = candidates
+        let selection = rows.filter { selected.contains($0.id) }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 SMSectionHeader("Git worktrees", size: 22)
                 Spacer()
                 if loading { ProgressView().controlSize(.small) }
                 Button("Refresh") { Task { await discover() } }.disabled(loading || m.busy)
+                Button("Remove selected…") { confirming = selection }
+                    .disabled(selection.isEmpty || loading || m.busy)
             }
-            Text("Check linked checkouts in this scan, grouped by repository. Review current changes, upstream and commit reachability before Git removes a worktree.")
+            Text("Largest first. Select worktrees to remove. Git checks each one and keeps worktrees with active use or unsaved work.")
                 .font(.callout).foregroundStyle(Tints.secondaryText)
             if let error { Text(error).foregroundStyle(Tints.yellow) }
-            if !loading && groups.isEmpty { Text("No Git checkouts found in this scan.").foregroundStyle(Tints.secondaryText) }
-            ForEach(groups.keys.sorted(), id: \.self) { common in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(StorageLabels.location(common)).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle)
-                    ForEach(groups[common] ?? []) { candidate in
-                        HStack {
-                            Text(candidate.url.path).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                            Spacer()
-                            Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit()
-                            Button("Review") { reviewModel.inspect(candidate, explorer: m) }.disabled(m.storageOperationBlockReason(scheduled: false) != nil)
-                        }.font(.callout)
-                    }
-                }.padding(14).storagePanel()
+            if let outcome {
+                Text((outcome.cancelled ? "Stopped · " : "") + "\(outcome.removed.count) removed · \(outcome.kept.count) kept")
+                    .font(.callout.weight(.medium))
             }
+            if !loading && rows.isEmpty { Text("No Git checkouts found in this scan.").foregroundStyle(Tints.secondaryText) }
+            LazyVStack(spacing: 0) {
+                ForEach(rows) { candidate in
+                    let check = m.developerCleanupPlan?.checkedWorktrees[candidate.id]
+                    HStack(alignment: .top, spacing: 12) {
+                        Toggle(isOn: Binding(get: { selected.contains(candidate.id) }, set: { enabled in
+                            if enabled { selected.insert(candidate.id) } else { selected.remove(candidate.id) }
+                        })) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(candidate.url.lastPathComponent).font(.callout.weight(.semibold))
+                                Text(StorageLabels.location(candidate.id)).font(.caption).foregroundStyle(Tints.secondaryText)
+                                    .lineLimit(1).truncationMode(.middle)
+                                if let reason = outcome?.kept[candidate.id] ?? check?.status {
+                                    Text(reason).font(.caption).foregroundStyle(Tints.secondaryText)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .toggleStyle(.checkbox)
+                        .accessibilityLabel("Select " + candidate.url.lastPathComponent)
+                        .help(candidate.id)
+                        .disabled(m.busy)
+                        Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit().font(.callout)
+                    }.padding(.vertical, 9).padding(.horizontal, 12)
+                    Divider()
+                }
+            }.storagePanel()
+        }
+        .alert("Remove selected worktrees?", isPresented: Binding(
+            get: { confirming != nil }, set: { if !$0 { confirming = nil } }
+        ), presenting: confirming) { candidates in
+            Button("Check and Remove", role: .destructive) {
+                m.worktreeRemovalTask = Task {
+                    defer { m.worktreeRemovalTask = nil }
+                    guard let result = await reviewModel.removeSelected(candidates, explorer: m) else {
+                        error = m.storageOperationBlockReason(scheduled: false) ?? "Worktree cleanup could not start."
+                        return
+                    }
+                    selected.subtract(candidates.map(\.id))
+                    outcome = result
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { candidates in
+            Text("Git checks your \(candidates.count) selected worktrees for active use, local changes and unique commits. It permanently removes eligible checkouts and their ignored files. Branches stay in the repository.")
         }
         .task(id: m.scan?.started) { await discover() }
-        .sheet(isPresented: $reviewModel.presented) { GitWorktreeReviewSheet(model: reviewModel) }
     }
     private func discover() async {
         guard let scan = m.scan, !loading else { return }
         loading = true; error = nil
         defer { loading = false }
         do {
-            let found = try await Task.detached(priority: .utility) {
-                let candidates = try GitWorktreeManager.discover(in: scan)
-                var grouped: [String: [GitWorktreeCandidate]] = [:]
-                for candidate in candidates {
-                    try Task.checkCancellation()
-                    let common = GitCheckoutProbe.runLocal(at: candidate.url, arguments: ["rev-parse", "--path-format=absolute", "--git-common-dir"])?
-                        .trimmingCharacters(in: .newlines) ?? "Repository metadata unavailable"
-                    grouped[common, default: []].append(candidate)
-                }
-                return grouped
-            }.value
+            let found = try await Task.detached(priority: .utility) { try GitWorktreeManager.discover(in: scan, linkedOnly: true) }.value
             guard m.scan?.started == scan.started else { return }
-            groups = found
+            scanned = found
+            selected.formIntersection(candidates.map(\.id))
         } catch { self.error = error.localizedDescription }
     }
 }

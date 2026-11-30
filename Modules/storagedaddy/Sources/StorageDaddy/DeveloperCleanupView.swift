@@ -16,6 +16,7 @@ struct DeveloperCleanupView: View {
     @State private var largeItemReview: LargeStorageReviewSheet.Presentation?
     @State private var explanation: StorageFindingExplanation?
     @State private var uvReview: LargeStorageEntry?
+    @State private var folderToTrash: LargeStorageEntry?
     @State private var inspectAfterDismissal: URL?
     private var inventory: LargeStorageEntry.Inventory? { model.culpritInventory }
 
@@ -116,6 +117,14 @@ struct DeveloperCleanupView: View {
         .sheet(item: $uvReview) { entry in
             UVCacheReviewSheet(entry: entry)
                 .environmentObject(model)
+        }
+        .alert("Move the entire build folder to Trash?", isPresented: Binding(
+            get: { folderToTrash != nil }, set: { if !$0 { folderToTrash = nil } }
+        ), presenting: folderToTrash) { entry in
+            Button("Move to Trash", role: .destructive) { moveToTrash(entry) }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in
+            Text("\(entry.url.path)\n\nThis includes the current build and every backup in the folder. You can restore it from Trash until you empty it.")
         }
         .sheet(isPresented: $showScanDetails) {
             if worktreeReview.presented {
@@ -387,24 +396,16 @@ struct DeveloperCleanupView: View {
                 if entry.knownKind == .uv {
                     Button("Review uv cache…") { uvReview = entry }
                         .disabled(!model.canEditCleanupReview)
-                } else if entry.knownKind == .releaseBuild {
-                    Button("Inspect builds") { inspectFindingFolder(entry.url) }
-                        .accessibilityLabel("Inspect builds in " + entry.url.deletingLastPathComponent().lastPathComponent)
+                } else if entry.releaseFolder != nil {
+                    Button("Trash build folder…") { folderToTrash = entry }
+                        .accessibilityLabel("Trash build folder in " + entry.url.deletingLastPathComponent().lastPathComponent)
                         .disabled(!model.canEditCleanupReview)
                 } else if let vm = entry.vm {
                     Button("Review VM…") { openLargeReview(.virtualMachine(entry)) }
                         .accessibilityLabel("Review " + vm.name)
                         .disabled(!model.canEditCleanupReview)
                 } else if entry.ordinaryFile != nil {
-                    Button("Move to Trash") {
-                        Task {
-                            do {
-                                try await model.trashLargeFile(entry)
-                                trashedPaths.insert(entry.id)
-                                fileOutcome = "\(entry.title) moved to Trash. Empty Trash to reclaim space."
-                            } catch { fileOutcome = error.localizedDescription }
-                        }
-                    }.disabled(!model.canEditCleanupReview)
+                    Button("Move to Trash") { moveToTrash(entry) }.disabled(!model.canEditCleanupReview)
                         .accessibilityLabel("Move " + entry.title + " to Trash")
                 } else {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
@@ -414,6 +415,17 @@ struct DeveloperCleanupView: View {
                     .accessibilityLabel("Explain " + entry.title + " with Codex")
             }.padding(.leading, 30)
         }.padding(.vertical, 10).padding(.horizontal, 16)
+    }
+
+    private func moveToTrash(_ entry: LargeStorageEntry) {
+        Task {
+            do {
+                try await model.trashLargeItem(entry)
+                trashedPaths.insert(entry.id)
+                let name = entry.releaseFolder == nil ? entry.title : entry.url.deletingLastPathComponent().lastPathComponent + " build folder"
+                fileOutcome = "\(name) moved to Trash. Empty Trash to reclaim space."
+            } catch { fileOutcome = error.localizedDescription }
+        }
     }
 
     private func inspectFindingFolder(_ url: URL) {
