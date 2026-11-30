@@ -157,7 +157,8 @@ struct DeveloperCleanupView: View {
         let paths: [String]
     }
 
-    private func rankedCulprits(ready: [DeveloperCleanupReview.Item], includeInventory: Bool) -> [Culprit] {
+    private func rankedCulprits(ready: [DeveloperCleanupReview.Item], includeInventory: Bool,
+                                prioritizeLargestGroup: Bool) -> [Culprit] {
         let covered = FolderExclusions(paths: ready.map(\.path), resolveAliases: false)
         var knownPaths = Set<String>()
         let review = (includeInventory ? inventory?.entries ?? [] : []).compactMap { entry -> Culprit? in
@@ -167,7 +168,12 @@ struct DeveloperCleanupView: View {
             if a.bytes == b.bytes { return a.id < b.id }
             return a.bytes > b.bytes
         }
-        return ready.map(Culprit.ready) + review
+        let available = ready.map(Culprit.ready)
+        if prioritizeLargestGroup, let largest = review.first, largest.bytes >= 1_000_000_000,
+           largest.bytes > (available.first?.bytes ?? 0) {
+            return review + available
+        }
+        return available + review
     }
 
     private var culpritResults: some View {
@@ -200,7 +206,8 @@ struct DeveloperCleanupView: View {
                 return a.allocatedBytes > b.allocatedBytes
             }
         }()
-        let ranked = rankedCulprits(ready: includedReady, includeInventory: !scanning || (preview != nil && finishedLargeItems))
+        let ranked = rankedCulprits(ready: includedReady, includeInventory: !scanning || (preview != nil && finishedLargeItems),
+                                    prioritizeLargestGroup: !scanning)
         let largest = scanning ? nil : ranked.map(\.bytes).max()
         let includedIDs = Set(includedReady.map(\.id))
         let featured = ranked.filter { $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
@@ -322,9 +329,10 @@ struct DeveloperCleanupView: View {
 
     private func culpritRows(_ rows: [Culprit], plan: DeveloperCleanupReview?, largest: Int64?) -> some View {
         let firstID = rows.first?.id
+        let firstReadyID = rows.first(where: \.inCleanupPlan)?.id
         let firstReviewID = rows.first { !$0.inCleanupPlan }?.id
         return ForEach(rows) { culprit in
-            if culprit.id == firstID || culprit.id == firstReviewID {
+            if culprit.id == firstReadyID || culprit.id == firstReviewID {
                 Text(culprit.inCleanupPlan ? "Available to clean" : "Review separately")
                     .font(.callout.weight(.semibold))
                     .padding(.top, culprit.id == firstID ? 0 : 18)
