@@ -7,6 +7,7 @@ struct DeveloperCleanupView: View {
     @EnvironmentObject private var model: ExplorerModel
     @StateObject private var worktreeReview = GitWorktreeReviewModel()
     @State private var showScanDetails = false
+    @State private var worktreeToReview: GitWorktreeCandidate?
     @State private var showSmallerFindings = false
     @State private var scanPreview: ScanPreview?
     @State private var trashedPaths = Set<String>()
@@ -126,12 +127,14 @@ struct DeveloperCleanupView: View {
         } message: { entry in
             Text("\(entry.url.path)\n\nThis includes the current build and every backup in the folder. You can restore it from Trash until you empty it.")
         }
-        .sheet(isPresented: $showScanDetails) {
-            if worktreeReview.presented {
-                GitWorktreeReviewSheet(model: worktreeReview)
-            } else {
-                scanDetails
+        .sheet(isPresented: $showScanDetails, onDismiss: {
+            if let candidate = worktreeToReview {
+                worktreeToReview = nil
+                worktreeReview.inspect(candidate, explorer: model)
             }
+        }) { scanDetails }
+        .sheet(isPresented: $worktreeReview.presented) {
+            GitWorktreeReviewSheet(model: worktreeReview)
         }
         .sheet(item: $largeItemReview, onDismiss: {
             if let url = inspectAfterDismissal {
@@ -486,9 +489,8 @@ struct DeveloperCleanupView: View {
                         .contentShape(Rectangle())
                         .contextMenu {
                             Button("Review Worktree…") {
-                                let window = NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow
-                                let sheet = window?.sheetParent == nil ? window?.attachedSheet : window
-                                worktreeReview.inspect(candidate, explorer: model, within: sheet)
+                                worktreeToReview = candidate
+                                showScanDetails = false
                             }.disabled(!model.canEditCleanupReview)
                             Button("Show in Finder") {
                                 NSWorkspace.shared.activateFileViewerSelecting([candidate.url])
