@@ -466,9 +466,9 @@ struct DeveloperCleanupView: View {
     @ViewBuilder private func scanPlanDetails(_ plan: DeveloperCleanupReview) -> some View {
         let worktrees = plan.idleWorktrees
         if !worktrees.isEmpty {
-            DisclosureGroup("Git worktrees to review (\(worktrees.count.formatted()))") {
+            DisclosureGroup("Git worktrees (\(worktrees.count.formatted()))") {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    Text("No open files were detected in these checkouts during the scan. Review a worktree to check whether Git can remove it.")
+                    Text("No open files were detected during the scan. Right-click a worktree for details.")
                         .foregroundStyle(Tints.secondaryText)
                     ForEach(worktrees) { candidate in
                         HStack(spacing: 8) {
@@ -481,12 +481,18 @@ struct DeveloperCleanupView: View {
                             }
                             Spacer()
                             if candidate.allocatedBytes > 0 { Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit() }
-                            Button("Review") {
+                        }
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                        .contextMenu {
+                            Button("Review Worktree…") {
                                 let window = NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow
                                 let sheet = window?.sheetParent == nil ? window?.attachedSheet : window
                                 worktreeReview.inspect(candidate, explorer: model, within: sheet)
                             }.disabled(!model.canEditCleanupReview)
-                                .accessibilityLabel("Review worktree " + candidate.url.lastPathComponent)
+                            Button("Show in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([candidate.url])
+                            }
                         }
                     }
                 }.padding(.vertical, 8)

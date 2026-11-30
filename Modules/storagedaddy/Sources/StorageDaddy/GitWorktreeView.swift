@@ -172,12 +172,21 @@ struct GitWorktreeView: View {
                         .help(candidate.id)
                         .disabled(m.busy)
                         Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit().font(.callout)
-                    }.padding(.vertical, 9).padding(.horizontal, 12)
+                    }
+                    .padding(.vertical, 9).padding(.horizontal, 12)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Remove Worktree…", role: .destructive) { confirming = [candidate] }
+                            .disabled(loading || m.busy)
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([candidate.url])
+                        }
+                    }
                     Divider()
                 }
             }.storagePanel()
         }
-        .alert("Remove selected worktrees?", isPresented: Binding(
+        .alert(confirming?.count == 1 ? "Remove this worktree?" : "Remove selected worktrees?", isPresented: Binding(
             get: { confirming != nil }, set: { if !$0 { confirming = nil } }
         ), presenting: confirming) { candidates in
             Button("Check and Remove", role: .destructive) {
@@ -193,7 +202,8 @@ struct GitWorktreeView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { candidates in
-            Text("Git checks your \(candidates.count) selected worktrees for active use, local changes and unique commits. It permanently removes eligible checkouts and their ignored files. Branches stay in the repository.")
+            let selection = candidates.count == 1 ? candidates[0].id : "\(candidates.count) selected worktrees"
+            Text("\(selection)\n\nGit checks for active use, local changes and unique commits. It permanently removes eligible checkouts and their ignored files. Branches stay in the repository.")
         }
         .task(id: m.scan?.started) { await discover() }
     }
