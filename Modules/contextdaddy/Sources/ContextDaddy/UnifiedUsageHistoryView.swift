@@ -22,9 +22,9 @@ struct UnifiedUsageHistoryView: View {
                         : "Local history, not allowance. Generated tokens, cache reads and estimated costs across agents, including Devin."
                 )
                 Spacer(minLength: 12)
-                Button(model.isUsageLoading ? "reading…" : "refresh") {
+                Button(model.isRefreshingUsage ? "reading…" : "refresh") {
                     Task { await model.refreshUsage(force: true) }
-                }.disabled(model.isUsageLoading)
+                }.disabled(model.isRefreshingUsage)
             }
         Panel(padding: 20) {
             VStack(alignment: .leading, spacing: 15) {

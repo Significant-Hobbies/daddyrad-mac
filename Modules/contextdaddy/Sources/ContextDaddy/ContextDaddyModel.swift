@@ -80,6 +80,7 @@ enum RedundancyAgentFilter: String, CaseIterable, Identifiable {
 
 @MainActor @Observable
 final class ContextDaddyModel {
+    static let usageRefreshInterval: Duration = .seconds(120)
     var section: AppSection? = .overview
     var evidenceOpen = false
     var sourcesMode: SourcesMode = .inventory
@@ -118,6 +119,7 @@ final class ContextDaddyModel {
     var usageError: String?
     var isUsageLoading = false
     var isDevinLoading = false
+    var isRefreshingUsage: Bool { isUsageLoading || isDevinLoading }
     var quotaReceipt: ProviderQuotaReceipt?
     var quotaError: String?
     var quotaReceipts: [String: ProviderQuotaReceipt] = [:]
@@ -165,8 +167,10 @@ final class ContextDaddyModel {
         didSet { UserDefaults.standard.set(extraRoots, forKey: "contextDaddySearchRoots") }
     }
     @ObservationIgnored private var refreshGeneration = UUID()
-    @ObservationIgnored private var usageGeneration = UUID()
+    @ObservationIgnored private var lastUsageRefreshAttempt: ContinuousClock.Instant?
     @ObservationIgnored private let discover: @Sendable ([URL]) throws -> AIContextDiscoveryReport
+    @ObservationIgnored private let loadUsage: (Bool) async throws -> LocalUsageReport
+    @ObservationIgnored private let loadDevinUsage: () async throws -> DevinUsage
     @ObservationIgnored private let loadQuota: (UsageService) async throws -> ProviderQuotaReceipt
     private let snapshotStore = TelemetrySnapshotStore()
     private let skillActivityStore = SkillActivitySnapshotStore()
@@ -175,10 +179,17 @@ final class ContextDaddyModel {
         try AIContextDiscovery.discover(configuration: .init(additionalRoots: roots, additionalSkillRoots:
             (UserDefaults.standard.stringArray(forKey: "contextDaddySkillRoots") ?? []).map { URL(fileURLWithPath: $0) }))
     }, allowanceAutoCheck: Bool? = nil,
+         loadUsage: @escaping (Bool) async throws -> LocalUsageReport = { force in
+        try await CCUsageClient().loadUsage(refresh: force)
+    }, loadDevinUsage: @escaping () async throws -> DevinUsage = {
+        try await DevinUsageClient().load()
+    },
          loadQuota: @escaping (UsageService) async throws -> ProviderQuotaReceipt = { service in
         try await ProviderQuotaClient().loadQuota(for: service)
     }) {
         self.discover = discover
+        self.loadUsage = loadUsage
+        self.loadDevinUsage = loadDevinUsage
         self.loadQuota = loadQuota
         if let allowanceAutoCheck { self.autoCheckAllowance = allowanceAutoCheck }
     }
@@ -194,7 +205,7 @@ final class ContextDaddyModel {
         if isLoading || isContextRefreshRunning || isSkillFolderLoading || isVerifyingSkillIssues || isVerifyingConfigurationIssues {
             return "A local context review is still running."
         }
-        if isUsageLoading || isDevinLoading { return "Local usage history is still being read." }
+        if isRefreshingUsage { return "Local usage history is still being read." }
         if isTelemetryLoading { return "Local telemetry is still being read." }
         if isSkillActivityLoading { return "Skill activity history is still being read." }
         if isSessionTimeLoading { return "Session time is still being read." }
@@ -489,33 +500,42 @@ final class ContextDaddyModel {
         }
     }
 
-    func refreshUsage(force: Bool = false) async {
-        let request = UUID()
-        usageGeneration = request
+    func autoRefreshUsageIfNeeded(isVisible: Bool, isActive: Bool, now: ContinuousClock.Instant = .now) async {
+        guard isVisible, isActive, !Task.isCancelled else { return }
+        if let lastUsageRefreshAttempt, now < lastUsageRefreshAttempt + Self.usageRefreshInterval { return }
+        await refreshUsage(now: now)
+    }
+
+    func refreshUsage(force: Bool = false, now: ContinuousClock.Instant = .now) async {
+        guard !isRefreshingUsage else { return }
+        lastUsageRefreshAttempt = now
         isUsageLoading = true
         isDevinLoading = true
         let devinTask = Task {
-            do { return try await DevinUsageClient().load() }
+            do { return try await loadDevinUsage() }
             catch { return DevinUsage.unavailable(message: error.localizedDescription) }
         }
         do {
-            let report = try await CCUsageClient().loadUsage(refresh: force)
-            guard usageGeneration == request else { return }
+            let report = try await loadUsage(force)
             usageReport = usageReport?.devin.map { report.withDevin($0) } ?? report
             usageError = report.error?.message
-            if let usageModel, !report.models(for: usageService, range: usageRange).contains(usageModel) {
+            if usageService != .devin, let usageModel, !report.models(for: usageService, range: usageRange).contains(usageModel) {
                 self.usageModel = nil
             }
         } catch {
-            guard usageGeneration == request else { return }
             usageError = error.localizedDescription
             // A transport failure must not discard the last valid local view.
             if usageReport == nil { usageReport = .unavailable(message: error.localizedDescription) }
         }
         isUsageLoading = false
         let devin = await devinTask.value
-        guard usageGeneration == request else { return }
-        if let usageReport { self.usageReport = usageReport.withDevin(devin) }
+        if let updated = usageReport?.withDevin(devin) {
+            usageReport = updated
+            if usageService == .devin, ["ready", "empty"].contains(devin.status),
+               let usageModel, !updated.models(for: .devin, range: usageRange).contains(usageModel) {
+                self.usageModel = nil
+            }
+        }
         isDevinLoading = false
     }
 
