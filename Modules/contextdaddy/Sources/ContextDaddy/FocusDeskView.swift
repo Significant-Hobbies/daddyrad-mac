@@ -4,7 +4,9 @@ import SwiftUI
 
 struct FocusDeskView: View {
     @Environment(ContextDaddyModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     private let onExplain: ((String) -> Void)?
+    @State private var visibility = SessionTimeVisibility()
     @State private var showModels = false
     @State private var showProjects = false
     @State private var showAllProjects = false
@@ -203,6 +205,24 @@ struct FocusDeskView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
+        .background(SessionTimeWindowReader(view: visibility).frame(width: 0, height: 0))
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !ContextStartupCheck.enabled else { return }
+            while !Task.isCancelled {
+                await refreshVisibleUsage()
+                do { try await Task.sleep(for: .seconds(30)) }
+                catch { return }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { notification in
+            guard let window = visibility.window, notification.object as? NSWindow === window else { return }
+            Task { await refreshVisibleUsage() }
+        }
+    }
+
+    private func refreshVisibleUsage() async {
+        guard !ContextStartupCheck.enabled else { return }
+        await model.autoRefreshUsageIfNeeded(isVisible: visibility.allowsAutomaticRead, isActive: scenePhase == .active)
     }
 
     private var localHistoryPanel: some View {
@@ -374,10 +394,10 @@ struct FocusDeskView: View {
     }
 
     private var refreshHistoryButton: some View {
-        Button(model.isUsageLoading ? "Reading…" : "Refresh history") {
+        Button(model.isRefreshingUsage ? "Reading…" : "Refresh history") {
             Task { await model.refreshUsage(force: true) }
         }
-        .disabled(model.isUsageLoading)
+        .disabled(model.isRefreshingUsage)
     }
 
     private var allowancePanel: some View {

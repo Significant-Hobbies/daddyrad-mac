@@ -31,7 +31,7 @@ struct ActivityAnswersView: View {
                         Button("Open agent usage") { model.usageHistoryAgents = [runtime.rawValue.lowercased()]; model.show(.overview) }
                     }
                     if let error = model.usageError { Text("History refresh did not complete: " + error).font(.caption).foregroundStyle(DaddyTheme.amber) }
-                    Button(model.isUsageLoading ? "Refreshing…" : "Refresh history") { Task { await model.refreshUsage(force: true) } }.disabled(model.isUsageLoading)
+                    Button(model.isRefreshingUsage ? "Refreshing…" : "Refresh history") { Task { await model.refreshUsage(force: true) } }.disabled(model.isRefreshingUsage)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if !answers.sessions.isEmpty {

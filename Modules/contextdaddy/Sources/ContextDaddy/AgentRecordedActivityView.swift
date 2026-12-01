@@ -20,7 +20,7 @@ struct AgentRecordedActivityView: View {
                     Button(loading ? "Reading…" : "Refresh history") {
                         revision += 1
                         Task { await model.refreshUsage(force: true) }
-                    }.disabled(loading || model.isUsageLoading)
+                    }.disabled(loading || model.isRefreshingUsage)
                 }
                 let sessions = (model.usageReport?.sessions ?? []).filter { $0.agent.lowercased() == runtime.rawValue.lowercased() }
                     .sorted { ($0.lastActivity ?? "") > ($1.lastActivity ?? "") }
