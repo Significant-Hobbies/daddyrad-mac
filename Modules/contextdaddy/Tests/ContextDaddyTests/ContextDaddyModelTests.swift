@@ -5,6 +5,80 @@ import Testing
 
 @MainActor
 struct ContextDaddyModelTests {
+    @Test func visibleUsageRefreshesTheHistoryAndKeepsPriorTotalsOnFailure() async throws {
+        let day = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
+        var generated = 10
+        var reads: [Bool] = []
+        let model = ContextDaddyModel(loadUsage: { force in
+            reads.append(force)
+            guard reads.count != 3 else { throw CCUsageError.timedOut }
+            let data = Data("""
+                {"daily":[{"period":"\(day)","agents":[{"agent":"codex","inputTokens":\(generated),
+                "cacheCreationTokens":0,"cacheReadTokens":0,"outputTokens":0,"totalTokens":\(generated),"totalCost":0}]}],"session":[]}
+                """.utf8)
+            return try CCUsageNormalizer.normalize(data, projects: nil, version: CCUsageClient.pinnedVersion, timezone: "UTC")
+        }, loadDevinUsage: { .unavailable(message: "Fixture") }, loadQuota: { _ in
+            Issue.record("Local history refresh must not contact a provider.")
+            throw CancellationError()
+        })
+        let start = ContinuousClock.now
+        await model.autoRefreshUsageIfNeeded(isVisible: false, isActive: true, now: start)
+        await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: false, now: start)
+        #expect(reads.isEmpty)
+
+        await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: true, now: start)
+        #expect(model.usageHistory?.total == 10)
+        generated = 25
+        await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: true, now: start + .seconds(119))
+        #expect(model.usageHistory?.total == 10)
+        await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: true, now: start + .seconds(120))
+        #expect(model.usageHistory?.total == 25)
+        await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: true, now: start + .seconds(240))
+        #expect(model.usageError == CCUsageError.timedOut.errorDescription)
+        #expect(model.usageHistory?.total == 25)
+        await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: true, now: start + .seconds(241))
+        #expect(reads == [false, false, false])
+
+        generated = 40
+        await model.refreshUsage(force: true, now: start + .seconds(241))
+        #expect(reads == [false, false, false, true])
+        #expect(model.usageError == nil)
+        #expect(model.usageHistory?.total == 40)
+    }
+
+    @Test func usageRefreshDoesNotStartAnotherScanWhileDevinIsStillLoading() async {
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
+        var reads = 0
+        var devinReads = 0
+        let model = ContextDaddyModel(loadUsage: { _ in
+            reads += 1
+            startedContinuation.yield()
+            return .unavailable(message: "Fixture")
+        }, loadDevinUsage: {
+            devinReads += 1
+            if devinReads == 1 {
+                startedContinuation.yield()
+                for await _ in release { break }
+            }
+            return .unavailable(message: "Fixture")
+        })
+        let start = ContinuousClock.now
+        let first = Task { await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: true, now: start) }
+        var startedReads = started.makeAsyncIterator()
+        _ = await startedReads.next()
+        _ = await startedReads.next()
+        await model.autoRefreshUsageIfNeeded(isVisible: true, isActive: true, now: start + .seconds(120))
+        await model.refreshUsage(force: true)
+        #expect(reads == 1)
+        #expect(devinReads == 1)
+        #expect(!model.isUsageLoading)
+        #expect(model.isDevinLoading)
+        continuation.finish()
+        await first.value
+        #expect(!model.isRefreshingUsage)
+    }
+
     @Test func allowanceChecksRequireAnActiveVisibleOptedInViewAndRefreshWhenDue() async throws {
         let receipt = try JSONDecoder().decode(ProviderQuotaReceipt.self, from: Data(#"{"schema_version":"contextdaddy.provider-quota/v1","generated_at":"2026-11-07T13:00:00Z","providers":[]}"#.utf8))
         var calls: [UsageService] = []
