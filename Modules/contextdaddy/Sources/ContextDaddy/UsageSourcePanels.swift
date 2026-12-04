@@ -8,6 +8,7 @@ struct UsageAllowanceView: View {
     @Environment(ContextDaddyModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var visibility = SessionTimeVisibility()
+    @State private var editingThresholds = false
     let stacked: Bool
     /// Focal number beside its detail list; below it when the page is narrow.
     var sideBySide = true
@@ -23,6 +24,7 @@ struct UsageAllowanceView: View {
                 Spacer(minLength: 12)
                 checkAllControl
             }
+            notificationControl
             Panel(padding: stacked ? 16 : 22) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(read.enumerated()), id: \.element) { index, provider in
@@ -44,7 +46,7 @@ struct UsageAllowanceView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("keep allowances current while viewing usage", isOn: $model.autoCheckAllowance)
                     .font(.caption).toggleStyle(.switch).controlSize(.small)
-                Text("Separate from local token history. Checks use each provider's existing sign-in. Automatic checks are opt-in, run at most every 15 minutes, and pause when Usage is hidden or the app is inactive.")
+                Text("Usage-page checks run at most every 15 minutes while this page is visible and the app is active.")
                     .font(.caption2).foregroundStyle(DaddyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -64,6 +66,40 @@ struct UsageAllowanceView: View {
             Task {
                 await model.autoRefreshQuotasIfNeeded(isVisible: visibility.allowsAutomaticRead,
                                                      isActive: scenePhase == .active)
+            }
+        }
+    }
+
+    private var notificationControl: some View {
+        let alerts = model.allowanceAlerts
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 14) {
+                Toggle("Notify me when allowance runs low", isOn: Binding(
+                    get: { alerts.enabled },
+                    set: { enabled in
+                        alerts.setEnabled(enabled)
+                        if enabled { Task { await model.enableAllowanceNotifications() } }
+                    }
+                ))
+                .font(.caption).toggleStyle(.switch).controlSize(.small)
+                Button("Edit thresholds…") { editingThresholds = true }
+                    .font(.caption)
+                    .popover(isPresented: $editingThresholds) {
+                        AllowanceThresholdEditor(alerts: alerts)
+                    }
+            }
+            Text("Checks signed-in providers every 15 minutes while the app is running.")
+                .font(.caption2).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if alerts.enabled {
+                if alerts.authorization == .denied {
+                    Text("Allow notifications for this app in System Settings → Notifications.")
+                        .font(.caption).foregroundStyle(DaddyTheme.amber)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if alerts.authorization == .notDetermined {
+                    Button("Allow notifications") { Task { await model.enableAllowanceNotifications() } }
+                        .font(.caption)
+                }
             }
         }
     }
@@ -272,9 +308,7 @@ struct UsageAllowanceView: View {
     }
 
     static func windowKind(_ window: ProviderQuotaWindow) -> String {
-        if window.windowDurationMinutes == 300 || window.id == "current" || window.label == "5-hour window" { return "short" }
-        if window.windowDurationMinutes == 10_080 || window.id == "weekly" || window.label == "Weekly window" { return "weekly" }
-        return "other"
+        window.allowanceKind.rawValue
     }
 
     static func windowName(_ window: ProviderQuotaWindow) -> String {
@@ -419,6 +453,54 @@ struct UsageAllowanceView: View {
             Text("Only \(details) of \(status.resetCredits ?? 0) grant details reported; an earlier expiry may exist.")
                 .font(.caption2).foregroundStyle(DaddyTheme.amber)
         }
+    }
+}
+
+struct AllowanceThresholdEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String
+    @State private var weeklyAndFiveHourOnly: Bool
+    let alerts: AllowanceAlerts
+
+    init(alerts: AllowanceAlerts) {
+        self.alerts = alerts
+        _draft = State(initialValue: alerts.thresholds.reversed().map(String.init).joined(separator: ", "))
+        _weeklyAndFiveHourOnly = State(initialValue: alerts.weeklyAndFiveHourOnly)
+    }
+
+    var body: some View {
+        let values = AllowanceAlerts.parseThresholds(draft)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Allowance alert thresholds").font(.headline)
+            Text("Enter the percentages remaining that should trigger an alert. Separate values with commas.")
+                .font(.callout).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Percentages remaining", text: $draft, prompt: Text("50, 20, 10"))
+                .textFieldStyle(.roundedBorder)
+            if values == nil {
+                Text("Use whole percentages from 0% to 99%.")
+                    .font(.caption).foregroundStyle(DaddyTheme.coral)
+            }
+            Text("An exhaustion alert at 0% is always included.")
+                .font(.caption).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("5-hour and weekly limits only", isOn: $weeklyAndFiveHourOnly)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+                Button("Save thresholds") {
+                    guard let values else { return }
+                    alerts.setThresholds(values)
+                    alerts.setWeeklyAndFiveHourOnly(weeklyAndFiveHourOnly)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .disabled(values == nil)
+            }
+        }
+        .frame(width: 320)
+        .padding(16)
     }
 }
 

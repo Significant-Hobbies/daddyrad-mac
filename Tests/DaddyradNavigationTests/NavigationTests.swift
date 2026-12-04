@@ -7,6 +7,7 @@ import XCTest
 final class NavigationTests: XCTestCase {
     func testNotificationTapsOpenTheirSourceWorkspace() {
         XCTAssertEqual(HostDelegate.notificationRoute(id: "browserdaddy.alert.1", title: "").workspace, .browser)
+        XCTAssertEqual(HostDelegate.notificationRoute(id: "contextdaddy.allowance.codex.codex.primary", title: ""), Workspace.agents.tools[0])
         XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "Storage scan complete").key, "history")
         XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "External drive").key, "drive-monitoring")
         XCTAssertEqual(HostDelegate.notificationRoute(id: UUID().uuidString, title: "History sync complete").workspace, .browser)
