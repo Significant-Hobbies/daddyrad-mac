@@ -6,6 +6,52 @@ import UserNotifications
 
 @MainActor
 struct AllowanceAlertsTests {
+    @Test func enablingAlertsRequestsUndeterminedPermissionAndHonorsDenial() async throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        var permission = UNAuthorizationStatus.notDetermined
+        var requests = 0
+        let alerts = AllowanceAlerts(defaults: defaults, readAuthorization: { permission }, requestAuthorization: {
+            requests += 1
+            permission = .denied
+        })
+        let model = ContextDaddyModel(allowanceAlerts: alerts)
+        await model.enableAllowanceNotifications()
+        #expect(requests == 0)
+        alerts.setEnabled(true)
+        await model.enableAllowanceNotifications()
+        await model.enableAllowanceNotifications()
+        #expect(requests == 1)
+        #expect(alerts.authorization == .denied)
+    }
+
+    @Test func hiddenProviderIsRememberedAndSkippedByChecksAndDelivery() async throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        AllowanceAlerts(defaults: defaults).setProviderVisible("grok", false)
+        var checks: [UsageService] = []
+        var delivered: [String] = []
+        let alerts = AllowanceAlerts(defaults: defaults, readAuthorization: { .authorized }, deliver: {
+            delivered.append($0.title)
+        })
+        let model = ContextDaddyModel(allowanceAlerts: alerts, loadQuota: { service in
+            checks.append(service)
+            return try receipt(Date(), provider: try #require(service.quotaKey), remaining: 90)
+        })
+        model.quotaReceipts["grok"] = try receipt(Date(), provider: "grok", remaining: 0)
+        #expect(model.quotaStatus(for: "grok") == nil)
+        alerts.setEnabled(true)
+        await model.enableAllowanceNotifications()
+        await model.refreshQuotas(for: [.grok])
+        await alerts.check(try status(Date(), provider: "grok", remaining: 0))
+        #expect(checks == [.codex, .claude])
+        #expect(delivered.isEmpty)
+
+        alerts.setProviderVisible("grok", true)
+        #expect(model.quotaStatus(for: "grok") != nil)
+        await model.refreshQuotas(for: [.grok])
+        #expect(checks == [.codex, .claude, .grok])
+        #expect(AllowanceAlerts(defaults: defaults).visibleProviders.contains(.grok))
+    }
+
     @Test func freshWindowsWarnAtTwentyAndZeroWithoutRepeatsAfterRelaunch() async throws {
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         var delivered: [AllowanceAlerts.Alert] = []

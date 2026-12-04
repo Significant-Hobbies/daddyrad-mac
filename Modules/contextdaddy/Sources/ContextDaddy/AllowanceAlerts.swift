@@ -6,10 +6,12 @@ import Observation
 @MainActor
 @Observable
 final class AllowanceAlerts {
+    static let providers: [UsageService] = [.codex, .claude, .grok]
     private static let defaultThresholds = [10, 20, 50]
     private static let enabledKey = "contextDaddyAllowanceAlertsEnabled"
     private static let thresholdsKey = "contextDaddyAllowanceAlertThresholds"
     private static let weeklyAndFiveHourOnlyKey = "contextDaddyAllowanceAlertsWeeklyAndFiveHourOnly"
+    private static let hiddenProvidersKey = "contextDaddyHiddenAllowanceProviders"
     private static let windowStateKey = "contextDaddyAllowanceAlertWindows"
     nonisolated static let notificationPrefix = "contextdaddy.allowance."
 
@@ -27,14 +29,21 @@ final class AllowanceAlerts {
     private(set) var enabled: Bool
     private(set) var thresholds: [Int]
     private(set) var weeklyAndFiveHourOnly: Bool
+    private(set) var hiddenProviders: Set<String>
     private(set) var authorization: UNAuthorizationStatus?
     var canNotify: Bool { authorization == .authorized || authorization == .provisional }
+    var visibleProviders: [UsageService] {
+        Self.providers.filter { service in
+            service.quotaKey.map { !hiddenProviders.contains($0) } ?? false
+        }
+    }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var windows: [String: WindowState]
     @ObservationIgnored private let readAuthorization: () async -> UNAuthorizationStatus?
     @ObservationIgnored private let requestAuthorization: () async -> Void
     @ObservationIgnored private let deliver: (Alert) async throws -> Void
+    @ObservationIgnored private var isRequestingAuthorization = false
 
     init(defaults: UserDefaults = .standard,
          readAuthorization: (() async -> UNAuthorizationStatus?)? = nil,
@@ -45,6 +54,7 @@ final class AllowanceAlerts {
         thresholds = (defaults.array(forKey: Self.thresholdsKey) as? [Int]).map(Self.normalized)
             ?? Self.defaultThresholds
         weeklyAndFiveHourOnly = defaults.bool(forKey: Self.weeklyAndFiveHourOnlyKey)
+        hiddenProviders = Set(defaults.stringArray(forKey: Self.hiddenProvidersKey) ?? [])
         windows = defaults.data(forKey: Self.windowStateKey).flatMap {
             try? JSONDecoder().decode([String: WindowState].self, from: $0)
         } ?? [:]
@@ -84,6 +94,12 @@ final class AllowanceAlerts {
         defaults.set(enabled, forKey: Self.weeklyAndFiveHourOnlyKey)
     }
 
+    func setProviderVisible(_ provider: String, _ visible: Bool) {
+        if visible { hiddenProviders.remove(provider) }
+        else { hiddenProviders.insert(provider) }
+        defaults.set(hiddenProviders.sorted(), forKey: Self.hiddenProvidersKey)
+    }
+
     static func parseThresholds(_ text: String) -> [Int]? {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         var values: [Int] = []
@@ -101,7 +117,9 @@ final class AllowanceAlerts {
     }
 
     func allowNotifications() async {
-        guard enabled else { return }
+        guard enabled, !isRequestingAuthorization else { return }
+        isRequestingAuthorization = true
+        defer { isRequestingAuthorization = false }
         await refreshAuthorization()
         if enabled, authorization == .notDetermined {
             await requestAuthorization()
@@ -115,13 +133,13 @@ final class AllowanceAlerts {
     }
 
     func check(_ status: ProviderQuotaStatus, now: Date = Date()) async {
-        guard enabled, canNotify, status.status == "ready",
+        guard enabled, canNotify, !hiddenProviders.contains(status.provider), status.status == "ready",
               let checked = AllowanceAutoCheckPolicy.checkDate(status.checkedAt),
               now >= checked, now.timeIntervalSince(checked) < AllowanceAutoCheckPolicy.minimumInterval else { return }
 
         let timestamp = now.timeIntervalSince1970
         for window in status.windows {
-            guard enabled, canNotify else { return }
+            guard enabled, canNotify, !hiddenProviders.contains(status.provider) else { return }
             if weeklyAndFiveHourOnly, window.allowanceKind == .other, !window.id.hasPrefix("weekly_model_") { continue }
             let remaining = window.remainingPercent
             guard (0...100).contains(remaining),
