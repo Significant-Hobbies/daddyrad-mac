@@ -12,21 +12,26 @@ struct UsageAllowanceView: View {
     let stacked: Bool
     /// Focal number beside its detail list; below it when the page is narrow.
     var sideBySide = true
-    static let providers = ["codex", "claude", "grok"]
 
     var body: some View {
         @Bindable var model = model
-        let read = Self.providers.filter { model.quotaStatus(for: $0) != nil }
-        let unread = Self.providers.filter { model.quotaStatus(for: $0) == nil }
+        let providers = model.allowanceAlerts.visibleProviders.compactMap(\.quotaKey)
+        let read = providers.filter { model.quotaStatus(for: $0) != nil }
+        let unread = providers.filter { model.quotaStatus(for: $0) == nil }
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 UsageSectionTitle(title: "allowance", detail: "What each provider says is left on your account.")
                 Spacer(minLength: 12)
+                providerControl
                 checkAllControl
             }
             notificationControl
             Panel(padding: stacked ? 16 : 22) {
                 VStack(alignment: .leading, spacing: 0) {
+                    if providers.isEmpty {
+                        Text("Choose a provider to show its allowance and resume checks.")
+                            .font(.callout).foregroundStyle(DaddyTheme.muted)
+                    }
                     ForEach(Array(read.enumerated()), id: \.element) { index, provider in
                         if index > 0 { separator }
                         providerReading(provider)
@@ -53,6 +58,9 @@ struct UsageAllowanceView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SessionTimeWindowReader(view: visibility).frame(width: 0, height: 0))
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.checkForAllowanceAlertsIfNeeded() } }
+        }
         .task(id: model.autoCheckAllowance && scenePhase == .active) {
             guard model.autoCheckAllowance, scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -93,9 +101,12 @@ struct UsageAllowanceView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if alerts.enabled {
                 if alerts.authorization == .denied {
-                    Text("Allow notifications for this app in System Settings → Notifications.")
+                    Text("Notifications are off in macOS.")
                         .font(.caption).foregroundStyle(DaddyTheme.amber)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                        Link("Open Notification Settings", destination: url)
+                            .font(.caption)
+                    }
                 } else if alerts.authorization == .notDetermined {
                     Button("Allow notifications") { Task { await model.enableAllowanceNotifications() } }
                         .font(.caption)
@@ -104,13 +115,29 @@ struct UsageAllowanceView: View {
         }
     }
 
+    private var providerControl: some View {
+        let alerts = model.allowanceAlerts
+        return Menu("Providers") {
+            ForEach(AllowanceAlerts.providers) { service in
+                if let key = service.quotaKey {
+                    Toggle(service.menuTitle, isOn: Binding(
+                        get: { !alerts.hiddenProviders.contains(key) },
+                        set: { alerts.setProviderVisible(key, $0) }
+                    ))
+                }
+            }
+        }
+        .fixedSize()
+        .help("Hide a provider to pause its allowance checks and alerts.")
+    }
+
     @ViewBuilder private var checkAllControl: some View {
         if model.isQuotaLoading {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text("checking…").font(.caption).foregroundStyle(DaddyTheme.muted)
             }
-        } else {
+        } else if !model.allowanceAlerts.visibleProviders.isEmpty {
             Button("check all") { Task { await model.refreshAllQuotas() } }
         }
     }

@@ -40,7 +40,7 @@ struct UsageLayoutTests {
 
         // Every provider read, plus one stale reading.
         let all = try Self.receipt(includeAll: true)
-        for provider in UsageAllowanceView.providers { model.quotaReceipts[provider] = all }
+        for provider in AllowanceAlerts.providers.compactMap(\.quotaKey) { model.quotaReceipts[provider] = all }
         model.quotaErrors["grok"] = "Fixture: Grok billing could not be read."
         for (width, height) in [(960, 900), (1440, 900)] {
             try Self.render(model, width: width, height: height,
