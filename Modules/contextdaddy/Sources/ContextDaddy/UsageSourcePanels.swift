@@ -23,6 +23,7 @@ struct UsageAllowanceView: View {
                 Spacer(minLength: 12)
                 checkAllControl
             }
+            notificationControl
             Panel(padding: stacked ? 16 : 22) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(read.enumerated()), id: \.element) { index, provider in
@@ -44,7 +45,7 @@ struct UsageAllowanceView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("keep allowances current while viewing usage", isOn: $model.autoCheckAllowance)
                     .font(.caption).toggleStyle(.switch).controlSize(.small)
-                Text("Separate from local token history. Checks use each provider's existing sign-in. Automatic checks are opt-in, run at most every 15 minutes, and pause when Usage is hidden or the app is inactive.")
+                Text("Usage-page checks run at most every 15 minutes while this page is visible and the app is active.")
                     .font(.caption2).foregroundStyle(DaddyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -64,6 +65,33 @@ struct UsageAllowanceView: View {
             Task {
                 await model.autoRefreshQuotasIfNeeded(isVisible: visibility.allowsAutomaticRead,
                                                      isActive: scenePhase == .active)
+            }
+        }
+    }
+
+    private var notificationControl: some View {
+        let alerts = model.allowanceAlerts
+        return VStack(alignment: .leading, spacing: 4) {
+            Toggle("Notify me when allowance runs low", isOn: Binding(
+                get: { alerts.enabled },
+                set: { enabled in
+                    alerts.setEnabled(enabled)
+                    if enabled { Task { await model.enableAllowanceNotifications() } }
+                }
+            ))
+            .font(.caption).toggleStyle(.switch).controlSize(.small)
+            Text("Checks signed-in providers every 15 minutes while the app is running. Warns at \(Int(AllowanceAlerts.lowThreshold))% remaining and when a limit is reached.")
+                .font(.caption2).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if alerts.enabled {
+                if alerts.authorization == .denied {
+                    Text("Allow notifications for this app in System Settings → Notifications.")
+                        .font(.caption).foregroundStyle(DaddyTheme.amber)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if alerts.authorization == .notDetermined {
+                    Button("Allow notifications") { Task { await model.enableAllowanceNotifications() } }
+                        .font(.caption)
+                }
             }
         }
     }
@@ -318,7 +346,7 @@ struct UsageAllowanceView: View {
     }
 
     private func health(_ remaining: Double) -> (String, Color) {
-        if remaining <= 20 { return ("low", DaddyTheme.coral) }
+        if remaining <= AllowanceAlerts.lowThreshold { return ("low", DaddyTheme.coral) }
         if remaining <= 40 { return ("watch", DaddyTheme.amber) }
         return ("healthy", DaddyTheme.mint)
     }

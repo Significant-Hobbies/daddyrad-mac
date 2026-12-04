@@ -51,6 +51,7 @@ import SwiftUI
         guard !started else { return }
         started = true
         storage.start()
+        context.startAllowanceMonitoring()
         performance.start { [weak self] route in
             self?.nav.open(.performance, route.rawValue)
             opener()
@@ -167,6 +168,7 @@ private extension String {
 
     nonisolated static func notificationRoute(id: String, title: String) -> Destination {
         if id.hasPrefix("browserdaddy.alert.") { return Workspace.browser.tools[0] }
+        if ContextWorkspaceSession.isAllowanceNotification(id) { return Workspace.agents.tools[0] }
         if UUID(uuidString: id) != nil {
             let source: (Workspace, String)
             switch title {
