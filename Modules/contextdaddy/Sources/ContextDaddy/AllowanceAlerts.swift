@@ -9,6 +9,7 @@ final class AllowanceAlerts {
     private static let defaultThresholds = [10, 20, 50]
     private static let enabledKey = "contextDaddyAllowanceAlertsEnabled"
     private static let thresholdsKey = "contextDaddyAllowanceAlertThresholds"
+    private static let weeklyAndFiveHourOnlyKey = "contextDaddyAllowanceAlertsWeeklyAndFiveHourOnly"
     private static let windowStateKey = "contextDaddyAllowanceAlertWindows"
     nonisolated static let notificationPrefix = "contextdaddy.allowance."
 
@@ -25,6 +26,7 @@ final class AllowanceAlerts {
 
     private(set) var enabled: Bool
     private(set) var thresholds: [Int]
+    private(set) var weeklyAndFiveHourOnly: Bool
     private(set) var authorization: UNAuthorizationStatus?
     var canNotify: Bool { authorization == .authorized || authorization == .provisional }
 
@@ -42,6 +44,7 @@ final class AllowanceAlerts {
         enabled = defaults.bool(forKey: Self.enabledKey)
         thresholds = (defaults.array(forKey: Self.thresholdsKey) as? [Int]).map(Self.normalized)
             ?? Self.defaultThresholds
+        weeklyAndFiveHourOnly = defaults.bool(forKey: Self.weeklyAndFiveHourOnlyKey)
         windows = defaults.data(forKey: Self.windowStateKey).flatMap {
             try? JSONDecoder().decode([String: WindowState].self, from: $0)
         } ?? [:]
@@ -74,6 +77,11 @@ final class AllowanceAlerts {
     func setThresholds(_ values: [Int]) {
         thresholds = Self.normalized(values)
         defaults.set(thresholds, forKey: Self.thresholdsKey)
+    }
+
+    func setWeeklyAndFiveHourOnly(_ enabled: Bool) {
+        weeklyAndFiveHourOnly = enabled
+        defaults.set(enabled, forKey: Self.weeklyAndFiveHourOnlyKey)
     }
 
     static func parseThresholds(_ text: String) -> [Int]? {
@@ -114,6 +122,7 @@ final class AllowanceAlerts {
         let timestamp = now.timeIntervalSince1970
         for window in status.windows {
             guard enabled, canNotify else { return }
+            if weeklyAndFiveHourOnly, window.allowanceKind == .other, !window.id.hasPrefix("weekly_model_") { continue }
             let remaining = window.remainingPercent
             guard (0...100).contains(remaining),
                   window.resetsAtUnix.map({ Double($0) > timestamp }) ?? true else { continue }
@@ -159,5 +168,17 @@ final class AllowanceAlerts {
 
     private func saveWindows() {
         if let data = try? JSONEncoder().encode(windows) { defaults.set(data, forKey: Self.windowStateKey) }
+    }
+}
+
+enum AllowanceWindowKind: String {
+    case short, weekly, other
+}
+
+extension ProviderQuotaWindow {
+    var allowanceKind: AllowanceWindowKind {
+        if windowDurationMinutes == 300 || id == "current" || label == "5-hour window" { return .short }
+        if windowDurationMinutes == 10_080 || id == "weekly" || label == "Weekly window" { return .weekly }
+        return .other
     }
 }

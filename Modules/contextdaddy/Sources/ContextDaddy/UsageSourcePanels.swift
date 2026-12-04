@@ -308,9 +308,7 @@ struct UsageAllowanceView: View {
     }
 
     static func windowKind(_ window: ProviderQuotaWindow) -> String {
-        if window.windowDurationMinutes == 300 || window.id == "current" || window.label == "5-hour window" { return "short" }
-        if window.windowDurationMinutes == 10_080 || window.id == "weekly" || window.label == "Weekly window" { return "weekly" }
-        return "other"
+        window.allowanceKind.rawValue
     }
 
     static func windowName(_ window: ProviderQuotaWindow) -> String {
@@ -461,11 +459,13 @@ struct UsageAllowanceView: View {
 struct AllowanceThresholdEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: String
+    @State private var weeklyAndFiveHourOnly: Bool
     let alerts: AllowanceAlerts
 
     init(alerts: AllowanceAlerts) {
         self.alerts = alerts
         _draft = State(initialValue: alerts.thresholds.reversed().map(String.init).joined(separator: ", "))
+        _weeklyAndFiveHourOnly = State(initialValue: alerts.weeklyAndFiveHourOnly)
     }
 
     var body: some View {
@@ -484,6 +484,7 @@ struct AllowanceThresholdEditor: View {
             Text("An exhaustion alert at 0% is always included.")
                 .font(.caption).foregroundStyle(DaddyTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            Toggle("5-hour and weekly limits only", isOn: $weeklyAndFiveHourOnly)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -491,6 +492,7 @@ struct AllowanceThresholdEditor: View {
                 Button("Save thresholds") {
                     guard let values else { return }
                     alerts.setThresholds(values)
+                    alerts.setWeeklyAndFiveHourOnly(weeklyAndFiveHourOnly)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)

@@ -94,6 +94,39 @@ struct AllowanceAlertsTests {
         ])
     }
 
+    @Test func tenPercentAlertsCanBeLimitedToFiveHourAndWeeklyWindows() async throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        let configuration = AllowanceAlerts(defaults: defaults)
+        configuration.setEnabled(true)
+        configuration.setThresholds([10])
+        configuration.setWeeklyAndFiveHourOnly(true)
+        var delivered: [String] = []
+        let alerts = AllowanceAlerts(defaults: defaults, readAuthorization: { .authorized }, deliver: {
+            delivered.append($0.id)
+        })
+        #expect(alerts.weeklyAndFiveHourOnly)
+        await alerts.refreshAuthorization()
+
+        let now = Date()
+        let checked = ISO8601DateFormatter().string(from: now)
+        let reading = #"""
+        {"provider":"claude","status":"ready","source":"fixture","checked_at":"\#(checked)","windows":[
+          {"id":"current","label":"Current window","remaining_percent":10},
+          {"id":"weekly","label":"Weekly window","remaining_percent":9},
+          {"id":"weekly_model_sonnet","label":"Sonnet weekly window","remaining_percent":8},
+          {"id":"monthly","label":"Monthly window","remaining_percent":0},
+          {"id":"other","label":"Other window","remaining_percent":10},
+          {"id":"additional-weekly","label":"Additional model","window_duration_minutes":10080,"remaining_percent":9},
+          {"id":"healthy-weekly","label":"Additional model","window_duration_minutes":10080,"remaining_percent":11}
+        ]}
+        """#
+        let status = try JSONDecoder().decode(ProviderQuotaStatus.self, from: Data(reading.utf8))
+        await alerts.check(status, now: now)
+        #expect(delivered == ["current", "weekly", "weekly_model_sonnet", "additional-weekly"].map {
+            "contextdaddy.allowance.claude.\($0)"
+        })
+    }
+
     @Test func backgroundChecksRequirePermissionAndUseOnlyFreshProviderResults() async throws {
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         var authorization = UNAuthorizationStatus.denied
