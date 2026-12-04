@@ -234,7 +234,8 @@ final class ContextDaddyModel {
         return quotaStatus(for: key)
     }
     func quotaStatus(for key: String) -> ProviderQuotaStatus? {
-        quotaReceipts[key]?.providers.first { $0.provider == key }
+        guard !allowanceAlerts.hiddenProviders.contains(key) else { return nil }
+        return quotaReceipts[key]?.providers.first { $0.provider == key }
             ?? quotaReceipt?.providers.first { $0.provider == key }
     }
     var availableHistoryAgents: [String] {
@@ -537,7 +538,7 @@ final class ContextDaddyModel {
 
     func refreshQuota() async {
         let service = usageService
-        guard !isQuotaLoading, let key = service.quotaKey else { return }
+        guard !isQuotaLoading, let key = service.quotaKey, !allowanceAlerts.hiddenProviders.contains(key) else { return }
         isQuotaLoading = true
         quotaError = nil
         defer { isQuotaLoading = false }
@@ -553,9 +554,10 @@ final class ContextDaddyModel {
 
     /// Explicit checks and opted-in monitoring share the all-provider cadence.
     func refreshAllQuotas() async {
-        guard !isQuotaLoading else { return }
+        let providers = allowanceAlerts.visibleProviders
+        guard !isQuotaLoading, !providers.isEmpty else { return }
         lastAllowanceCheckAttempt = Date()
-        await refreshQuotas(for: [.codex, .claude, .grok])
+        await refreshQuotas(for: providers)
     }
 
     /// An explicit check of the named providers only; it does not reset the automatic-check timer.
@@ -565,7 +567,7 @@ final class ContextDaddyModel {
         defer { isQuotaLoading = false }
         for service in services {
             if isCheckingAllowanceInBackground, !allowanceAlerts.enabled { break }
-            guard let key = service.quotaKey else { continue }
+            guard let key = service.quotaKey, !allowanceAlerts.hiddenProviders.contains(key) else { continue }
             do {
                 let receipt = try await loadQuota(service)
                 await recordQuota(receipt, for: key)
@@ -586,10 +588,11 @@ final class ContextDaddyModel {
     func startAllowanceMonitoring() {
         guard allowanceMonitor == nil else { return }
         allowanceMonitor = Task { [weak self] in
+            await self?.enableAllowanceNotifications()
             while !Task.isCancelled {
-                await self?.checkForAllowanceAlertsIfNeeded()
                 do { try await Task.sleep(for: .seconds(60)) }
                 catch { return }
+                await self?.checkForAllowanceAlertsIfNeeded()
             }
         }
     }
