@@ -8,6 +8,7 @@ struct UsageAllowanceView: View {
     @Environment(ContextDaddyModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var visibility = SessionTimeVisibility()
+    @State private var editingThresholds = false
     let stacked: Bool
     /// Focal number beside its detail list; below it when the page is narrow.
     var sideBySide = true
@@ -72,15 +73,22 @@ struct UsageAllowanceView: View {
     private var notificationControl: some View {
         let alerts = model.allowanceAlerts
         return VStack(alignment: .leading, spacing: 4) {
-            Toggle("Notify me when allowance runs low", isOn: Binding(
-                get: { alerts.enabled },
-                set: { enabled in
-                    alerts.setEnabled(enabled)
-                    if enabled { Task { await model.enableAllowanceNotifications() } }
-                }
-            ))
-            .font(.caption).toggleStyle(.switch).controlSize(.small)
-            Text("Checks signed-in providers every 15 minutes while the app is running. Warns at \(Int(AllowanceAlerts.lowThreshold))% remaining and when a limit is reached.")
+            HStack(spacing: 14) {
+                Toggle("Notify me when allowance runs low", isOn: Binding(
+                    get: { alerts.enabled },
+                    set: { enabled in
+                        alerts.setEnabled(enabled)
+                        if enabled { Task { await model.enableAllowanceNotifications() } }
+                    }
+                ))
+                .font(.caption).toggleStyle(.switch).controlSize(.small)
+                Button("Edit thresholds…") { editingThresholds = true }
+                    .font(.caption)
+                    .popover(isPresented: $editingThresholds) {
+                        AllowanceThresholdEditor(alerts: alerts)
+                    }
+            }
+            Text("Checks signed-in providers every 15 minutes while the app is running.")
                 .font(.caption2).foregroundStyle(DaddyTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if alerts.enabled {
@@ -346,7 +354,7 @@ struct UsageAllowanceView: View {
     }
 
     private func health(_ remaining: Double) -> (String, Color) {
-        if remaining <= AllowanceAlerts.lowThreshold { return ("low", DaddyTheme.coral) }
+        if remaining <= 20 { return ("low", DaddyTheme.coral) }
         if remaining <= 40 { return ("watch", DaddyTheme.amber) }
         return ("healthy", DaddyTheme.mint)
     }
@@ -447,6 +455,50 @@ struct UsageAllowanceView: View {
             Text("Only \(details) of \(status.resetCredits ?? 0) grant details reported; an earlier expiry may exist.")
                 .font(.caption2).foregroundStyle(DaddyTheme.amber)
         }
+    }
+}
+
+struct AllowanceThresholdEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String
+    let alerts: AllowanceAlerts
+
+    init(alerts: AllowanceAlerts) {
+        self.alerts = alerts
+        _draft = State(initialValue: alerts.thresholds.reversed().map(String.init).joined(separator: ", "))
+    }
+
+    var body: some View {
+        let values = AllowanceAlerts.parseThresholds(draft)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Allowance alert thresholds").font(.headline)
+            Text("Enter the percentages remaining that should trigger an alert. Separate values with commas.")
+                .font(.callout).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Percentages remaining", text: $draft, prompt: Text("50, 20, 10"))
+                .textFieldStyle(.roundedBorder)
+            if values == nil {
+                Text("Use whole percentages from 0% to 99%.")
+                    .font(.caption).foregroundStyle(DaddyTheme.coral)
+            }
+            Text("An exhaustion alert at 0% is always included.")
+                .font(.caption).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+                Button("Save thresholds") {
+                    guard let values else { return }
+                    alerts.setThresholds(values)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .disabled(values == nil)
+            }
+        }
+        .frame(width: 320)
+        .padding(16)
     }
 }
 

@@ -17,26 +17,28 @@ struct AllowanceAlertsTests {
         let reset = Int64(now.timeIntervalSince1970) + 60
         let first = makeAlerts()
         first.setEnabled(true)
+        first.setThresholds([20])
         await first.refreshAuthorization()
         await first.check(try status(now, remaining: 20.01, reset: reset), now: now)
         await first.check(try status(now, remaining: 20, reset: reset), now: now)
         await first.check(try status(now, remaining: 19, reset: reset), now: now)
-        #expect(delivered.map(\.title) == ["Codex allowance running low"])
+        #expect(delivered.map(\.title) == ["Codex allowance at or below 20%"])
         #expect(delivered.first?.body.contains("5-hour window · 20% remaining") == true)
 
         let relaunched = makeAlerts()
         #expect(relaunched.enabled)
+        #expect(relaunched.thresholds == [20])
         await relaunched.refreshAuthorization()
         await relaunched.check(try status(now, remaining: 10, reset: reset), now: now)
         await relaunched.check(try status(now, remaining: 0, reset: reset), now: now)
         await relaunched.check(try status(now, remaining: 0, reset: reset), now: now)
-        #expect(delivered.map(\.title) == ["Codex allowance running low", "Codex allowance exhausted"])
+        #expect(delivered.map(\.title) == ["Codex allowance at or below 20%", "Codex allowance exhausted"])
 
         let next = now.addingTimeInterval(120)
         await relaunched.check(try status(next, remaining: 0, reset: reset), now: next)
         await relaunched.check(try status(next, remaining: 12, reset: reset + 600), now: next)
         #expect(delivered.map(\.title) == [
-            "Codex allowance running low", "Codex allowance exhausted", "Codex allowance running low"
+            "Codex allowance at or below 20%", "Codex allowance exhausted", "Codex allowance at or below 20%"
         ])
     }
 
@@ -49,6 +51,7 @@ struct AllowanceAlertsTests {
             delivered += 1
         })
         alerts.setEnabled(true)
+        alerts.setThresholds([20])
         await alerts.refreshAuthorization()
         let now = Date()
         let low = try status(now, remaining: 20)
@@ -62,6 +65,33 @@ struct AllowanceAlertsTests {
         await alerts.check(try status(now, remaining: 30), now: now)
         await alerts.check(low, now: now)
         #expect(delivered == 2)
+    }
+
+    @Test func customThresholdsNotifyOncePerCrossingAndSkipIntermediateWarnings() async throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        var delivered: [String] = []
+        let alerts = AllowanceAlerts(defaults: defaults, readAuthorization: { .authorized }, deliver: {
+            delivered.append($0.body)
+        })
+        #expect(alerts.thresholds == [10, 20, 50])
+        #expect(AllowanceAlerts.parseThresholds(" 60%, 15, 15, 0 ") == [15, 60])
+        #expect(AllowanceAlerts.parseThresholds(" ") == [])
+        #expect(AllowanceAlerts.parseThresholds("10, 100") == nil)
+        #expect(AllowanceAlerts.parseThresholds("10,") == nil)
+        let thresholds = try #require(AllowanceAlerts.parseThresholds("60, 35, 15"))
+        alerts.setThresholds(thresholds)
+        alerts.setEnabled(true)
+        await alerts.refreshAuthorization()
+
+        let now = Date()
+        for remaining: Double in [75, 59, 48, 13, 11, 0] {
+            await alerts.check(try status(now, remaining: remaining), now: now)
+        }
+        #expect(delivered == [
+            "5-hour window · 59% remaining.",
+            "5-hour window · 13% remaining.",
+            "5-hour window · 0% remaining."
+        ])
     }
 
     @Test func backgroundChecksRequirePermissionAndUseOnlyFreshProviderResults() async throws {

@@ -6,9 +6,9 @@ import Observation
 @MainActor
 @Observable
 final class AllowanceAlerts {
-    static let lowThreshold = 20.0
-    private static let recoveryThreshold = 25.0
+    private static let defaultThresholds = [10, 20, 50]
     private static let enabledKey = "contextDaddyAllowanceAlertsEnabled"
+    private static let thresholdsKey = "contextDaddyAllowanceAlertThresholds"
     private static let windowStateKey = "contextDaddyAllowanceAlertWindows"
     nonisolated static let notificationPrefix = "contextdaddy.allowance."
 
@@ -18,16 +18,13 @@ final class AllowanceAlerts {
         let body: String
     }
 
-    private enum Level: Int, Codable {
-        case low, exhausted
-    }
-
     private struct WindowState: Codable {
-        let level: Level
+        let threshold: Int
         let reset: Int64?
     }
 
     private(set) var enabled: Bool
+    private(set) var thresholds: [Int]
     private(set) var authorization: UNAuthorizationStatus?
     var canNotify: Bool { authorization == .authorized || authorization == .provisional }
 
@@ -43,6 +40,8 @@ final class AllowanceAlerts {
          deliver: ((Alert) async throws -> Void)? = nil) {
         self.defaults = defaults
         enabled = defaults.bool(forKey: Self.enabledKey)
+        thresholds = (defaults.array(forKey: Self.thresholdsKey) as? [Int]).map(Self.normalized)
+            ?? Self.defaultThresholds
         windows = defaults.data(forKey: Self.windowStateKey).flatMap {
             try? JSONDecoder().decode([String: WindowState].self, from: $0)
         } ?? [:]
@@ -70,6 +69,27 @@ final class AllowanceAlerts {
     func setEnabled(_ enabled: Bool) {
         self.enabled = enabled
         defaults.set(enabled, forKey: Self.enabledKey)
+    }
+
+    func setThresholds(_ values: [Int]) {
+        thresholds = Self.normalized(values)
+        defaults.set(thresholds, forKey: Self.thresholdsKey)
+    }
+
+    static func parseThresholds(_ text: String) -> [Int]? {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        var values: [Int] = []
+        for component in text.split(separator: ",", omittingEmptySubsequences: false) {
+            let token = component.trimmingCharacters(in: .whitespacesAndNewlines)
+            let number = token.hasSuffix("%") ? String(token.dropLast()) : token
+            guard let value = Int(number.trimmingCharacters(in: .whitespaces)), (0...99).contains(value) else { return nil }
+            values.append(value)
+        }
+        return normalized(values)
+    }
+
+    private static func normalized(_ values: [Int]) -> [Int] {
+        Set(values.filter { (1...99).contains($0) }).sorted()
     }
 
     func allowNotifications() async {
@@ -101,15 +121,17 @@ final class AllowanceAlerts {
             let key = "\(status.provider).\(window.id)"
             let previous = windows[key]
             let stillInWindow = previous?.reset.map { Double($0) > timestamp } ?? true
-            if remaining >= Self.recoveryThreshold {
-                if windows.removeValue(forKey: key) != nil { saveWindows() }
+            let highestThreshold = max(thresholds.last ?? 0, previous?.threshold ?? 0)
+            if previous != nil, remaining >= Double(min(100, highestThreshold + 5)) {
+                windows[key] = nil
+                saveWindows()
                 continue
             }
-            guard remaining <= Self.lowThreshold else { continue }
-            let level: Level = remaining == 0 ? .exhausted : .low
-            if stillInWindow, let previous, previous.level.rawValue >= level.rawValue {
+            // When a check crosses several thresholds, send only the most urgent alert.
+            guard let threshold = ([0] + thresholds).first(where: { remaining <= Double($0) }) else { continue }
+            if stillInWindow, let previous, previous.threshold <= threshold {
                 if previous.reset == nil, let reset = window.resetsAtUnix {
-                    windows[key] = WindowState(level: previous.level, reset: reset)
+                    windows[key] = WindowState(threshold: previous.threshold, reset: reset)
                     saveWindows()
                 }
                 continue
@@ -117,7 +139,7 @@ final class AllowanceAlerts {
 
             let provider = UsageService.allCases.first { $0.quotaKey == status.provider }?.menuTitle
                 ?? status.provider.capitalized
-            let title = level == .exhausted ? "\(provider) allowance exhausted" : "\(provider) allowance running low"
+            let title = threshold == 0 ? "\(provider) allowance exhausted" : "\(provider) allowance at or below \(threshold)%"
             let percentage = remaining > 0 && remaining < 1 ? "Less than 1%" : "\(Int(remaining))%"
             var body = "\(window.label) · \(percentage) remaining."
             if let reset = window.resetsAtUnix {
@@ -130,7 +152,7 @@ final class AllowanceAlerts {
             } catch {
                 continue
             }
-            windows[key] = WindowState(level: level, reset: window.resetsAtUnix ?? (stillInWindow ? previous?.reset : nil))
+            windows[key] = WindowState(threshold: threshold, reset: window.resetsAtUnix ?? (stillInWindow ? previous?.reset : nil))
             saveWindows()
         }
     }
