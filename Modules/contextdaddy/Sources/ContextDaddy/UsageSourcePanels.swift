@@ -26,6 +26,7 @@ struct UsageAllowanceView: View {
                 checkAllControl
             }
             notificationControl
+            if providers.contains("codex") { CodexGlobalResetView() }
             Panel(padding: stacked ? 16 : 22) {
                 VStack(alignment: .leading, spacing: 0) {
                     if providers.isEmpty {
@@ -480,6 +481,57 @@ struct UsageAllowanceView: View {
             Text("Only \(details) of \(status.resetCredits ?? 0) grant details reported; an earlier expiry may exist.")
                 .font(.caption2).foregroundStyle(DaddyTheme.amber)
         }
+    }
+}
+
+struct CodexGlobalResetView: View {
+    @Environment(ContextDaddyModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("contextDaddyTrackGlobalCodexResets") private var tracking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Toggle("Track global Codex resets", isOn: $tracking)
+                    .toggleStyle(.switch).controlSize(.small)
+                Link("Data: codex-reset.com", destination: CodexResetFeed.source)
+            }
+            .font(.caption)
+            if tracking {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(nextResetText(now: context.date))
+                            .font(.callout)
+                        if let last = model.codexResetFeed?.lastReset {
+                            Text("Last reported global reset · \(localTime(last))")
+                                .font(.caption).foregroundStyle(DaddyTheme.muted)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .task(id: tracking && scenePhase == .active) {
+            guard tracking, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await model.refreshCodexResetFeedIfNeeded()
+                do { try await Task.sleep(for: .seconds(60)) }
+                catch { return }
+            }
+        }
+    }
+
+    private func nextResetText(now: Date) -> String {
+        if model.codexResetFeedUnavailable { return "Global reset feed unavailable" }
+        guard let feed = model.codexResetFeed else { return "Checking for a global reset…" }
+        guard now.timeIntervalSince(feed.updatedAt) < 15 * 60 else { return "Global reset feed is out of date" }
+        guard let window = feed.nextWindow, window.end > now else { return "No upcoming global reset announced" }
+        if window.deadline { return "Global reset announced by \(localTime(window.end))" }
+        return "Global reset window · \(localTime(window.start)) to \(localTime(window.end))"
+    }
+
+    private func localTime(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
     }
 }
 
