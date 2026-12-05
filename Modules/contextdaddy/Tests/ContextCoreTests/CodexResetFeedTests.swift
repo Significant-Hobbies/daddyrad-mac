@@ -36,6 +36,11 @@ struct CodexResetFeedTests {
                                                forecast: Data(forecast.utf8), now: now.addingTimeInterval(4 * 60 * 60))
         #expect(elapsed.nextWindow == nil)
 
+        let earlierReset = try read(#"""
+        {"events":[{"type":"reset","scope":"global","confirmed":true,"observation_result":"reset_observed","observed_at":"2027-01-01T10:30:00Z"}]}
+        """#, forecast: forecast)
+        #expect(earlierReset.nextWindow == scheduled.nextWindow)
+
         let completed = try read(#"""
         {"events":[{"type":"reset","scope":"global","confirmed":true,"observation_result":"reset_observed","observed_at":"2027-01-01T11:50:00Z"}]}
         """#, forecast: forecast)
