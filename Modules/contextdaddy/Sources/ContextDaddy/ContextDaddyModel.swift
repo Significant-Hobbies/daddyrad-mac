@@ -123,6 +123,9 @@ final class ContextDaddyModel {
     var quotaReceipts: [String: ProviderQuotaReceipt] = [:]
     var quotaErrors: [String: String] = [:]
     var isQuotaLoading = false
+    var codexResetFeed: CodexResetFeed?
+    var codexResetFeedUnavailable = false
+    @ObservationIgnored private var lastCodexResetFeedAttempt: Date?
     let allowanceAlerts: AllowanceAlerts
     var autoCheckAllowance = UserDefaults.standard.bool(forKey: "contextDaddyAutoCheckAllowance") {
         didSet { UserDefaults.standard.set(autoCheckAllowance, forKey: "contextDaddyAutoCheckAllowance") }
@@ -619,6 +622,19 @@ final class ContextDaddyModel {
                                                   isVisible: isVisible, isActive: isActive),
               !isQuotaLoading else { return }
         await refreshAllQuotas()
+    }
+
+    func refreshCodexResetFeedIfNeeded(now: Date = .now) async {
+        if let lastCodexResetFeedAttempt, now.timeIntervalSince(lastCodexResetFeedAttempt) < 60 { return }
+        lastCodexResetFeedAttempt = now
+        do {
+            let feed = try await CodexResetFeed.load()
+            try Task.checkCancellation()
+            codexResetFeed = feed
+            codexResetFeedUnavailable = false
+        } catch {
+            if !Task.isCancelled { codexResetFeedUnavailable = true }
+        }
     }
 
     func addExtraRoots(_ urls: [URL]) {
