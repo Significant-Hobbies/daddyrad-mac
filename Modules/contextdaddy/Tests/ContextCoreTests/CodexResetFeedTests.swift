@@ -5,6 +5,25 @@ import Testing
 struct CodexResetFeedTests {
     private let now = Date(timeIntervalSince1970: 1_798_804_800) // 2027-01-01 12:00 UTC
 
+    @Test func pastResetsIncludeArchivedAnnouncementsWithTheirOwnProvenance() throws {
+        let timeline = #"""
+        {"events":[
+          {"id":"100","type":"reset","scope":"global","confirmed":true,"announced_at":"2026-12-31T15:00:00Z","url":"https://x.com/example/status/100"},
+          {"id":"100","type":"reset","scope":"global","confirmed":true,"announced_at":"2026-12-31T14:00:00Z"},
+          {"id":"200","type":"reset","scope":"global","confirmed":true,"observation_result":"reset_observed","observed_at":"2026-12-30T16:00:00Z","url":"https://example.org/example/status/200"},
+          {"id":"300","type":"credits","scope":"global","confirmed":true,"announced_at":"2026-12-31T17:00:00Z"},
+          {"id":"400","type":"reset","scope":"global","confirmed":false,"announced_at":"2026-12-31T18:00:00Z"},
+          {"id":"500","type":"reset","scope":"global","confirmed":true,"announced_at":"2027-01-01T14:00:00Z"}
+        ]}
+        """#
+        let feed = try read(timeline, forecast: #"{"updated_at":"2027-01-01T11:59:00Z"}"#)
+        #expect(feed.pastResets.map(\.id) == ["100", "200"])
+        #expect(feed.pastResets.map(\.wasObserved) == [false, true])
+        #expect(feed.pastResets.first?.postURL?.absoluteString == "https://x.com/example/status/100")
+        #expect(feed.pastResets.last?.postURL == nil)
+        #expect(feed.lastReset == AllowanceAutoCheckPolicy.checkDate("2026-12-30T16:00:00Z"))
+    }
+
     @Test func historyUsesOnlyPastObservedGlobalResets() throws {
         let timeline = #"""
         {"events":[
