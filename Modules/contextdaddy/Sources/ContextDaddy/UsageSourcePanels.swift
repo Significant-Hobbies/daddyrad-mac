@@ -488,12 +488,14 @@ struct CodexGlobalResetView: View {
     @Environment(ContextDaddyModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("contextDaddyTrackGlobalCodexResets") private var tracking = false
+    @State private var historyOpen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 12) {
                 Toggle("Track global Codex resets", isOn: $tracking)
                     .toggleStyle(.switch).controlSize(.small)
+                Button("Past resets") { historyOpen = true }
                 Link("Data: codex-reset.com", destination: CodexResetFeed.source)
             }
             .font(.caption)
@@ -511,8 +513,9 @@ struct CodexGlobalResetView: View {
                 }
             }
         }
-        .task(id: tracking && scenePhase == .active) {
-            guard tracking, scenePhase == .active else { return }
+        .sheet(isPresented: $historyOpen) { CodexResetHistorySheet() }
+        .task(id: (tracking || historyOpen) && scenePhase == .active) {
+            guard tracking || historyOpen, scenePhase == .active else { return }
             while !Task.isCancelled {
                 await model.refreshCodexResetFeedIfNeeded()
                 do { try await Task.sleep(for: .seconds(60)) }
@@ -532,6 +535,57 @@ struct CodexGlobalResetView: View {
 
     private func localTime(_ date: Date) -> String {
         date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+struct CodexResetHistorySheet: View {
+    @Environment(ContextDaddyModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Past global Codex resets").font(.title2.bold())
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Group {
+                if let resets = model.codexResetFeed?.pastResets, !resets.isEmpty {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(resets) { reset in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(reset.date.formatted(date: .abbreviated, time: .shortened))
+                                            .font(.callout.weight(.medium))
+                                        Text(reset.wasObserved ? "Observed reset" : "Announcement time")
+                                            .font(.caption).foregroundStyle(DaddyTheme.muted)
+                                    }
+                                    Spacer()
+                                    if let url = reset.postURL {
+                                        Link("View post", destination: url)
+                                            .font(.caption)
+                                            .accessibilityLabel("View post for \(reset.date.formatted(date: .abbreviated, time: .shortened))")
+                                    }
+                                }
+                                .padding(.vertical, 9)
+                                Divider()
+                            }
+                        }
+                    }
+                } else if model.codexResetFeedUnavailable {
+                    Text("Reset history is unavailable.").foregroundStyle(DaddyTheme.muted)
+                } else if model.codexResetFeed != nil {
+                    Text("No past global resets reported.").foregroundStyle(DaddyTheme.muted)
+                } else {
+                    ProgressView("Loading reset history…")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Link("Data: codex-reset.com", destination: CodexResetFeed.source).font(.caption)
+        }
+        .padding(24)
+        .frame(width: 500, height: 390)
     }
 }
 
