@@ -57,9 +57,9 @@ public struct CodexResetFeed: Sendable {
     private static func announcedWindow(_ signal: Signal?, after lastReset: Date?, now: Date) -> Window? {
         guard let signal, signal.signalType == "dated_commitment",
               let announced = date(signal.at), announced <= now,
-              lastReset.map({ announced > $0 }) ?? true,
               let window = signal.window, let start = date(window.startAt), let end = date(window.endAt),
-              end > start, now < end else { return nil }
+              end > start, now < end,
+              lastReset.map({ $0 < max(start, announced) }) ?? true else { return nil }
         return Window(start: start, end: end, deadline: window.targetKind == "deadline")
     }
 
