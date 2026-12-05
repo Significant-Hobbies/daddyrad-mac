@@ -2,6 +2,23 @@
 
 daddyrad brings StorageDaddy, PerformanceDaddy, ContextDaddy and BrowserDaddy into one native macOS window. Open **Mac overview** to check disk capacity, find measured cleanup candidates or investigate resource pressure. Expand a workspace in the sidebar or search for a tool by name. Removal and recovery use the StorageDaddy review workflow.
 
+## Optional native App Health sessions
+
+DaddyRad sends no App Health data by default. An owner can set the
+`DaddyRadAppHealthNativePublicKey` preference in the running app's bundle
+domain and restart. Use a native public key created for **DaddyRad** in App
+Health. Do not reuse StorageDaddy's key. A missing or malformed key leaves the
+client disabled. Remove the preference and restart to opt out.
+Use the installed build’s bundle domain. In-place BrowserDaddy upgrades use
+`com.significanthobbies.browserdaddy`, while standalone builds use
+`com.significanthobbies.daddyrad`.
+
+If configured, the app sends only foreground session state to
+`https://health.sassmaker.com`. It sends no filenames, browser history,
+account or device identifiers, logs, or workspace contents. The SDK uses a
+temporary in-memory session ID. Website traffic and native sessions are
+separate measurements.
+
 ## Build and run
 
 On a Mac with macOS 15 or later and a Swift 6 toolchain, run the native tests. The four workspace packages live in the Modules directory.

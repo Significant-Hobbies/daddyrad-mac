@@ -75,6 +75,11 @@ private extension String {
     private var openMain: (() -> Void)?
     private var requestedMain = false
     private var launched = false
+    private lazy var nativeHealth = DaddyRadHealthSessions(
+        publicKey: UserDefaults.standard.string(forKey: DaddyRadHealthSessions.preferenceKey)
+    )
+    private var healthQuitRequested = false
+    private var healthQuitReplySent = false
     private var receivedLaunchURL = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -85,6 +90,7 @@ private extension String {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         launched = true
+        nativeHealth.setActive(NSApplication.shared.isActive)
         if Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
             let center = UNUserNotificationCenter.current()
             center.delegate = self
@@ -97,6 +103,14 @@ private extension String {
             guard let self, !self.receivedLaunchURL else { return }
             self.presentMain()
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if launched { nativeHealth.setActive(true) }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        if launched { nativeHealth.setActive(false) }
     }
 
     func registerWindowOpener(_ open: @escaping () -> Void) {
@@ -192,13 +206,34 @@ private extension String {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let work = sessions.activeWork else { return .terminateNow }
-        let alert = NSAlert()
-        alert.messageText = "Quit while work is in progress?"
-        alert.informativeText = work
-        alert.addButton(withTitle: "Keep working")
-        alert.addButton(withTitle: "Quit daddyrad")
-        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        if healthQuitRequested { return .terminateLater }
+        if let work = sessions.activeWork {
+            let alert = NSAlert()
+            alert.messageText = "Quit while work is in progress?"
+            alert.informativeText = work
+            alert.addButton(withTitle: "Keep working")
+            alert.addButton(withTitle: "Quit daddyrad")
+            guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
+        guard nativeHealth.isEnabled else { return .terminateNow }
+
+        healthQuitRequested = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await nativeHealth.close()
+            replyToHealthQuit(sender)
+        }
+        // An unreachable collector must not delay quitting indefinitely.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            self?.replyToHealthQuit(sender)
+        }
+        return .terminateLater
+    }
+
+    private func replyToHealthQuit(_ sender: NSApplication) {
+        guard !healthQuitReplySent else { return }
+        healthQuitReplySent = true
+        sender.reply(toApplicationShouldTerminate: true)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
