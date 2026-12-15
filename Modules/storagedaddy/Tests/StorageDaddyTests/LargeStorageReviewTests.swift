@@ -89,6 +89,8 @@ struct LargeStorageReviewTests {
             try git(["worktree", "add", "--detach", checkout.path])
         }
         try Data([2]).write(to: dirty.appendingPathComponent("tracked.txt"))
+        try git(["init", "-q", "--separate-git-dir", root.appendingPathComponent("Admin").path,
+                 root.appendingPathComponent("Separate").path])
         let scan = try await DiskScanner.scan(root: root)
         let candidates = try GitWorktreeManager.discover(in: scan, linkedOnly: true)
         #expect(Set(candidates.map(\.url.lastPathComponent)) == ["Clean", "Dirty", "Unselected"])
@@ -137,6 +139,11 @@ struct LargeStorageReviewTests {
             exclusions: [newest.appendingPathComponent("artifact").path], minimumBytes: 1).first)
         #expect(remaining.explanation.hasPrefix("1 previous build"))
         #expect(first.bytes == remaining.bytes * 2)
+        #expect(remaining.releaseFolder == nil)
+        let protected = try #require(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
+            exclusions: [build.appendingPathComponent("release-mac/artifact").path], minimumBytes: 1).first)
+        #expect(protected.bytes == first.bytes)
+        #expect(protected.releaseFolder == nil)
         #expect(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch, exclusions: []).isEmpty)
     }
 

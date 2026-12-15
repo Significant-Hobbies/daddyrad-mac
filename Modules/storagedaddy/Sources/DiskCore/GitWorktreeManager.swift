@@ -99,10 +99,20 @@ public actor GitWorktreeManager {
             guard !node.isSymlink, let parent = node.parent, scan.nodes.indices.contains(parent),
                   scan.nodes[parent].isDirectory, !scan.nodes[parent].isSymlink, roots.insert(parent).inserted else { continue }
             let root = scan.nodes[parent]
-            result.append(GitWorktreeCandidate(url: scan.url(for: parent), allocatedBytes: root.allocatedBytes,
+            let url = scan.url(for: parent)
+            if linkedOnly && !hasLinkedAdministration(at: url) { continue }
+            result.append(GitWorktreeCandidate(url: url, allocatedBytes: root.allocatedBytes,
                 device: root.device, inode: root.inode))
         }
         return result.sorted { $0.url.path < $1.url.path }
+    }
+
+    // Submodules and separate git dirs also have a regular .git pointer.
+    private static func hasLinkedAdministration(at url: URL) -> Bool {
+        guard let paths = readGit(at: url, arguments: ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])?
+            .split(separator: "\n"), paths.count == 2 else { return false }
+        return URL(fileURLWithPath: String(paths[0])).deletingLastPathComponent().standardizedFileURL.path
+            == URL(fileURLWithPath: String(paths[1])).appendingPathComponent("worktrees").standardizedFileURL.path
     }
 
     /// The focused project scan only retains regular .git pointer files. Ask
@@ -117,12 +127,7 @@ public actor GitWorktreeManager {
             while let ancestor = parent, !artifactIDs.contains(ancestor) { parent = scan.nodes[ancestor].parent }
             guard parent == nil else { continue }
             let url = scan.url(for: id)
-            guard !exclusions.blocksCleanup(url),
-                  let paths = readGit(at: url, arguments: ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])?
-                    .split(separator: "\n"), paths.count == 2,
-                  URL(fileURLWithPath: String(paths[0])).deletingLastPathComponent().standardizedFileURL.path
-                    == URL(fileURLWithPath: String(paths[1])).appendingPathComponent("worktrees").standardizedFileURL.path
-            else { continue }
+            guard !exclusions.blocksCleanup(url), hasLinkedAdministration(at: url) else { continue }
             let root = scan.nodes[id]
             candidates.append(.init(url: url, allocatedBytes: 0, device: root.device, inode: root.inode))
         }

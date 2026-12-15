@@ -237,7 +237,8 @@ struct LargeStorageEntry: Identifiable, Sendable {
             let builds = backups.count == 1 ? "previous build" : "previous builds"
             findings.append(Self(url: build, title: "Previous macOS builds · " + project.lastPathComponent,
                 explanation: "\(count) \(builds) on disk. Keep any backups you still need for rollback.",
-                bytes: total, releaseFolder: ReviewedFile(root: project, node: node), knownKind: .releaseBuild))
+                bytes: total, releaseFolder: policy.blocksCleanup(build) ? nil : ReviewedFile(root: project, node: node),
+                knownKind: .releaseBuild))
         }
         return findings
     }
