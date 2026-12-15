@@ -442,7 +442,6 @@ final class ContextDaddyModel {
     }
 
     func refresh() async {
-        Task { await refreshUsage() }
         let request = UUID()
         refreshGeneration = request
         isContextRefreshRunning = true

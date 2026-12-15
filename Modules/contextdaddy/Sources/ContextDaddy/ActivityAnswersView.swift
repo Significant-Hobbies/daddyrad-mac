@@ -19,7 +19,7 @@ struct ActivityAnswersView: View {
             Panel {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("What happened?").font(.headline)
-                    Text(model.isUsageLoading ? "Reading local history…" : model.usageReport?.sessions?.contains(where: { $0.agent.lowercased() == runtime.rawValue.lowercased() }) != true
+                    Text(model.isRefreshingUsage ? "Reading local history…" : model.usageReport?.sessions?.contains(where: { $0.agent.lowercased() == runtime.rawValue.lowercased() }) != true
                          ? "\(runtime.rawValue) session index unavailable"
                          : "\(answers.sessions.count) indexed \(runtime.rawValue) sessions match").font(.title3.bold())
                     Text("Filtered by last activity\(folder.isEmpty ? "; all recorded projects" : "; this folder and descendants"). Counts do not prove task completion.").font(.caption).foregroundStyle(DaddyTheme.muted)

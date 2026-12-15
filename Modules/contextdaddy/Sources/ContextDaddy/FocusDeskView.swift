@@ -4,9 +4,7 @@ import SwiftUI
 
 struct FocusDeskView: View {
     @Environment(ContextDaddyModel.self) private var model
-    @Environment(\.scenePhase) private var scenePhase
     private let onExplain: ((String) -> Void)?
-    @State private var visibility = SessionTimeVisibility()
     @State private var showModels = false
     @State private var showProjects = false
     @State private var showAllProjects = false
@@ -205,24 +203,7 @@ struct FocusDeskView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
-        .background(SessionTimeWindowReader(view: visibility).frame(width: 0, height: 0))
-        .task(id: scenePhase) {
-            guard scenePhase == .active, !ContextStartupCheck.enabled else { return }
-            while !Task.isCancelled {
-                await refreshVisibleUsage()
-                do { try await Task.sleep(for: .seconds(30)) }
-                catch { return }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { notification in
-            guard let window = visibility.window, notification.object as? NSWindow === window else { return }
-            Task { await refreshVisibleUsage() }
-        }
-    }
-
-    private func refreshVisibleUsage() async {
-        guard !ContextStartupCheck.enabled else { return }
-        await model.autoRefreshUsageIfNeeded(isVisible: visibility.allowsAutomaticRead, isActive: scenePhase == .active)
+        .modifier(VisibleHistoryRefresh(periodic: true))
     }
 
     private var localHistoryPanel: some View {
@@ -372,7 +353,7 @@ struct FocusDeskView: View {
     }
 
     private var localEmptyMessage: String {
-        if model.isUsageLoading { return "Reading bounded local usage history…" }
+        if model.isRefreshingUsage { return "Reading bounded local usage history…" }
         if model.usageService == .cursor { return "No verified Cursor usage source is connected. Inventory is available elsewhere in the app." }
         if model.usageService == .devin, model.usageReport?.devin?.status != "unavailable" {
             return "No indexed Devin sessions were observed for this range."
@@ -569,5 +550,36 @@ struct FocusDeskView: View {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let date = formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
         return date?.formatted(date: .abbreviated, time: .shortened) ?? value
+    }
+}
+
+/// Telemetry needs initial history for activity answers. Only Usage polls for updates.
+struct VisibleHistoryRefresh: ViewModifier {
+    @Environment(ContextDaddyModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visibility = SessionTimeVisibility()
+    let periodic: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .background(SessionTimeWindowReader(view: visibility).frame(width: 0, height: 0))
+            .task(id: scenePhase) {
+                guard scenePhase == .active, !ContextStartupCheck.enabled else { return }
+                while !Task.isCancelled {
+                    await refreshVisibleUsage()
+                    if !periodic, model.usageReport != nil { return }
+                    do { try await Task.sleep(for: .seconds(30)) }
+                    catch { return }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { notification in
+                guard let window = visibility.window, notification.object as? NSWindow === window else { return }
+                Task { await refreshVisibleUsage() }
+            }
+    }
+
+    private func refreshVisibleUsage() async {
+        guard !ContextStartupCheck.enabled, periodic || model.usageReport == nil else { return }
+        await model.autoRefreshUsageIfNeeded(isVisible: visibility.allowsAutomaticRead, isActive: scenePhase == .active)
     }
 }

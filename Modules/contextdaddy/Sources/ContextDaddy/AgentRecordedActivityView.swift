@@ -47,7 +47,7 @@ struct AgentRecordedActivityView: View {
                     }
                     Text("Devin's indexed daily totals; a session can occur on several days. These are not live traces.").font(.caption).foregroundStyle(DaddyTheme.muted)
                 } else {
-                    Text(model.isUsageLoading ? "Reading indexed usage…" : "No indexed usage available for this agent. File activity below can still show where its local history lives.")
+                    Text(model.isRefreshingUsage ? "Reading indexed usage…" : "No indexed usage available for this agent. File activity below can still show where its local history lives.")
                         .font(.caption).foregroundStyle(DaddyTheme.muted)
                 }
                 if let snapshot, snapshot.runtime == runtime {

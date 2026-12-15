@@ -74,6 +74,7 @@ struct ContextDaddyModelTests {
         #expect(devinReads == 1)
         #expect(!model.isUsageLoading)
         #expect(model.isDevinLoading)
+        #expect(model.isRefreshingUsage)
         continuation.finish()
         await first.value
         #expect(!model.isRefreshingUsage)
@@ -188,7 +189,13 @@ struct ContextDaddyModelTests {
             .success(report(elapsed: 0.25)),
             .failure(.expected),
         ])
-        let model = ContextDaddyModel { _ in try source.next() }
+        let model = ContextDaddyModel(discover: { _ in try source.next() }, loadUsage: { _ in
+            Issue.record("Context discovery must not start local history reads")
+            return .unavailable(message: "Fixture")
+        }, loadDevinUsage: {
+            Issue.record("Context discovery must not start Devin reads")
+            return .unavailable(message: "Fixture")
+        })
 
         await model.refresh()
         let firstReport = model.discoveryReport

@@ -79,6 +79,7 @@ struct TelemetryView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .modifier(VisibleHistoryRefresh(periodic: false))
     }
 
     private func copyConnectionChecklist() {
