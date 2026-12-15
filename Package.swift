@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [.executable(name: "daddyrad", targets: ["daddyrad"])],
     dependencies: [
+        .package(url: "https://github.com/sass-maker/app-health", exact: "0.1.0"),
         .package(url: "https://github.com/sass-maker/ui-library", revision: "a55d1da212a8c5441f842906509984d27c35f881"),
         .package(path: "Modules/storagedaddy"),
         .package(path: "Modules/performancedaddy"),
@@ -14,6 +15,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "daddyrad", dependencies: [
+            .product(name: "AppHealth", package: "app-health"),
             .product(name: "SaaSMakerUI", package: "ui-library"),
             .product(name: "StorageWorkspaceKit", package: "storagedaddy"),
             .product(name: "PerformanceWorkspaceKit", package: "performancedaddy"),
@@ -24,6 +26,7 @@ let package = Package(
         ]),
         .testTarget(name: "DaddyradNavigationTests", dependencies: [
             "daddyrad",
+            .product(name: "AppHealth", package: "app-health"),
             .product(name: "PerformanceWorkspaceKit", package: "performancedaddy"),
             .product(name: "ContextWorkspaceKit", package: "contextdaddy"),
         ], linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../../.."])]),
