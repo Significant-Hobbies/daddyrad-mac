@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+@preconcurrency import UserNotifications
 
 public enum ContextDaddyMain {
     @MainActor
@@ -20,6 +21,7 @@ struct ContextDaddyApp: App {
     @NSApplicationDelegateAdaptor(ContextDaddyAppDelegate.self) private var appDelegate
     @State private var model = ContextDaddyModel()
     @StateObject private var updates = AppUpdates()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         Window("ContextDaddy", id: "main") {
@@ -29,6 +31,12 @@ struct ContextDaddyApp: App {
                 .frame(minWidth: 880, minHeight: 640)
                 .onAppear {
                     appDelegate.activeWork = { model.activeWorkDescription }
+                    appDelegate.openAllowance = {
+                        model.show(.overview)
+                        openWindow(id: "main")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    if !ContextStartupCheck.enabled { model.startAllowanceMonitoring() }
                     ContextStartupCheck.windowAppeared()
                 }
                 .task { if !ContextStartupCheck.enabled { updates.start(model: model) } }
@@ -54,9 +62,13 @@ struct ContextDaddyApp: App {
 }
 
 @MainActor
-final class ContextDaddyAppDelegate: NSObject, NSApplicationDelegate {
+final class ContextDaddyAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     var activeWork: (() -> String?)?
+    var openAllowance: (() -> Void)?
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().delegate = self
+        }
         NSApplication.shared.applicationIconImage = ContextDoodleArt.appIcon()
         DispatchQueue.main.async {
             guard let window = NSApplication.shared.windows.first,
@@ -76,6 +88,21 @@ final class ContextDaddyAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         NSApplication.shared.applicationIconImage = ContextDoodleArt.appIcon()
     }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              ContextWorkspaceSession.isAllowanceNotification(response.notification.request.identifier) else { return }
+        await openAllowanceWindow()
+    }
+
+    private func openAllowanceWindow() { openAllowance?() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

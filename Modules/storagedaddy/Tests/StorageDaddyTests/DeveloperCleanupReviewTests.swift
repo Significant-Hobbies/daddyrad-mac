@@ -336,8 +336,20 @@ struct DeveloperCleanupReviewTests {
         let selected = model.developerCleanupSelectedIDs
         #expect(selected == Set(firstPlan.items.map(\.id)) && selected.count == 1)
         model.confirmDeveloperCleanup(planID: initial.id, ids: selected, permanently: true)
+        // Queue a shared preference change before yielding the main actor to the worker.
+        #expect(model.busy)
+        let standalone = try #require(UserDefaults(suiteName: suite))
+        standalone.set([projects.path], forKey: "excludedFolders")
+        model.refreshExcludedFolders()
+        #expect(model.excludedFolders.isEmpty)
         await model.waitForCurrentStorageOperation()
         await scan.value
+        #expect(model.excludedFolders == [projects.path])
+        #expect(model.progress == "Developer cleanup complete")
+        #expect(model.capacityBeforeCleanup != nil && model.spaceTargetResult != nil)
+        #expect(model.developerCleanupSelectedIDs.isEmpty)
+        model.setDeveloperCleanupSelection(selected, planID: initial.id)
+        #expect(model.developerCleanupSelectedIDs.isEmpty)
         #expect(model.developerCleanupPlan?.id == initial.id)
         #expect(model.developerCleanupOutcome?.deleted == selected)
         #expect(!model.searchingForMoreCleanup && !model.busy)

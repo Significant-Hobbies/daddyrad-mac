@@ -288,17 +288,26 @@ struct FileTypeStats: Sendable {
             exclusionPreferences.set(excludedFolders, forKey: "excludedFolders")
             macTools?.setExcludedFolders(excludedFolders)
             if developerCleanupSelectionKeys != nil { developerCleanupSelectionKeys = [] }
-            developerCleanupPlan = nil
-            developerCleanupOutcome = nil
+            if quickReviewSelection != nil { quickReviewSelection = [] }
+            // The completed review supplies recovery links. Retain only attempted
+            // rows, never pending candidates or their approvals.
+            if let outcome = developerCleanupOutcome {
+                stopCulpritInventory()
+                let attempted = outcome.deleted.union(outcome.trashed).union(outcome.kept.keys)
+                developerCleanupPlan?.items.removeAll { !attempted.contains($0.id) }
+                developerCleanupSelectedIDs.removeAll()
+            } else {
+                developerCleanupPlan = nil
+                progress = "Exclusions updated · Cleanup queue cleared · Nothing moved"
+            }
             // Existing results remain historical; clear prior cleanup approvals.
             agentAccess.clearStagedRequests()
             staged.removeAll()
             incompleteCleanup.removeAll()
             exclusionResultsStale = scan != nil
-            progress = "Exclusions updated · Cleanup queue cleared · Nothing moved"
             let policy = FolderExclusions(paths: excludedFolders)
             culpritInventory?.entries.removeAll { policy.blocksCleanup($0.url) }
-            if let home = culpritSearchHome, !culpritInventoryCancelled {
+            if developerCleanupOutcome == nil, let home = culpritSearchHome, !culpritInventoryCancelled {
                 startCulpritInventory(home: home, keepingResults: true)
             }
         }

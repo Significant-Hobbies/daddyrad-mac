@@ -132,7 +132,7 @@ struct DeveloperCleanupReview: Sendable {
 
     let id = UUID()
     let scopes: [Scope]
-    let items: [Item]
+    var items: [Item]
     struct Withheld: Identifiable, Sendable {
         let item: Item
         let reason: String
