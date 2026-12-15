@@ -52,6 +52,12 @@ import SwiftUI
         return task
     }
 
+    public func startAllowanceMonitoring() { model.startAllowanceMonitoring() }
+
+    public nonisolated static func isAllowanceNotification(_ id: String) -> Bool {
+        id.hasPrefix(AllowanceAlerts.notificationPrefix)
+    }
+
     public var activeWorkDescription: String? { model.activeWorkDescription }
 }
 

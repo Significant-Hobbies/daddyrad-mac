@@ -8,23 +8,31 @@ struct UsageAllowanceView: View {
     @Environment(ContextDaddyModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var visibility = SessionTimeVisibility()
+    @State private var editingThresholds = false
     let stacked: Bool
     /// Focal number beside its detail list; below it when the page is narrow.
     var sideBySide = true
-    static let providers = ["codex", "claude", "grok"]
 
     var body: some View {
         @Bindable var model = model
-        let read = Self.providers.filter { model.quotaStatus(for: $0) != nil }
-        let unread = Self.providers.filter { model.quotaStatus(for: $0) == nil }
+        let providers = model.allowanceAlerts.visibleProviders.compactMap(\.quotaKey)
+        let read = providers.filter { model.quotaStatus(for: $0) != nil }
+        let unread = providers.filter { model.quotaStatus(for: $0) == nil }
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 UsageSectionTitle(title: "allowance", detail: "What each provider says is left on your account.")
                 Spacer(minLength: 12)
+                providerControl
                 checkAllControl
             }
+            notificationControl
+            if providers.contains("codex") { CodexGlobalResetView() }
             Panel(padding: stacked ? 16 : 22) {
                 VStack(alignment: .leading, spacing: 0) {
+                    if providers.isEmpty {
+                        Text("Choose a provider to show its allowance and resume checks.")
+                            .font(.callout).foregroundStyle(DaddyTheme.muted)
+                    }
                     ForEach(Array(read.enumerated()), id: \.element) { index, provider in
                         if index > 0 { separator }
                         providerReading(provider)
@@ -44,13 +52,16 @@ struct UsageAllowanceView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("keep allowances current while viewing usage", isOn: $model.autoCheckAllowance)
                     .font(.caption).toggleStyle(.switch).controlSize(.small)
-                Text("Separate from local token history. Checks use each provider's existing sign-in. Automatic checks are opt-in, run at most every 15 minutes, and pause when Usage is hidden or the app is inactive.")
+                Text("Usage-page checks run at most every 15 minutes while this page is visible and the app is active.")
                     .font(.caption2).foregroundStyle(DaddyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SessionTimeWindowReader(view: visibility).frame(width: 0, height: 0))
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.checkForAllowanceAlertsIfNeeded() } }
+        }
         .task(id: model.autoCheckAllowance && scenePhase == .active) {
             guard model.autoCheckAllowance, scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -68,13 +79,66 @@ struct UsageAllowanceView: View {
         }
     }
 
+    private var notificationControl: some View {
+        let alerts = model.allowanceAlerts
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 14) {
+                Toggle("Notify me when allowance runs low", isOn: Binding(
+                    get: { alerts.enabled },
+                    set: { enabled in
+                        alerts.setEnabled(enabled)
+                        if enabled { Task { await model.enableAllowanceNotifications() } }
+                    }
+                ))
+                .font(.caption).toggleStyle(.switch).controlSize(.small)
+                Button("Edit thresholds…") { editingThresholds = true }
+                    .font(.caption)
+                    .popover(isPresented: $editingThresholds) {
+                        AllowanceThresholdEditor(alerts: alerts)
+                    }
+            }
+            Text("Checks signed-in providers every 15 minutes while the app is running.")
+                .font(.caption2).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if alerts.enabled {
+                if alerts.authorization == .denied {
+                    Text("Notifications are off in macOS.")
+                        .font(.caption).foregroundStyle(DaddyTheme.amber)
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                        Link("Open Notification Settings", destination: url)
+                            .font(.caption)
+                    }
+                } else if alerts.authorization == .notDetermined {
+                    Button("Allow notifications") { Task { await model.enableAllowanceNotifications() } }
+                        .font(.caption)
+                }
+            }
+        }
+    }
+
+    private var providerControl: some View {
+        let alerts = model.allowanceAlerts
+        return Menu("Providers") {
+            ForEach(AllowanceAlerts.providers) { service in
+                if let key = service.quotaKey {
+                    Toggle(service.menuTitle, isOn: Binding(
+                        get: { !alerts.hiddenProviders.contains(key) },
+                        set: { alerts.setProviderVisible(key, $0) }
+                    ))
+                }
+            }
+        }
+        .fixedSize()
+        .help("Hide a provider to pause its allowance checks and alerts.")
+    }
+
     @ViewBuilder private var checkAllControl: some View {
         if model.isQuotaLoading {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text("checking…").font(.caption).foregroundStyle(DaddyTheme.muted)
             }
-        } else {
+        } else if !model.allowanceAlerts.visibleProviders.isEmpty {
             Button("check all") { Task { await model.refreshAllQuotas() } }
         }
     }
@@ -272,9 +336,7 @@ struct UsageAllowanceView: View {
     }
 
     static func windowKind(_ window: ProviderQuotaWindow) -> String {
-        if window.windowDurationMinutes == 300 || window.id == "current" || window.label == "5-hour window" { return "short" }
-        if window.windowDurationMinutes == 10_080 || window.id == "weekly" || window.label == "Weekly window" { return "weekly" }
-        return "other"
+        window.allowanceKind.rawValue
     }
 
     static func windowName(_ window: ProviderQuotaWindow) -> String {
@@ -419,6 +481,159 @@ struct UsageAllowanceView: View {
             Text("Only \(details) of \(status.resetCredits ?? 0) grant details reported; an earlier expiry may exist.")
                 .font(.caption2).foregroundStyle(DaddyTheme.amber)
         }
+    }
+}
+
+struct CodexGlobalResetView: View {
+    @Environment(ContextDaddyModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("contextDaddyTrackGlobalCodexResets") private var tracking = false
+    @State private var historyOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Toggle("Track global Codex resets", isOn: $tracking)
+                    .toggleStyle(.switch).controlSize(.small)
+                Button("Past resets") { historyOpen = true }
+                Link("Data: codex-reset.com", destination: CodexResetFeed.source)
+            }
+            .font(.caption)
+            if tracking {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(nextResetText(now: context.date))
+                            .font(.callout)
+                        if let last = model.codexResetFeed?.lastReset {
+                            Text("Last reported global reset · \(localTime(last))")
+                                .font(.caption).foregroundStyle(DaddyTheme.muted)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .sheet(isPresented: $historyOpen) { CodexResetHistorySheet() }
+        .task(id: (tracking || historyOpen) && scenePhase == .active) {
+            guard tracking || historyOpen, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await model.refreshCodexResetFeedIfNeeded()
+                do { try await Task.sleep(for: .seconds(60)) }
+                catch { return }
+            }
+        }
+    }
+
+    private func nextResetText(now: Date) -> String {
+        if model.codexResetFeedUnavailable { return "Global reset feed unavailable" }
+        guard let feed = model.codexResetFeed else { return "Checking for a global reset…" }
+        guard now.timeIntervalSince(feed.updatedAt) < 15 * 60 else { return "Global reset feed is out of date" }
+        guard let window = feed.nextWindow, window.end > now else { return "No upcoming global reset announced" }
+        if window.deadline { return "Global reset announced by \(localTime(window.end))" }
+        return "Global reset window · \(localTime(window.start)) to \(localTime(window.end))"
+    }
+
+    private func localTime(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+struct CodexResetHistorySheet: View {
+    @Environment(ContextDaddyModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Past global Codex resets").font(.title2.bold())
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Group {
+                if let resets = model.codexResetFeed?.pastResets, !resets.isEmpty {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(resets) { reset in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(reset.date.formatted(date: .abbreviated, time: .shortened))
+                                            .font(.callout.weight(.medium))
+                                        Text(reset.wasObserved ? "Observed reset" : "Announcement time")
+                                            .font(.caption).foregroundStyle(DaddyTheme.muted)
+                                    }
+                                    Spacer()
+                                    if let url = reset.postURL {
+                                        Link("View post", destination: url)
+                                            .font(.caption)
+                                            .accessibilityLabel("View post for \(reset.date.formatted(date: .abbreviated, time: .shortened))")
+                                    }
+                                }
+                                .padding(.vertical, 9)
+                                Divider()
+                            }
+                        }
+                    }
+                } else if model.codexResetFeedUnavailable {
+                    Text("Reset history is unavailable.").foregroundStyle(DaddyTheme.muted)
+                } else if model.codexResetFeed != nil {
+                    Text("No past global resets reported.").foregroundStyle(DaddyTheme.muted)
+                } else {
+                    ProgressView("Loading reset history…")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Link("Data: codex-reset.com", destination: CodexResetFeed.source).font(.caption)
+        }
+        .padding(24)
+        .frame(width: 500, height: 390)
+    }
+}
+
+struct AllowanceThresholdEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String
+    @State private var weeklyAndFiveHourOnly: Bool
+    let alerts: AllowanceAlerts
+
+    init(alerts: AllowanceAlerts) {
+        self.alerts = alerts
+        _draft = State(initialValue: alerts.thresholds.reversed().map(String.init).joined(separator: ", "))
+        _weeklyAndFiveHourOnly = State(initialValue: alerts.weeklyAndFiveHourOnly)
+    }
+
+    var body: some View {
+        let values = AllowanceAlerts.parseThresholds(draft)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Allowance alert thresholds").font(.headline)
+            Text("Enter the percentages remaining that should trigger an alert. Separate values with commas.")
+                .font(.callout).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Percentages remaining", text: $draft, prompt: Text("50, 20, 10"))
+                .textFieldStyle(.roundedBorder)
+            if values == nil {
+                Text("Use whole percentages from 0% to 99%.")
+                    .font(.caption).foregroundStyle(DaddyTheme.coral)
+            }
+            Text("An exhaustion alert at 0% is always included.")
+                .font(.caption).foregroundStyle(DaddyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("5-hour and weekly limits only", isOn: $weeklyAndFiveHourOnly)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+                Button("Save thresholds") {
+                    guard let values else { return }
+                    alerts.setThresholds(values)
+                    alerts.setWeeklyAndFiveHourOnly(weeklyAndFiveHourOnly)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .disabled(values == nil)
+            }
+        }
+        .frame(width: 320)
+        .padding(16)
     }
 }
 

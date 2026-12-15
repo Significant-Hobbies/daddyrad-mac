@@ -125,6 +125,10 @@ final class ContextDaddyModel {
     var quotaReceipts: [String: ProviderQuotaReceipt] = [:]
     var quotaErrors: [String: String] = [:]
     var isQuotaLoading = false
+    var codexResetFeed: CodexResetFeed?
+    var codexResetFeedUnavailable = false
+    @ObservationIgnored private var lastCodexResetFeedAttempt: Date?
+    let allowanceAlerts: AllowanceAlerts
     var autoCheckAllowance = UserDefaults.standard.bool(forKey: "contextDaddyAutoCheckAllowance") {
         didSet { UserDefaults.standard.set(autoCheckAllowance, forKey: "contextDaddyAutoCheckAllowance") }
     }
@@ -172,13 +176,15 @@ final class ContextDaddyModel {
     @ObservationIgnored private let loadUsage: (Bool) async throws -> LocalUsageReport
     @ObservationIgnored private let loadDevinUsage: () async throws -> DevinUsage
     @ObservationIgnored private let loadQuota: (UsageService) async throws -> ProviderQuotaReceipt
+    @ObservationIgnored private var allowanceMonitor: Task<Void, Never>?
+    @ObservationIgnored private var isCheckingAllowanceInBackground = false
     private let snapshotStore = TelemetrySnapshotStore()
     private let skillActivityStore = SkillActivitySnapshotStore()
 
     init(discover: @escaping @Sendable ([URL]) throws -> AIContextDiscoveryReport = { roots in
         try AIContextDiscovery.discover(configuration: .init(additionalRoots: roots, additionalSkillRoots:
             (UserDefaults.standard.stringArray(forKey: "contextDaddySkillRoots") ?? []).map { URL(fileURLWithPath: $0) }))
-    }, allowanceAutoCheck: Bool? = nil,
+    }, allowanceAutoCheck: Bool? = nil, allowanceAlerts: AllowanceAlerts = AllowanceAlerts(),
          loadUsage: @escaping (Bool) async throws -> LocalUsageReport = { force in
         try await CCUsageClient().loadUsage(refresh: force)
     }, loadDevinUsage: @escaping () async throws -> DevinUsage = {
@@ -191,8 +197,11 @@ final class ContextDaddyModel {
         self.loadUsage = loadUsage
         self.loadDevinUsage = loadDevinUsage
         self.loadQuota = loadQuota
+        self.allowanceAlerts = allowanceAlerts
         if let allowanceAutoCheck { self.autoCheckAllowance = allowanceAutoCheck }
     }
+
+    deinit { allowanceMonitor?.cancel() }
 
     var contextMenuStatus: String {
         if isLoading { return "Refreshing local context…" }
@@ -209,7 +218,7 @@ final class ContextDaddyModel {
         if isTelemetryLoading { return "Local telemetry is still being read." }
         if isSkillActivityLoading { return "Skill activity history is still being read." }
         if isSessionTimeLoading { return "Session time is still being read." }
-        if isQuotaLoading { return "A provider allowance check is still running." }
+        if isQuotaLoading, !isCheckingAllowanceInBackground { return "A provider allowance check is still running." }
         return nil
     }
 
@@ -239,7 +248,8 @@ final class ContextDaddyModel {
         return quotaStatus(for: key)
     }
     func quotaStatus(for key: String) -> ProviderQuotaStatus? {
-        quotaReceipts[key]?.providers.first { $0.provider == key }
+        guard !allowanceAlerts.hiddenProviders.contains(key) else { return nil }
+        return quotaReceipts[key]?.providers.first { $0.provider == key }
             ?? quotaReceipt?.providers.first { $0.provider == key }
     }
     var availableHistoryAgents: [String] {
@@ -551,25 +561,26 @@ final class ContextDaddyModel {
 
     func refreshQuota() async {
         let service = usageService
-        guard service.quotaKey != nil else { return }
+        guard !isQuotaLoading, let key = service.quotaKey, !allowanceAlerts.hiddenProviders.contains(key) else { return }
         isQuotaLoading = true
         quotaError = nil
         defer { isQuotaLoading = false }
         do {
             let receipt = try await loadQuota(service)
             quotaReceipt = receipt
-            if let key = service.quotaKey { quotaReceipts[key] = receipt; quotaErrors[key] = nil }
+            await recordQuota(receipt, for: key)
         } catch {
             quotaError = error.localizedDescription
-            if let key = service.quotaKey { quotaErrors[key] = error.localizedDescription }
+            quotaErrors[key] = error.localizedDescription
         }
     }
 
-    /// Explicit or opted-in Usage-page checks may contact the three providers.
+    /// Explicit checks and opted-in monitoring share the all-provider cadence.
     func refreshAllQuotas() async {
-        guard !isQuotaLoading else { return }
+        let providers = allowanceAlerts.visibleProviders
+        guard !isQuotaLoading, !providers.isEmpty else { return }
         lastAllowanceCheckAttempt = Date()
-        await refreshQuotas(for: [.codex, .claude, .grok])
+        await refreshQuotas(for: providers)
     }
 
     /// An explicit check of the named providers only; it does not reset the automatic-check timer.
@@ -578,14 +589,51 @@ final class ContextDaddyModel {
         isQuotaLoading = true
         defer { isQuotaLoading = false }
         for service in services {
-            guard let key = service.quotaKey else { continue }
+            if isCheckingAllowanceInBackground, !allowanceAlerts.enabled { break }
+            guard let key = service.quotaKey, !allowanceAlerts.hiddenProviders.contains(key) else { continue }
             do {
-                quotaReceipts[key] = try await loadQuota(service)
-                quotaErrors[key] = nil
+                let receipt = try await loadQuota(service)
+                await recordQuota(receipt, for: key)
             } catch {
                 quotaErrors[key] = error.localizedDescription
             }
         }
+    }
+
+    private func recordQuota(_ receipt: ProviderQuotaReceipt, for key: String) async {
+        quotaReceipts[key] = receipt
+        quotaErrors[key] = nil
+        if let status = receipt.providers.first(where: { $0.provider == key }) {
+            await allowanceAlerts.check(status)
+        }
+    }
+
+    func startAllowanceMonitoring() {
+        guard allowanceMonitor == nil else { return }
+        allowanceMonitor = Task { [weak self] in
+            await self?.enableAllowanceNotifications()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(60)) }
+                catch { return }
+                await self?.checkForAllowanceAlertsIfNeeded()
+            }
+        }
+    }
+
+    func enableAllowanceNotifications() async {
+        await allowanceAlerts.allowNotifications()
+        await checkForAllowanceAlertsIfNeeded()
+    }
+
+    func checkForAllowanceAlertsIfNeeded(now: Date = Date()) async {
+        guard allowanceAlerts.enabled else { return }
+        await allowanceAlerts.refreshAuthorization()
+        guard allowanceAlerts.enabled, allowanceAlerts.canNotify, !isQuotaLoading,
+              AllowanceAutoCheckPolicy.shouldCheck(enabled: true, lastAttempt: lastAllowanceCheckAttempt, now: now)
+        else { return }
+        isCheckingAllowanceInBackground = true
+        defer { isCheckingAllowanceInBackground = false }
+        await refreshAllQuotas()
     }
 
     func autoRefreshQuotasIfNeeded(now: Date = Date(), isVisible: Bool = true, isActive: Bool = true) async {
@@ -594,6 +642,19 @@ final class ContextDaddyModel {
                                                   isVisible: isVisible, isActive: isActive),
               !isQuotaLoading else { return }
         await refreshAllQuotas()
+    }
+
+    func refreshCodexResetFeedIfNeeded(now: Date = .now) async {
+        if let lastCodexResetFeedAttempt, now.timeIntervalSince(lastCodexResetFeedAttempt) < 60 { return }
+        lastCodexResetFeedAttempt = now
+        do {
+            let feed = try await CodexResetFeed.load()
+            try Task.checkCancellation()
+            codexResetFeed = feed
+            codexResetFeedUnavailable = false
+        } catch {
+            if !Task.isCancelled { codexResetFeedUnavailable = true }
+        }
     }
 
     func addExtraRoots(_ urls: [URL]) {
