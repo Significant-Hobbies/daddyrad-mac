@@ -16,6 +16,7 @@ struct DeveloperCleanupView: View {
     @State private var largeItemReview: LargeStorageReviewSheet.Presentation?
     @State private var explanation: StorageFindingExplanation?
     @State private var uvReview: LargeStorageEntry?
+    @State private var folderToTrash: LargeStorageEntry?
     @State private var inspectAfterDismissal: URL?
     private var inventory: LargeStorageEntry.Inventory? { model.culpritInventory }
 
@@ -117,6 +118,14 @@ struct DeveloperCleanupView: View {
             UVCacheReviewSheet(entry: entry)
                 .environmentObject(model)
         }
+        .alert("Move the entire build folder to Trash?", isPresented: Binding(
+            get: { folderToTrash != nil }, set: { if !$0 { folderToTrash = nil } }
+        ), presenting: folderToTrash) { entry in
+            Button("Move to Trash", role: .destructive) { moveToTrash(entry) }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in
+            Text("\(entry.url.path)\n\nThis includes the current build and every backup in the folder. You can restore it from Trash until you empty it.")
+        }
         .sheet(isPresented: $showScanDetails) {
             if worktreeReview.presented {
                 GitWorktreeReviewSheet(model: worktreeReview)
@@ -127,8 +136,7 @@ struct DeveloperCleanupView: View {
         .sheet(item: $largeItemReview, onDismiss: {
             if let url = inspectAfterDismissal {
                 inspectAfterDismissal = nil
-                model.freezeCleanupReview()
-                model.start(url)
+                inspectFindingFolder(url)
             }
         }) { presentation in
             LargeStorageReviewSheet(presentation: presentation, onScan: { inspectAfterDismissal = $0 })
@@ -158,7 +166,8 @@ struct DeveloperCleanupView: View {
         let paths: [String]
     }
 
-    private func rankedCulprits(ready: [DeveloperCleanupReview.Item], includeInventory: Bool) -> [Culprit] {
+    private func rankedCulprits(ready: [DeveloperCleanupReview.Item], includeInventory: Bool,
+                                prioritizeLargestGroup: Bool) -> [Culprit] {
         let covered = FolderExclusions(paths: ready.map(\.path), resolveAliases: false)
         var knownPaths = Set<String>()
         let review = (includeInventory ? inventory?.entries ?? [] : []).compactMap { entry -> Culprit? in
@@ -168,7 +177,12 @@ struct DeveloperCleanupView: View {
             if a.bytes == b.bytes { return a.id < b.id }
             return a.bytes > b.bytes
         }
-        return ready.map(Culprit.ready) + review
+        let available = ready.map(Culprit.ready)
+        if prioritizeLargestGroup, let largest = review.first, largest.bytes >= 1_000_000_000,
+           largest.bytes > (available.first?.bytes ?? 0) {
+            return review + available
+        }
+        return available + review
     }
 
     private var culpritResults: some View {
@@ -201,7 +215,8 @@ struct DeveloperCleanupView: View {
                 return a.allocatedBytes > b.allocatedBytes
             }
         }()
-        let ranked = rankedCulprits(ready: includedReady, includeInventory: !scanning || (preview != nil && finishedLargeItems))
+        let ranked = rankedCulprits(ready: includedReady, includeInventory: !scanning || (preview != nil && finishedLargeItems),
+                                    prioritizeLargestGroup: !scanning)
         let largest = scanning ? nil : ranked.map(\.bytes).max()
         let includedIDs = Set(includedReady.map(\.id))
         let featured = ranked.filter { $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
@@ -323,9 +338,10 @@ struct DeveloperCleanupView: View {
 
     private func culpritRows(_ rows: [Culprit], plan: DeveloperCleanupReview?, largest: Int64?) -> some View {
         let firstID = rows.first?.id
+        let firstReadyID = rows.first(where: \.inCleanupPlan)?.id
         let firstReviewID = rows.first { !$0.inCleanupPlan }?.id
         return ForEach(rows) { culprit in
-            if culprit.id == firstID || culprit.id == firstReviewID {
+            if culprit.id == firstReadyID || culprit.id == firstReviewID {
                 Text(culprit.inCleanupPlan ? "Available to clean" : "Review separately")
                     .font(.callout.weight(.semibold))
                     .padding(.top, culprit.id == firstID ? 0 : 18)
@@ -358,7 +374,8 @@ struct DeveloperCleanupView: View {
     }
 
     private func reviewRow(_ entry: LargeStorageEntry, largest: Int64?) -> some View {
-        let reviewOnly = entry.knownKind != .uv && entry.vm == nil && entry.ordinaryFile == nil
+        let reviewOnly = entry.knownKind != .uv && entry.knownKind != .releaseBuild
+            && entry.vm == nil && entry.ordinaryFile == nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "eye").foregroundStyle(Tints.secondaryText).frame(width: 18)
@@ -379,20 +396,16 @@ struct DeveloperCleanupView: View {
                 if entry.knownKind == .uv {
                     Button("Review uv cache…") { uvReview = entry }
                         .disabled(!model.canEditCleanupReview)
+                } else if entry.releaseFolder != nil {
+                    Button("Trash build folder…") { folderToTrash = entry }
+                        .accessibilityLabel("Trash build folder in " + entry.url.deletingLastPathComponent().lastPathComponent)
+                        .disabled(!model.canEditCleanupReview)
                 } else if let vm = entry.vm {
                     Button("Review VM…") { openLargeReview(.virtualMachine(entry)) }
                         .accessibilityLabel("Review " + vm.name)
                         .disabled(!model.canEditCleanupReview)
                 } else if entry.ordinaryFile != nil {
-                    Button("Move to Trash") {
-                        Task {
-                            do {
-                                try await model.trashLargeFile(entry)
-                                trashedPaths.insert(entry.id)
-                                fileOutcome = "\(entry.title) moved to Trash. Empty Trash to reclaim space."
-                            } catch { fileOutcome = error.localizedDescription }
-                        }
-                    }.disabled(!model.canEditCleanupReview)
+                    Button("Move to Trash") { moveToTrash(entry) }.disabled(!model.canEditCleanupReview)
                         .accessibilityLabel("Move " + entry.title + " to Trash")
                 } else {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
@@ -402,6 +415,23 @@ struct DeveloperCleanupView: View {
                     .accessibilityLabel("Explain " + entry.title + " with Codex")
             }.padding(.leading, 30)
         }.padding(.vertical, 10).padding(.horizontal, 16)
+    }
+
+    private func moveToTrash(_ entry: LargeStorageEntry) {
+        Task {
+            do {
+                try await model.trashLargeItem(entry)
+                trashedPaths.insert(entry.id)
+                let name = entry.releaseFolder == nil ? entry.title : entry.url.deletingLastPathComponent().lastPathComponent + " build folder"
+                fileOutcome = "\(name) moved to Trash. Empty Trash to reclaim space."
+            } catch { fileOutcome = error.localizedDescription }
+        }
+    }
+
+    private func inspectFindingFolder(_ url: URL) {
+        guard model.storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else { return }
+        model.freezeCleanupReview()
+        model.start(url)
     }
 
     private var scanDetails: some View {
@@ -436,9 +466,9 @@ struct DeveloperCleanupView: View {
     @ViewBuilder private func scanPlanDetails(_ plan: DeveloperCleanupReview) -> some View {
         let worktrees = plan.idleWorktrees
         if !worktrees.isEmpty {
-            DisclosureGroup("Git worktrees to review (\(worktrees.count.formatted()))") {
+            DisclosureGroup("Git worktrees (\(worktrees.count.formatted()))") {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    Text("No open files were detected in these checkouts during the scan. Review a worktree to check whether Git can remove it.")
+                    Text("No open files were detected during the scan. Right-click a worktree for details.")
                         .foregroundStyle(Tints.secondaryText)
                     ForEach(worktrees) { candidate in
                         HStack(spacing: 8) {
@@ -451,12 +481,20 @@ struct DeveloperCleanupView: View {
                             }
                             Spacer()
                             if candidate.allocatedBytes > 0 { Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit() }
-                            Button("Review") {
-                                let window = NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow
-                                let sheet = window?.sheetParent == nil ? window?.attachedSheet : window
-                                worktreeReview.inspect(candidate, explorer: model, within: sheet)
+                        }
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                        .contextMenu {
+                            Button("Review Worktree…") {
+                                Task { @MainActor in
+                                    let sheets = NSApplication.shared.windows.compactMap(\.attachedSheet)
+                                    let scanSheet = sheets.count == 1 ? sheets.first : nil
+                                    worktreeReview.inspect(candidate, explorer: model, within: scanSheet)
+                                }
                             }.disabled(!model.canEditCleanupReview)
-                                .accessibilityLabel("Review worktree " + candidate.url.lastPathComponent)
+                            Button("Show in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([candidate.url])
+                            }
                         }
                     }
                 }.padding(.vertical, 8)
