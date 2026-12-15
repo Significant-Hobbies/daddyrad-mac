@@ -1027,8 +1027,22 @@ struct FileTypeStats: Sendable {
     func omitCleanedLocations(_ paths: Set<String>) {
         guard !paths.isEmpty else { return }
         developerCleanupPlan = developerCleanupPlan?.omittingRemovedLocations(paths)
-        culpritInventory?.entries.removeAll { paths.contains($0.id) }
+        culpritInventory?.omitCleanedLocations(paths)
         dashboard.refresh()
+    }
+
+    // SwiftUI can call an alert action before AppKit detaches its sheet.
+    // Wait only for dismissal. The caller still applies every operation guard.
+    static func waitForCleanupConfirmation(duringDialog: @MainActor () -> Bool = {
+        NSApplication.shared.modalWindow != nil || NSApplication.shared.windows.contains { $0.attachedSheet != nil }
+    }) async -> Bool {
+        for _ in 0..<40 {
+            if Task.isCancelled { return false }
+            if !duringDialog() { return true }
+            do { try await Task.sleep(for: .milliseconds(25)) }
+            catch { return false }
+        }
+        return false
     }
 
     func trashLargeItem(_ entry: LargeStorageEntry, moveToTrash: (URL) throws -> URL? = { url in
@@ -1036,6 +1050,7 @@ struct FileTypeStats: Sendable {
         try FileManager.default.trashItem(at: url, resultingItemURL: &destination)
         return destination as URL?
     }) async throws {
+        if entry.releaseFolder != nil, !(await Self.waitForCleanupConfirmation()) { throw CocoaError(.userCancelled) }
         guard isFindingStorageCulprits, workspace == .cleanup, let file = entry.ordinaryFile ?? entry.releaseFolder,
               storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else {
             throw CocoaError(.userCancelled)

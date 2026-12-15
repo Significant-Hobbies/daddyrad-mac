@@ -60,7 +60,7 @@ final class GitWorktreeReviewModel: ObservableObject {
     }
 
     func removeSelected(_ candidates: [GitWorktreeCandidate], explorer: ExplorerModel) async -> BatchResult? {
-        guard !working, !candidates.isEmpty,
+        guard await ExplorerModel.waitForCleanupConfirmation(), !working, !candidates.isEmpty,
               explorer.storageOperationBlockReason(scheduled: false) == nil else { return nil }
         working = true
         explorer.busy = true

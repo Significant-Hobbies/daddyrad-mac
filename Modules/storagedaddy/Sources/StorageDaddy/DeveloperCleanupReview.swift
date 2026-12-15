@@ -159,7 +159,8 @@ struct DeveloperCleanupReview: Sendable {
         var result = Self(scopes: scopes, items: items.filter { !removed.contains($0.path) },
             withheld: withheld.filter { !removed.contains($0.item.path) }, exclusions: exclusions,
             checkedWorktrees: checkedWorktrees.filter { !removed.contains($0.key) },
-            projectsMeasured: projectsMeasured, managedInventory: managedInventory, startupDevice: startupDevice)
+            projectsMeasured: projectsMeasured, managedInventory: managedInventory.filter { !removed.contains($0.id) },
+            startupDevice: startupDevice)
         result.removedLocations = removedLocations.union(paths)
         return result
     }

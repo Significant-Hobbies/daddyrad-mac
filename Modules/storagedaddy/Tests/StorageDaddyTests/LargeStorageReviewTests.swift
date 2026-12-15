@@ -4,6 +4,26 @@ import Testing
 @testable import StorageDaddy
 
 struct LargeStorageReviewTests {
+    @Test func omitsCleanedParentsAndTheirContentsOnly() {
+        var inventory = LargeStorageEntry.Inventory(entries: ["/tmp/build", "/tmp/build/a/b", "/tmp/build2"].map {
+            LargeStorageEntry(url: URL(fileURLWithPath: $0), title: $0, explanation: "", bytes: 1)
+        })
+        inventory.omitCleanedLocations(["/tmp/build"])
+        #expect(inventory.entries.map { $0.id } == ["/tmp/build2"])
+    }
+
+    @MainActor @Test func waitsForAlertDismissalAndRejectsAnUnrelatedPersistentSheet() async {
+        var checks = 0
+        let dismissed = await ExplorerModel.waitForCleanupConfirmation {
+            checks += 1
+            return checks < 3
+        }
+        #expect(dismissed)
+        #expect(checks == 3)
+        let blocked = await ExplorerModel.waitForCleanupConfirmation { true }
+        #expect(!blocked)
+    }
+
     @MainActor @Test func movesTheWholeRecognizedBuildFolderAndKeepsTheProject() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()

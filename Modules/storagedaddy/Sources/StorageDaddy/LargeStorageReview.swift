@@ -28,6 +28,11 @@ struct LargeStorageEntry: Identifiable, Sendable {
         var entries: [LargeStorageEntry] = []
         var errors: [String] = []
         var skippedProtectedRoots: [String] = []
+
+        mutating func omitCleanedLocations(_ paths: Set<String>) {
+            let removed = FolderExclusions(paths: Array(paths), resolveAliases: false)
+            entries.removeAll { removed.contains($0.id) }
+        }
     }
 
     static func inventory(home: URL, projectFolders: [String], exclusions: [String],
