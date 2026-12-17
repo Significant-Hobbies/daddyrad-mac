@@ -81,10 +81,11 @@ struct LargeStorageReviewTests {
                 arguments: arguments, directory: repo)
             try #require(result.status == 0)
         }
-        try git(["init", "-q"])
+        try git(["init", "-q", "--initial-branch=main"])
         try Data([1]).write(to: repo.appendingPathComponent("tracked.txt"))
         try git(["add", "tracked.txt"])
         try git(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Fixture"])
+        try git(["update-ref", "refs/remotes/origin/main", "HEAD"])
         for checkout in [clean, dirty, unselected] {
             try git(["worktree", "add", "--detach", checkout.path])
         }
