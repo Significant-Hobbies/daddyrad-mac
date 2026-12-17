@@ -159,6 +159,10 @@ struct DeveloperCleanupView: View {
             if case .ready = self { return true }
             return false
         }
+        var canReviewTrash: Bool {
+            if case .review(let entry) = self { return entry.trashBatch != nil }
+            return false
+        }
     }
 
     private struct ScanPreview: Equatable {
@@ -197,7 +201,7 @@ struct DeveloperCleanupView: View {
         let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
         let preview = scanPreview?.runID == model.culpritScanRunID ? scanPreview : nil
         let availableLargeItems = inventory?.entries.contains {
-            $0.bytes >= 1_000_000_000 && (!measuringNewInventory || $0.trashBatch != nil)
+            $0.trashBatch != nil || (!measuringNewInventory && $0.bytes >= 1_000_000_000)
         } == true
         let candidatePreview: ScanPreview? = {
             guard scanning, preview == nil else { return nil }
@@ -224,8 +228,9 @@ struct DeveloperCleanupView: View {
                                     prioritizeLargestGroup: !scanning)
         let largest = scanning ? nil : ranked.map(\.bytes).max()
         let includedIDs = Set(includedReady.map(\.id))
-        let featured = ranked.filter { $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
-        let smaller = ranked.filter { $0.bytes < 1_000_000_000 && !recommended.contains($0.id) }
+        let featured = ranked.filter { $0.canReviewTrash || $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
+        let featuredIDs = Set(featured.map(\.id))
+        let smaller = ranked.filter { !featuredIDs.contains($0.id) }
         let limitedAccess = inventory?.skippedProtectedRoots.isEmpty == false
         let scanIncomplete = inventory?.errors.isEmpty == false || plan?.scopes.contains { $0.error != nil } == true
         return VStack(alignment: .leading, spacing: 12) {
@@ -269,7 +274,7 @@ struct DeveloperCleanupView: View {
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        culpritRows(scanning ? ranked.filter { $0.inCleanupPlan || $0.bytes >= 1_000_000_000 } : featured,
+                        culpritRows(scanning ? ranked.filter { $0.inCleanupPlan || $0.canReviewTrash || $0.bytes >= 1_000_000_000 } : featured,
                                     plan: plan, largest: largest)
                         if !scanning && !smaller.isEmpty {
                             DisclosureGroup("Smaller findings (\(smaller.count.formatted()))", isExpanded: $showSmallerFindings) {

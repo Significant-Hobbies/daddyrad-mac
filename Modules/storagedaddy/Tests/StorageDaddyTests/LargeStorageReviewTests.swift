@@ -222,6 +222,26 @@ struct LargeStorageReviewTests {
         #expect(try await LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch, exclusions: [], minimumBytes: 1_000_000_000).isEmpty)
     }
 
+    @Test func reviewsOnlyUntrackedBuildProductsInsideAGitCheckout() async throws {
+        let fm = FileManager.default
+        let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let output = root.appendingPathComponent("build")
+        let ignored = output.appendingPathComponent("ignored")
+        let tracked = output.appendingPathComponent("tracked")
+        for folder in [ignored, tracked] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data("build/\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
+        try Data([1]).write(to: ignored.appendingPathComponent("cache"))
+        try Data([2]).write(to: tracked.appendingPathComponent("source"))
+        for arguments in [["init", "-q"], ["add", "-f", "build/tracked/source"]] {
+            let result = try PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/git"),
+                arguments: arguments, directory: root)
+            try #require(result.status == 0)
+        }
+        let batch = try await ReviewedTrashBatch.buildFolders(root: output, folders: [ignored, tracked], exclusions: [])
+        #expect(batch?.paths == [ignored.path])
+    }
+
     @Test func releaseBackupsWithPackageCheckoutsOfferTheirArtifactsSeparately() async throws {
         let fm = FileManager.default
         let scratch = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent(UUID().uuidString)

@@ -253,7 +253,7 @@ public struct GeneratedCacheCandidate: Sendable {
         while parent.path != "/" {
             var info = stat()
             if lstat(parent.appendingPathComponent(".git").path, &info) == 0 {
-                return GitCheckoutProbe.runLocal(at: parent, arguments: ["check-ignore", "-q", "--", url.path]) == "" &&
+                return GitCheckoutProbe.isIgnored(url, in: parent) &&
                     GitCheckoutProbe.runLocal(at: parent, arguments: ["--no-lazy-fetch", "ls-files", "--cached", "-z", "--", url.path]) == ""
             }
             guard errno == ENOENT else { return false }
