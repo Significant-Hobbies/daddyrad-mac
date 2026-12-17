@@ -41,6 +41,43 @@ final class GitWorktreeManagerTests: XCTestCase {
         return try XCTUnwrap(all.first { $0.url.lastPathComponent == "linked" })
     }
 
+    func testBatchInventoryRequiresMergedHistoryAndRemovalRechecksIt() async throws {
+        let fixture = try fixture()
+        let candidate = try await linked(fixture)
+        let manager = GitWorktreeManager(activeUse: { _ in })
+        let blocker = try await manager.inventoryBlocker(candidate: candidate, excludedFolders: [])
+        XCTAssertNil(blocker)
+        let review = try await manager.inspect(candidate: candidate, requiringMerge: true)
+        XCTAssertTrue(review.canRemove)
+
+        // Move the locally verified default ref away from this checkout after review.
+        try git(fixture.main, ["branch", "-m", "main", "alternate"])
+        try git(fixture.main, ["checkout", "--orphan", "new-default"])
+        try git(fixture.main, ["commit", "-q", "--allow-empty", "-m", "unrelated history"])
+        try git(fixture.main, ["update-ref", "refs/remotes/origin/main", "HEAD"])
+        try git(fixture.main, ["update-ref", "refs/remotes/origin/feature", "feature"])
+        try git(fixture.main, ["branch", "--set-upstream-to=origin/feature", "feature"])
+        let newBlocker = try await manager.inventoryBlocker(candidate: candidate, excludedFolders: [])
+        XCTAssertEqual(newBlocker, "Merge into the remote default branch could not be verified.")
+        do {
+            try await manager.remove(reviewed: review)
+            XCTFail("A stale review approved removal")
+        } catch is GitWorktreeError {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: candidate.id))
+    }
+
+    func testMissingWorktreeDoesNotHideMeasuredSibling() async throws {
+        let fixture = try fixture()
+        let candidate = try await linked(fixture)
+        let file = candidate.url.appendingPathComponent("generated.cache")
+        try Data(repeating: 9, count: 8192).write(to: file)
+        let unknown = GitWorktreeCandidate(url: candidate.url.deletingLastPathComponent().appendingPathComponent("missing"),
+                                          allocatedBytes: 0, device: 0, inode: 0)
+        let measured = try GitWorktreeManager.measure([unknown, candidate])
+        XCTAssertEqual(measured[0].allocatedBytes, 0)
+        XCTAssertGreaterThanOrEqual(measured[1].allocatedBytes, 8192)
+    }
+
     func testQuickReviewExtendsOnlyToVerifiedSiblingsAndOwnedTemporaryCheckouts() async throws {
         let fixture = try fixture()
         let fm = FileManager.default

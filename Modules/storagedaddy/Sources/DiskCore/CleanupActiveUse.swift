@@ -24,6 +24,14 @@ package enum CleanupActiveUse {
         try validate(urls: [url])
     }
 
+    package static func worktreeUsers(_ candidates: [GitWorktreeCandidate]) throws -> [String: String] {
+        guard !candidates.isEmpty else { return [:] }
+        let files = try captureOpenFiles(for: candidates.map(\.id))
+        return Dictionary(uniqueKeysWithValues: candidates.compactMap { candidate in
+            files.user(of: candidate.id).map { (candidate.id, $0) }
+        })
+    }
+
     static func captureOpenFiles(for paths: [String]) throws -> OpenFiles {
         let started = ContinuousClock.now
         let output = try probe(executable: "/usr/sbin/lsof",
