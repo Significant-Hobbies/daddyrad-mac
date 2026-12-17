@@ -53,7 +53,8 @@ struct DeveloperCleanupReview: Sendable {
         }
     }
 
-    func reclaimable(on device: UInt64?, caches: [SpaceTargetCache] = [], exclusions: [String] = []) -> Self {
+    func reclaimable(on device: UInt64?, caches: [SpaceTargetCache] = [], exclusions: [String] = [],
+                     cachePreviewBlockers: [String: String]? = nil) -> Self {
         var locations = scopes
         var ready = items.filter {
             $0.device == device && $0.device != 0 && $0.keptReason == nil && $0.canDeletePermanently && $0.allocatedBytes > 0
@@ -70,7 +71,9 @@ struct DeveloperCleanupReview: Sendable {
             guard !ready.contains(where: { policy.blocksCleanup(URL(fileURLWithPath: $0.path)) }) else { continue }
             let id = Item.ID(scope: locations.count, node: 0)
             locations.append(Scope(url: cache.directory, cache: cache))
-            let reason = cache.lockReason
+            let reason: String?
+            if let cachePreviewBlockers { reason = cache.deferredReason ?? cachePreviewBlockers[cache.measured.path] }
+            else { reason = cache.lockReason }
             let item = Item(id: id, path: cache.measured.path, allocatedBytes: cache.bytes, keptReason: reason,
                             canDeletePermanently: true, device: cache.device, inode: cache.inode)
             if let reason { withheld.append(Withheld(item: item, reason: reason)) }

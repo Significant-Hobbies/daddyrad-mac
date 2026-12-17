@@ -285,16 +285,26 @@ struct LargeStorageReviewTests {
         #expect(!model.measuringCulpritInventory)
         let findings = try #require(model.culpritInventory).entries.map(\.id)
         #expect(findings.contains(cache.path))
+        #expect(model.culpritInventory?.entries.first { $0.id == cache.path }?.bytes == 0)
         session.activate("git-worktrees")
         session.activate("cleanup")
         #expect(model.culpritSearchID == searchID)
         #expect(!model.measuringCulpritInventory)
         #expect(model.culpritInventory?.entries.map(\.id) == findings)
         model.finishCulpritModification(resumeDiscovery: false, changedPath: home.appendingPathComponent("removed").path, capacity: nil)
-        #expect(model.measuringCulpritInventory && model.retainingCulpritInventory)
+        #expect(!model.measuringCulpritInventory)
         #expect(model.culpritInventory?.entries.map(\.id) == findings)
+        let planID = try #require(model.developerCleanupPlan?.id)
+        model.openSpaceTarget(nil, home: home)
+        #expect(model.reusedCleanupReviewDate != nil)
+        #expect(model.developerCleanupPlan?.id == planID)
+        #expect(!model.busy && !model.measuringCulpritInventory)
+        model.openSpaceTarget(nil, home: home, rescan: true, measureReviewFolders: true)
+        await model.waitForCurrentStorageOperation()
         for _ in 0..<200 where model.measuringCulpritInventory { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(!model.retainingCulpritInventory)
+        #expect(model.reusedCleanupReviewDate == nil)
+        #expect(model.developerCleanupPlan?.id != planID)
+        #expect((model.culpritInventory?.entries.first { $0.id == cache.path }?.bytes ?? 0) >= 100_000_000)
     }
 
     @Test func measuresOnlyRecognizedLocationsAndHonorsExclusions() async throws {

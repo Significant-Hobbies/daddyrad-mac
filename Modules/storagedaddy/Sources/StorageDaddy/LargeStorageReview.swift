@@ -35,7 +35,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
         }
     }
 
-    static func inventory(home: URL, projectFolders: [String], exclusions: [String],
+    static func inventory(home: URL, projectFolders: [String], exclusions: [String], measureReviewFolders: Bool = false,
                           onUpdate: @MainActor @Sendable (Inventory) -> Void = { _ in }) async -> Inventory {
         await withTaskGroup(of: Inventory.self) { group in
             group.addTask {
@@ -50,7 +50,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 return inventory
             }
             group.addTask {
-                do { return Inventory(entries: try await discover(home: home, exclusions: exclusions)) }
+                do { return Inventory(entries: try await discover(home: home, exclusions: exclusions, measureFolders: measureReviewFolders)) }
                 catch { return Inventory(errors: ["Large files: " + error.localizedDescription]) }
             }
             if home.resolvingSymlinksInPath().path == FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path {
@@ -167,7 +167,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
                          errors: capped ? ["The large-file search stopped after \(limitPerRoot.formatted()) entries in a folder. Scan that folder for full coverage."] : [])
     }
 
-    static func discover(home: URL, exclusions: [String]) async throws -> [Self] {
+    static func discover(home: URL, exclusions: [String], measureFolders: Bool = true) async throws -> [Self] {
         let catalog: [(String, String, String, StorageFindingExplanation.Kind)] = [
             ("Library/Application Support/com.codevetter.desktop/codevetter.db", "CodeVetter database", "Contains analysis snapshots and review history. Removing the database would erase both.", .history),
             ("Library/Application Support/Cursor/snapshots", "Cursor snapshots", "Stores previous versions of work. Removing snapshots can cost you the ability to restore an edit.", .history),
@@ -177,8 +177,8 @@ struct LargeStorageEntry: Identifiable, Sendable {
             (".fleet/task-evidence", "Fleet task evidence", "Review individual recordings and generated reports. Keep evidence needed for ongoing work and release verification.", .history),
             (".fleet/reviews", "Fleet review folders", "Review individual folders. They can contain source, review results and recovery copies.", .history),
             ("Library/Group Containers/HUAQ24HBR6.dev.orbstack/data/data.img.raw", "OrbStack virtual disk", "Contains images, containers and local volumes. Review individual resources in OrbStack.", .containerStorage),
-            (".cache/uv", "Python package cache", "This is measured disk allocation. Pruning can remove unused entries, but the space it would reclaim has not been measured.", .uv),
-            ("Library/Caches/uv", "Python package cache", "This is measured disk allocation. Pruning can remove unused entries, but the space it would reclaim has not been measured.", .uv)
+            (".cache/uv", "Python package cache", "The uv cleaner can prune unused entries. Reclaimable space depends on what uv can remove.", .uv),
+            ("Library/Caches/uv", "Python package cache", "The uv cleaner can prune unused entries. Reclaimable space depends on what uv can remove.", .uv)
         ]
         let policy = FolderExclusions(paths: exclusions)
         var entries: [Self] = []
@@ -191,6 +191,10 @@ struct LargeStorageEntry: Identifiable, Sendable {
             let bytes: Int64
             if st.st_mode & S_IFMT == S_IFREG { bytes = Int64(st.st_blocks) * 512 }
             else if st.st_mode & S_IFMT == S_IFDIR {
+                guard measureFolders else {
+                    entries.append(Self(url: url, title: title, explanation: detail, bytes: 0, knownKind: kind))
+                    continue
+                }
                 guard let size = try? PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/du"),
                     arguments: ["-skx", url.path], directory: home, timeout: kind == .uv ? 120 : 30), size.status == 0,
                       let first = size.output.split(whereSeparator: { $0.isWhitespace }).first,
@@ -427,7 +431,7 @@ struct LargeStorageReviewSheet: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.title).font(.headline)
                 Spacer(minLength: 8)
-                Text(DiskFormat.bytes(entry.bytes)).monospacedDigit().fixedSize()
+                Text(entry.bytes > 0 ? DiskFormat.bytes(entry.bytes) : "Size unchecked").monospacedDigit().fixedSize()
             }
             Text(entry.explanation).font(.callout).foregroundStyle(Tints.secondaryText)
             Text(StorageLabels.location(entry.url.path)).font(.caption).lineLimit(1).truncationMode(.middle).help(entry.url.path)

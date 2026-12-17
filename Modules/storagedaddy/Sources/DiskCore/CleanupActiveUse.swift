@@ -24,6 +24,18 @@ package enum CleanupActiveUse {
         try validate(urls: [url])
     }
 
+    package static func cachePreviewBlockers(_ directories: [URL]) throws -> [String: String] {
+        guard !directories.isEmpty else { return [:] }
+        let evidence = try captureOpenFiles(for: directories.map(\.path))
+        var blockers: [String: String] = [:]
+        for url in directories {
+            if let user = evidence.user(of: url.path) {
+                blockers[url.path] = "\(url.lastPathComponent) is in use by \(user). Quit that process before cleanup."
+            }
+        }
+        return blockers
+    }
+
     package static func worktreeUsers(_ candidates: [GitWorktreeCandidate]) throws -> [String: String] {
         guard !candidates.isEmpty else { return [:] }
         let files = try captureOpenFiles(for: candidates.map(\.id))

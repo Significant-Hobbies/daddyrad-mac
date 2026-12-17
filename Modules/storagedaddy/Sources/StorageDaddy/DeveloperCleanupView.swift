@@ -163,6 +163,10 @@ struct DeveloperCleanupView: View {
             if case .review(let entry) = self { return entry.trashBatch != nil }
             return false
         }
+        var isUnmeasuredLocation: Bool {
+            if case .review(let entry) = self { return entry.bytes == 0 }
+            return false
+        }
     }
 
     private struct ScanPreview: Equatable {
@@ -201,7 +205,7 @@ struct DeveloperCleanupView: View {
         let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
         let preview = scanPreview?.runID == model.culpritScanRunID ? scanPreview : nil
         let availableLargeItems = inventory?.entries.contains {
-            $0.trashBatch != nil || (!measuringNewInventory && $0.bytes >= 1_000_000_000)
+            $0.trashBatch != nil || (!measuringNewInventory && ($0.bytes == 0 || $0.bytes >= 1_000_000_000))
         } == true
         let candidatePreview: ScanPreview? = {
             guard scanning, preview == nil else { return nil }
@@ -228,7 +232,7 @@ struct DeveloperCleanupView: View {
                                     prioritizeLargestGroup: !scanning)
         let largest = scanning ? nil : ranked.map(\.bytes).max()
         let includedIDs = Set(includedReady.map(\.id))
-        let featured = ranked.filter { $0.canReviewTrash || $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
+        let featured = ranked.filter { $0.canReviewTrash || $0.isUnmeasuredLocation || $0.bytes >= 1_000_000_000 || recommended.contains($0.id) }
         let featuredIDs = Set(featured.map(\.id))
         let smaller = ranked.filter { !featuredIDs.contains($0.id) }
         let limitedAccess = inventory?.skippedProtectedRoots.isEmpty == false
@@ -242,7 +246,16 @@ struct DeveloperCleanupView: View {
                 result(outcome)
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading).storagePanel()
                     .onAppear { presentedOutcome = true }
-                HStack { repeatSearch; recoveryButton }
+                HStack {
+                    if model.canReuseCleanupReview {
+                        Button("Review remaining items") {
+                            model.openSpaceTarget(model.spaceTargetResult ?? model.spaceTarget,
+                                                  home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser)
+                        }.disabled(!model.canStartDeveloperCleanup)
+                    }
+                    repeatSearch
+                    recoveryButton
+                }
                 if let plan {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
@@ -276,7 +289,7 @@ struct DeveloperCleanupView: View {
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        culpritRows(scanning ? ranked.filter { $0.inCleanupPlan || $0.canReviewTrash || $0.bytes >= 1_000_000_000 } : featured,
+                        culpritRows(scanning ? ranked.filter { $0.inCleanupPlan || $0.canReviewTrash || $0.isUnmeasuredLocation || $0.bytes >= 1_000_000_000 } : featured,
                                     plan: plan, largest: largest)
                         if !scanning && !smaller.isEmpty {
                             DisclosureGroup("Smaller findings (\(smaller.count.formatted()))", isExpanded: $showSmallerFindings) {
@@ -374,9 +387,10 @@ struct DeveloperCleanupView: View {
     }
 
     private var repeatSearch: some View {
-        Button("Scan again") {
+        Button("Rescan disk") {
             model.openSpaceTarget(model.spaceTargetResult ?? model.spaceTarget,
-                                  home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser)
+                                  home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser,
+                                  rescan: true, measureReviewFolders: true)
         }.disabled(!model.canStartDeveloperCleanup)
     }
 
@@ -403,7 +417,11 @@ struct DeveloperCleanupView: View {
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 4) {
-                    measuredSize(entry.bytes, largest: largest)
+                    if entry.bytes > 0 {
+                        measuredSize(entry.bytes, largest: largest)
+                    } else {
+                        Text("Size unchecked").font(.caption).foregroundStyle(Tints.secondaryText)
+                    }
                     if reviewOnly { Text("Review only").font(.caption).foregroundStyle(Tints.secondaryText) }
                 }.fixedSize(horizontal: true, vertical: false)
             }
@@ -564,6 +582,9 @@ struct DeveloperCleanupView: View {
     private var subtitle: String {
         if model.isFindingStorageCulprits {
             let capacity = model.spaceTarget.map { "\(DiskFormat.bytes($0.available)) available · " } ?? ""
+            if let date = model.reusedCleanupReviewDate {
+                return capacity + "Last checked \(date.formatted(.dateTime.month().day().hour().minute())). Cleanup rechecks each item."
+            }
             return capacity + "Measured in the folders checked."
         }
         if let root = model.developerCleanupFolders.first, model.developerCleanupFolders.count == 1 {
