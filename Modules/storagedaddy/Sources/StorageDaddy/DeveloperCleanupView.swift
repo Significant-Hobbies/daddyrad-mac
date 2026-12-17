@@ -16,7 +16,7 @@ struct DeveloperCleanupView: View {
     @State private var largeItemReview: LargeStorageReviewSheet.Presentation?
     @State private var explanation: StorageFindingExplanation?
     @State private var uvReview: LargeStorageEntry?
-    @State private var folderToTrash: LargeStorageEntry?
+    @State private var batchToTrash: LargeStorageEntry?
     @State private var inspectAfterDismissal: URL?
     private var inventory: LargeStorageEntry.Inventory? { model.culpritInventory }
 
@@ -118,13 +118,13 @@ struct DeveloperCleanupView: View {
             UVCacheReviewSheet(entry: entry)
                 .environmentObject(model)
         }
-        .alert("Move the entire build folder to Trash?", isPresented: Binding(
-            get: { folderToTrash != nil }, set: { if !$0 { folderToTrash = nil } }
-        ), presenting: folderToTrash) { entry in
+        .alert("Move reviewed items to Trash?", isPresented: Binding(
+            get: { batchToTrash != nil }, set: { if !$0 { batchToTrash = nil } }
+        ), presenting: batchToTrash) { entry in
             Button("Move to Trash", role: .destructive) { moveToTrash(entry) }
             Button("Cancel", role: .cancel) {}
         } message: { entry in
-            Text("\(entry.url.path)\n\nThis includes the current build and every backup in the folder. You can restore it from Trash until you empty it.")
+            Text(entry.explanation + " You can restore the reviewed items from Trash until you empty it.")
         }
         .sheet(isPresented: $showScanDetails) {
             if worktreeReview.presented {
@@ -171,7 +171,10 @@ struct DeveloperCleanupView: View {
         let covered = FolderExclusions(paths: ready.map(\.path), resolveAliases: false)
         var knownPaths = Set<String>()
         let review = (includeInventory ? inventory?.entries ?? [] : []).compactMap { entry -> Culprit? in
-            guard !trashedPaths.contains(entry.id), !covered.blocksCleanup(entry.url), knownPaths.insert(entry.id).inserted else { return nil }
+            let paths = entry.trashBatch?.paths ?? [entry.id]
+            guard !trashedPaths.contains(entry.id),
+                  !paths.contains(where: { covered.blocksCleanup(URL(fileURLWithPath: $0)) }),
+                  knownPaths.insert(entry.id).inserted else { return nil }
             return .review(entry)
         }.sorted { a, b in
             if a.bytes == b.bytes { return a.id < b.id }
@@ -193,7 +196,9 @@ struct DeveloperCleanupView: View {
         let liveItems = plan?.items ?? []
         let recommended = Set(plan?.recommendedItems.map(\.path) ?? [])
         let preview = scanPreview?.runID == model.culpritScanRunID ? scanPreview : nil
-        let finishedLargeItems = !measuringNewInventory && inventory?.entries.contains { $0.bytes >= 1_000_000_000 } == true
+        let availableLargeItems = inventory?.entries.contains {
+            $0.bytes >= 1_000_000_000 && (!measuringNewInventory || $0.trashBatch != nil)
+        } == true
         let candidatePreview: ScanPreview? = {
             guard scanning, preview == nil else { return nil }
             let paths = liveItems.filter { $0.allocatedBytes >= 1_000_000_000 || recommended.contains($0.path) }
@@ -201,7 +206,7 @@ struct DeveloperCleanupView: View {
                     if a.allocatedBytes == b.allocatedBytes { return a.path < b.path }
                     return a.allocatedBytes > b.allocatedBytes
                 }.map(\.path)
-            let canShowLargeItems = finishedLargeItems && (model.retainingCulpritInventory || model.culpritScanStage != .caches)
+            let canShowLargeItems = availableLargeItems && (model.retainingCulpritInventory || model.culpritScanStage != .caches)
             guard !paths.isEmpty || canShowLargeItems else { return nil }
             return ScanPreview(runID: model.culpritScanRunID, paths: paths)
         }()
@@ -215,7 +220,7 @@ struct DeveloperCleanupView: View {
                 return a.allocatedBytes > b.allocatedBytes
             }
         }()
-        let ranked = rankedCulprits(ready: includedReady, includeInventory: !scanning || (preview != nil && finishedLargeItems),
+        let ranked = rankedCulprits(ready: includedReady, includeInventory: !scanning || (preview != nil && availableLargeItems),
                                     prioritizeLargestGroup: !scanning)
         let largest = scanning ? nil : ranked.map(\.bytes).max()
         let includedIDs = Set(includedReady.map(\.id))
@@ -374,7 +379,7 @@ struct DeveloperCleanupView: View {
     }
 
     private func reviewRow(_ entry: LargeStorageEntry, largest: Int64?) -> some View {
-        let reviewOnly = entry.knownKind != .uv && entry.knownKind != .releaseBuild
+        let reviewOnly = entry.knownKind != .uv && entry.trashBatch == nil
             && entry.vm == nil && entry.ordinaryFile == nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
@@ -396,9 +401,9 @@ struct DeveloperCleanupView: View {
                 if entry.knownKind == .uv {
                     Button("Review uv cache…") { uvReview = entry }
                         .disabled(!model.canEditCleanupReview)
-                } else if entry.releaseFolder != nil {
-                    Button("Trash build folder…") { folderToTrash = entry }
-                        .accessibilityLabel("Trash build folder in " + entry.url.deletingLastPathComponent().lastPathComponent)
+                } else if entry.trashBatch != nil {
+                    Button("Move to Trash…") { batchToTrash = entry }
+                        .accessibilityLabel("Move " + entry.title + " to Trash")
                         .disabled(!model.canEditCleanupReview)
                 } else if let vm = entry.vm {
                     Button("Review VM…") { openLargeReview(.virtualMachine(entry)) }
@@ -407,6 +412,13 @@ struct DeveloperCleanupView: View {
                 } else if entry.ordinaryFile != nil {
                     Button("Move to Trash") { moveToTrash(entry) }.disabled(!model.canEditCleanupReview)
                         .accessibilityLabel("Move " + entry.title + " to Trash")
+                } else if entry.knownKind == .containerStorage,
+                          let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.kdrag0n.MacVirt") {
+                    Button("Open OrbStack") { NSWorkspace.shared.open(application) }
+                } else if (entry.knownKind == .history || entry.knownKind == .backup),
+                          (try? entry.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    Button("Inspect items") { inspectFindingFolder(entry.url) }
+                        .disabled(!model.canEditCleanupReview)
                 } else {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
                 }
@@ -422,8 +434,7 @@ struct DeveloperCleanupView: View {
             do {
                 try await model.trashLargeItem(entry)
                 trashedPaths.insert(entry.id)
-                let name = entry.releaseFolder == nil ? entry.title : entry.url.deletingLastPathComponent().lastPathComponent + " build folder"
-                fileOutcome = "\(name) moved to Trash. Empty Trash to reclaim space."
+                fileOutcome = "\(entry.title) moved to Trash. Empty Trash to reclaim space."
             } catch { fileOutcome = error.localizedDescription }
         }
     }

@@ -75,7 +75,14 @@ public struct GeneratedCacheCandidate: Sendable {
                   child.pathExtension != "app" else { continue }
             derivedData(child)
             derivedData(child.appendingPathComponent("DerivedData"))
-            derivedData(child.appendingPathComponent("build"))
+            let build = child.appendingPathComponent("build")
+            derivedData(build)
+            for output in children(build) {
+                derivedData(output)
+                if ["release-mac", "release-ios"].contains(output.lastPathComponent) {
+                    derivedData(output.appendingPathComponent("dd"))
+                }
+            }
             metro(child)
             // mkdtemp-style scratch directories can contain multiple project checkouts.
             if child.lastPathComponent.range(of: #"\.[A-Za-z0-9]{6}$"#, options: .regularExpression) != nil {
@@ -241,7 +248,7 @@ public struct GeneratedCacheCandidate: Sendable {
         return workspace
     }
 
-    private static func untrackedIfInCheckout(_ url: URL) -> Bool {
+    static func untrackedIfInCheckout(_ url: URL) -> Bool {
         var parent = url.deletingLastPathComponent()
         while parent.path != "/" {
             var info = stat()

@@ -1050,8 +1050,8 @@ struct FileTypeStats: Sendable {
         try FileManager.default.trashItem(at: url, resultingItemURL: &destination)
         return destination as URL?
     }) async throws {
-        if entry.releaseFolder != nil, !(await Self.waitForCleanupConfirmation()) { throw CocoaError(.userCancelled) }
-        guard isFindingStorageCulprits, workspace == .cleanup, let file = entry.ordinaryFile ?? entry.releaseFolder,
+        if entry.trashBatch != nil, !(await Self.waitForCleanupConfirmation()) { throw CocoaError(.userCancelled) }
+        guard isFindingStorageCulprits, workspace == .cleanup, entry.ordinaryFile != nil || entry.trashBatch != nil,
               storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else {
             throw CocoaError(.userCancelled)
         }
@@ -1060,44 +1060,55 @@ struct FileTypeStats: Sendable {
         busy = true
         progress = "Checking " + entry.title
         let exclusions = currentExcludedFolders
-        let check = Task.detached(priority: .userInitiated) {
-            if entry.releaseFolder != nil {
-                guard !FolderExclusions(paths: exclusions).blocksCleanup(entry.url) else {
-                    throw CleanupPreflightError.excludedFolder(entry.url.path)
-                }
-                try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
-                let siblings = try FileManager.default.contentsOfDirectory(at: file.root, includingPropertiesForKeys: nil)
-                    .filter { $0.lastPathComponent != entry.url.lastPathComponent }.map(\.path)
-                var scan = try await DiskScanner.scan(root: file.root, excludedFolders: exclusions + siblings)
-                scan.rootPath = file.root.path
-                guard let node = scan.nodes.first(where: { $0.parent == 0 && $0.name == file.node.name }),
-                      node.isDirectory, node.isScanIncomplete != true else {
-                    throw CleanupPreflightError.changedRecord(path: entry.url.path)
-                }
-                try await CleanupPreflight.validate(ids: [node.id], in: scan, excludedFolders: exclusions)
-            } else {
-                try CleanupActiveUse.validateCacheIsIdle(entry.url)
-            }
-        }
-        largeItemCheck = check
         defer {
+            let cancelled = largeItemCheck?.isCancelled == true
             busy = false
             largeItemCheck = nil
-            if resumeDiscovery, !check.isCancelled, workspace == .cleanup, let home = culpritSearchHome {
+            if resumeDiscovery, !cancelled, !Task.isCancelled, workspace == .cleanup, let home = culpritSearchHome {
                 openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
             }
         }
         do {
-            try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
-            guard !check.isCancelled else { throw CancellationError() }
-            try Task.checkCancellation()
-            guard workspace == .cleanup, isFindingStorageCulprits else { throw CocoaError(.userCancelled) }
-            guard !FolderExclusions(paths: currentExcludedFolders).blocksCleanup(entry.url) else {
-                throw CleanupPreflightError.excludedFolder(entry.url.path)
+            if let batch = entry.trashBatch {
+                let claim = Task.detached(priority: .userInitiated) { try await batch.stage(exclusions: exclusions) }
+                // The cancellation hook also covers the staged batch while the UI operation is active.
+                let check = Task { try await withTaskCancellationHandler { _ = try await claim.value } onCancel: { claim.cancel() } }
+                largeItemCheck = check
+                let staged = try await withTaskCancellationHandler { try await claim.value } onCancel: { claim.cancel() }
+                do {
+                    try Task.checkCancellation()
+                    guard !check.isCancelled, !claim.isCancelled, workspace == .cleanup, isFindingStorageCulprits else {
+                        throw CocoaError(.userCancelled)
+                    }
+                    let policy = FolderExclusions(paths: currentExcludedFolders)
+                    guard !batch.paths.contains(where: { policy.blocksCleanup(URL(fileURLWithPath: $0)) }) else {
+                        throw CleanupPreflightError.excludedFolder(entry.url.path)
+                    }
+                    try staged.validate()
+                    let destination = try moveToTrash(staged.url)
+                    guard !FileManager.default.fileExists(atPath: staged.url.path) else {
+                        throw CleanupPreflightError.changedRecord(path: staged.url.path)
+                    }
+                    if let destination { lastTrashedURLs.append(destination) }
+                } catch {
+                    try staged.restore()
+                    throw error
+                }
+                omitCleanedLocations(Set(batch.paths))
+                culpritInventory?.entries.removeAll { $0.id == entry.id }
+            } else if let file = entry.ordinaryFile {
+                let check = Task.detached(priority: .userInitiated) { try CleanupActiveUse.validateCacheIsIdle(entry.url) }
+                largeItemCheck = check
+                try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
+                try Task.checkCancellation()
+                guard !check.isCancelled, workspace == .cleanup, isFindingStorageCulprits else { throw CocoaError(.userCancelled) }
+                guard !FolderExclusions(paths: currentExcludedFolders).blocksCleanup(entry.url) else {
+                    throw CleanupPreflightError.excludedFolder(entry.url.path)
+                }
+                try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
+                if let destination = try moveToTrash(entry.url) { lastTrashedURLs.append(destination) }
+                omitCleanedLocations([entry.id])
             }
-            try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
-            if let destination = try moveToTrash(entry.url) { lastTrashedURLs.append(destination) }
-            omitCleanedLocations([entry.id])
             progress = entry.title + " moved to Trash"
         } catch {
             progress = "Item kept · " + error.localizedDescription
