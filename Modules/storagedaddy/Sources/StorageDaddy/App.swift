@@ -1312,22 +1312,19 @@ struct FileTypeStats: Sendable {
                 expanded = expanded.addingGenerated(generated)
                 if !generated.isEmpty { await showInitialCleanupReview(expanded, runID: runID) }
                 let sized = try GitWorktreeManager.measure(retired)
-                let remaining = try await projectPlan
-                let projects = split ? DeveloperCleanupReview.projectScopes(npm.scopes + remaining.scopes) : remaining
-                var measured = projects.reclaimable(on: device, caches: allCaches, exclusions: exclusions).addingGenerated(generated)
-                measured.projectsMeasured = true
-                measured.managedInventory = sized
-                let candidates = measured.idleWorktrees.filter { $0.device == device && FleetManagedCheckout.manages($0.url) }
+                expanded.managedInventory = sized
+                let candidates = sized.filter { $0.device == device }
+                var checkedWorktrees: [FleetManagedCheckout.Preview] = []
                 if !candidates.isEmpty {
-                    await showInitialCleanupReview(measured, runID: runID)
+                    // Worktree checks can publish before the concurrent project scan finishes.
+                    await showInitialCleanupReview(expanded, runID: runID)
                     await updateCulpritScanStage(.worktrees(checked: 0, total: candidates.count), runID: runID)
-                    var checkedWorktrees: [FleetManagedCheckout.Preview] = []
                     var next = candidates.makeIterator()
                     try await withThrowingTaskGroup(of: FleetManagedCheckout.Preview?.self) { group in
                         func inspect(_ candidate: GitWorktreeCandidate) {
                             group.addTask {
                                 try Task.checkCancellation()
-                                return try? FleetManagedCheckout.inspect(candidate, exclusions: exclusions)
+                                return try? FleetManagedCheckout.inspect(candidate, exclusions: exclusions, home: cacheHome)
                             }
                         }
                         for _ in 0..<3 { if let candidate = next.next() { inspect(candidate) } }
@@ -1340,7 +1337,7 @@ struct FileTypeStats: Sendable {
                             checked += 1
                             if let result { checkedWorktrees.append(result) }
                             if checkedWorktrees.count != published && (result?.eligible == true || lastUpdate.duration(to: .now) >= .seconds(3)) {
-                                let updated = measured.addingWorktrees(checkedWorktrees)
+                                let updated = expanded.addingWorktrees(checkedWorktrees)
                                 await showInitialCleanupReview(updated, runID: runID)
                                 published = checkedWorktrees.count
                                 lastUpdate = .now
@@ -1351,9 +1348,15 @@ struct FileTypeStats: Sendable {
                             if let candidate = next.next() { inspect(candidate) }
                         }
                     }
-                    return measured.addingWorktrees(checkedWorktrees)
+                    await showInitialCleanupReview(expanded.addingWorktrees(checkedWorktrees), runID: runID)
+                    await updateCulpritScanStage(.projects, runID: runID)
                 }
-                return measured
+                let remaining = try await projectPlan
+                let projects = split ? DeveloperCleanupReview.projectScopes(npm.scopes + remaining.scopes) : remaining
+                var measured = projects.reclaimable(on: device, caches: allCaches, exclusions: exclusions).addingGenerated(generated)
+                measured.projectsMeasured = true
+                measured.managedInventory = sized
+                return measured.addingWorktrees(checkedWorktrees)
             }
             do {
                 let plan = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }

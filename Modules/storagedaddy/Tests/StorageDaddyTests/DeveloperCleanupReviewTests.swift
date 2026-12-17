@@ -29,6 +29,56 @@ struct DeveloperCleanupReviewTests {
         #expect(plan.recommendedItems.map(\.id) == [items[1].id])
     }
 
+    @MainActor @Test func coreCleanupPublishesReadyRetiredWorktreesWhileProjectsAreStillScanning() async throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: home) }
+        let repo = home.appendingPathComponent("Projects/source")
+        let registry = home.appendingPathComponent("Library/Application Support/Fleet/Agent Workspaces.noindex")
+        let checkout = registry.appendingPathComponent("retired/reviewed")
+        let manifests = registry.appendingPathComponent("manifests")
+        let bin = home.appendingPathComponent(".local/bin")
+        for directory in [repo, checkout.deletingLastPathComponent(), manifests, bin] {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        for arguments in [
+            ["init", "--quiet", "--initial-branch=main"],
+            ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "fixture"],
+            ["worktree", "add", "--detach", checkout.path]
+        ] {
+            let result = try PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/git"),
+                                                     arguments: arguments, directory: repo)
+            try #require(result.status == 0)
+        }
+        let manifest = ["id": "reviewed", "state": "closed", "path": checkout.path, "repo": repo.path]
+        try JSONEncoder().encode(manifest).write(to: manifests.appendingPathComponent("reviewed.json"))
+        let script = """
+        #!/bin/sh
+        set -eu
+        test "$1 $2 $3 $4 $6" = 'close --id reviewed --root --dry-run'
+        printf '{"id":"reviewed","state":"closed","path":"%s/retired/reviewed","action":"delete-worktree","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blockers":[],"unknownIgnored":[]}' "$5"
+        """
+        let executable = bin.appendingPathComponent("fleet-workspace")
+        try Data(script.utf8).write(to: executable)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+
+        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { _, _, _ in
+            try await Task.sleep(for: .seconds(30))
+            return DeveloperCleanupReview(scopes: [], items: [])
+        })
+        model.openSpaceTarget(nil, home: home)
+        for _ in 0..<400 where model.developerCleanupPlan?.items.contains(where: { $0.path == checkout.path }) != true {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let published = model.developerCleanupPlan
+        #expect(published?.items.contains(where: { $0.path == checkout.path && $0.allocatedBytes > 0 }) == true)
+        #expect(published?.projectsMeasured == false)
+        #expect(model.measuringCulprits)
+        model.cancel()
+        await model.waitForCurrentStorageOperation()
+        #expect(fm.fileExists(atPath: checkout.path))
+    }
+
     @MainActor @Test func uvPruneTargetsOnlyTheReviewedIdleCache() async throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
