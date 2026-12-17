@@ -128,6 +128,12 @@ struct DeveloperCleanupReview: Sendable {
         var trashed: Set<Item.ID> = []
         var kept: [Item.ID: String] = [:]
         var cancelled = false
+        var target: TargetResult?
+    }
+
+    struct TargetResult: Sendable {
+        var latest: StartupCapacity? = nil
+        var stoppedWithoutCapacity = false
     }
 
     let id = UUID()
@@ -165,6 +171,16 @@ struct DeveloperCleanupReview: Sendable {
         return result
     }
     var skipped: Int { scopes.reduce(0) { $0 + ($1.plan?.skipped ?? 0) } }
+
+    var targetItems: [Item] {
+        guard let startupDevice, startupDevice != 0 else { return [] }
+        return items.filter {
+            $0.device == startupDevice && $0.keptReason == nil && $0.canDeletePermanently && $0.allocatedBytes > 0
+        }.sorted { first, second in
+            if first.allocatedBytes == second.allocatedBytes { return first.path < second.path }
+            return first.allocatedBytes > second.allocatedBytes
+        }
+    }
 
     private struct FolderIdentity: Hashable {
         let device: dev_t
@@ -237,15 +253,34 @@ struct DeveloperCleanupReview: Sendable {
         return Self(scopes: scopes, items: items)
     }
 
-    func clean(ids: Set<Item.ID>, permanently: Bool, progress: @escaping @Sendable (Int, Int) -> Void) async -> Outcome {
+    func clean(ids: Set<Item.ID>, permanently: Bool, toward75Percent start: StartupCapacity? = nil,
+               measureCapacity: @Sendable () -> StartupCapacity? = StartupCapacity.measure,
+               progress: @escaping @Sendable (Int, Int) -> Void) async -> Outcome {
         let eligible = Set(items.filter { $0.keptReason == nil }.map(\.id))
         var outcome = Outcome()
         guard ids.isSubset(of: eligible) else { return outcome }
-        let selection = Dictionary(grouping: ids, by: \.scope)
+        let batches: [(index: Int, batch: [Item.ID])]
+        if start != nil {
+            let ordered = targetItems.filter { ids.contains($0.id) }
+            guard permanently, ordered.count == ids.count else { return outcome }
+            outcome.target = TargetResult()
+            batches = ordered.map { ($0.id.scope, [$0.id]) }
+        } else {
+            let selection = Dictionary(grouping: ids, by: \.scope)
+            batches = scopes.indices.compactMap { index in selection[index].map { (index, $0) } }
+        }
         var processed = 0
-        for (index, scope) in scopes.enumerated() {
+        for (index, batch) in batches {
             if Task.isCancelled { outcome.cancelled = true; break }
-            guard let batch = selection[index] else { continue }
+            if let start {
+                guard let capacity = measureCapacity(), start.matchesAPFSDevice(capacity) else {
+                    outcome.target?.stoppedWithoutCapacity = true
+                    break
+                }
+                if capacity.bytesTo75Percent == 0 { break }
+                if Task.isCancelled { outcome.cancelled = true; break }
+            }
+            let scope = scopes[index]
             if let generated = scope.generated, let id = batch.first {
                 guard permanently else { outcome.kept[id] = "This cache requires permanent cleanup."; continue }
                 progress(processed + 1, ids.count)
@@ -295,6 +330,9 @@ struct DeveloperCleanupReview: Sendable {
             for (node, reason) in result.kept { outcome.kept[Item.ID(scope: index, node: node)] = reason }
             if result.cancelled { outcome.cancelled = true; break }
             processed += batch.count
+        }
+        if let start, let latest = measureCapacity(), start.matchesAPFSDevice(latest) {
+            outcome.target?.latest = latest
         }
         return outcome
     }

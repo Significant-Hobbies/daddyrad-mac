@@ -263,11 +263,13 @@ struct ScanWelcomeView: View {
 struct StartupCapacity: Sendable {
     let total: Int64
     let available: Int64
+    let apfsDataDevice: String?
 
-    init?(total: Int64, available: Int64) {
+    init?(total: Int64, available: Int64, apfsDataDevice: String? = nil) {
         guard total > 0, (0...total).contains(available) else { return nil }
         self.total = total
         self.available = available
+        self.apfsDataDevice = apfsDataDevice
     }
 
     static func measure() -> Self? {
@@ -276,7 +278,8 @@ struct StartupCapacity: Sendable {
     }
 
     init?(volumes: [MountedVolumeInfo], accounting: StartupAPFSAccounting? = nil) {
-        if let accounting, let capacity = Self(total: accounting.total, available: accounting.available) {
+        if let accounting, let capacity = Self(total: accounting.total, available: accounting.available,
+                                               apfsDataDevice: accounting.dataDevice) {
             self = capacity
             return
         }
@@ -286,6 +289,7 @@ struct StartupCapacity: Sendable {
               let available = volume.availableCapacity, (0...total).contains(available) else { return nil }
         self.total = total
         self.available = available
+        self.apfsDataDevice = nil
     }
 
     init?(report: SystemStorageReport) {
@@ -296,4 +300,13 @@ struct StartupCapacity: Sendable {
     var usedFraction: Double { Double(used) / Double(total) }
     var usedPercent: Int { Int((usedFraction * 100).rounded()) }
     var availablePercent: Int { 100 - usedPercent }
+
+    var bytesTo75Percent: Int64 {
+        let requiredFree = total / 4 + (total.isMultiple(of: 4) ? 0 : 1)
+        return max(0, requiredFree - available)
+    }
+
+    func matchesAPFSDevice(_ other: Self) -> Bool {
+        total == other.total && apfsDataDevice != nil && apfsDataDevice == other.apfsDataDevice
+    }
 }

@@ -1281,6 +1281,7 @@ struct FileTypeStats: Sendable {
                 }
                 async let managedStores = SpaceTargetCache.discoverManagedStores(home: cacheHome, exclusions: exclusions)
                 async let generatedCaches = GeneratedCacheCandidate.discover(home: cacheHome, excludedFolders: exclusions)
+                async let startupCapacity = StartupCapacity.measure()
                 async let projectPlan = quickPlanner(split ? others : roots, exclusions, cacheHome)
                 async let npmPlan = split ? quickPlanner(npmRoots, exclusions, cacheHome) : DeveloperCleanupReview(scopes: [], items: [])
                 async let inventory = FleetManagedCheckout.idleRetired(home: cacheHome, roots: roots, exclusions: exclusions)
@@ -1291,6 +1292,7 @@ struct FileTypeStats: Sendable {
                 if !initial.items.isEmpty {
                     await showInitialCleanupReview(initial, runID: runID)
                 }
+                await updateSpaceTarget(startupCapacity, runID: runID)
                 await updateCulpritScanStage(.projects, runID: runID)
                 let npm = try await npmPlan
                 let early = npm.reclaimable(on: device, caches: caches, exclusions: exclusions)
@@ -1397,6 +1399,11 @@ struct FileTypeStats: Sendable {
         progress = stage.detail
     }
 
+    private func updateSpaceTarget(_ capacity: StartupCapacity?, runID: UUID) {
+        guard discoveryID == runID, task?.isCancelled == false, let capacity, capacity.apfsDataDevice != nil else { return }
+        spaceTarget = capacity
+    }
+
     private func showInitialCleanupReview(_ plan: DeveloperCleanupReview, runID: UUID) {
         guard discoveryID == runID, task?.isCancelled == false else { return }
         developerCleanupPlan = plan
@@ -1408,6 +1415,22 @@ struct FileTypeStats: Sendable {
         guard let plan = editableDeveloperCleanupPlan(planID), !ids.isEmpty,
               ids.isSubset(of: developerCleanupSelectedIDs),
               permanently == developerCleanupDeletesPermanently else { return }
+        startReviewedCleanup(plan, ids: ids, permanently: permanently)
+    }
+
+    func cleanToward75Percent(planID: UUID) {
+        refreshExcludedFolders()
+        guard isFindingStorageCulprits, !measuringCulprits, !culpritInventoryCancelled,
+              let capacity = spaceTarget, capacity.apfsDataDevice != nil, capacity.bytesTo75Percent > 0,
+              let plan = editableDeveloperCleanupPlan(planID) else { return }
+        let ids = Set(plan.targetItems.map(\.id))
+        guard !ids.isEmpty else { return }
+        startReviewedCleanup(plan, ids: ids, permanently: true, target: capacity)
+    }
+
+    private func startReviewedCleanup(_ plan: DeveloperCleanupReview, ids: Set<DeveloperCleanupReview.Item.ID>,
+                                      permanently: Bool, target: StartupCapacity? = nil) {
+        let planID = plan.id
         let exclusions = FolderExclusions(paths: excludedFolders)
         guard plan.items.filter({ ids.contains($0.id) }).allSatisfy({
             !exclusions.blocksCleanup(URL(fileURLWithPath: $0.path))
@@ -1434,10 +1457,12 @@ struct FileTypeStats: Sendable {
                 }.value
             }
             let worker = Task.detached(priority: .userInitiated) {
-                await plan.clean(ids: ids, permanently: permanently, progress: reportProgress)
+                await plan.clean(ids: ids, permanently: permanently, toward75Percent: target, progress: reportProgress)
             }
             let outcome = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-            if isFindingStorageCulprits {
+            if let target = outcome.target {
+                spaceTargetResult = target.latest
+            } else if isFindingStorageCulprits {
                 spaceTargetResult = await Task.detached(priority: .userInitiated) {
                     StartupCapacity.measure()
                 }.value

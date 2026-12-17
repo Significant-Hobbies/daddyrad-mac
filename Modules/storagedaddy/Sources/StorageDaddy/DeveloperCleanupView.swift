@@ -233,6 +233,8 @@ struct DeveloperCleanupView: View {
         let smaller = ranked.filter { !featuredIDs.contains($0.id) }
         let limitedAccess = inventory?.skippedProtectedRoots.isEmpty == false
         let scanIncomplete = inventory?.errors.isEmpty == false || plan?.scopes.contains { $0.error != nil } == true
+        let target = model.spaceTarget.flatMap { $0.apfsDataDevice == nil ? nil : $0 }
+        let showTarget = !model.measuringCulprits && !cancelled && target != nil && plan != nil
         return VStack(alignment: .leading, spacing: 12) {
             if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
             if let fileOutcome { Text(fileOutcome).font(.callout) }
@@ -308,6 +310,9 @@ struct DeveloperCleanupView: View {
                                             model.setDeveloperCleanupSelection(remaining, planID: plan.id)
                                         }
                                     }.disabled(!model.canEditCleanupReview)
+                                    if showTarget {
+                                        confirmation(plan)
+                                    }
                                 }
                                 recoveryButton
                                 Button("Other developer folders", action: model.openDeveloperCleanup)
@@ -319,7 +324,10 @@ struct DeveloperCleanupView: View {
                         }.padding(.vertical, 8)
                     }
                 }
-                if scanning || !includedReady.isEmpty {
+                if showTarget, let plan, let target {
+                    Divider()
+                    targetConfirmation(plan, capacity: target)
+                } else if scanning || !includedReady.isEmpty {
                     Divider()
                     Group {
                         if let plan, !includedReady.isEmpty {
@@ -704,6 +712,36 @@ struct DeveloperCleanupView: View {
         return "\(permanentCount) to delete permanently · \(count - permanentCount) to Trash. Empty Trash to free its space."
     }
 
+    private func targetConfirmation(_ plan: DeveloperCleanupReview, capacity: StartupCapacity) -> some View {
+        let items = plan.targetItems
+        let gap = capacity.bytesTo75Percent
+        let allocation = items.reduce(Int64(0)) { $0 + $1.allocatedBytes }
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(gap == 0 ? "Startup disk is already at 75% used or lower" :
+                    "\(DiskFormat.bytes(gap)) more free space needed to reach 75% used")
+                    .font(.callout.weight(.semibold))
+                if gap > 0 {
+                    if items.isEmpty {
+                        Text("No verified items are ready for permanent cleanup.")
+                    } else {
+                        Text("\(items.count.formatted()) verified items · \(DiskFormat.bytes(allocation)) on disk")
+                        Text(allocation < gap ?
+                             "Permanently cleans the verified items. You’ll still need to free more space." :
+                             "Permanently cleans verified items, largest first. Shared storage can reduce the space recovered.")
+                    }
+                }
+            }.font(.caption).foregroundStyle(Tints.secondaryText)
+            Spacer(minLength: 8)
+            if gap > 0 && !items.isEmpty {
+                Button("Clean toward 75%") { model.cleanToward75Percent(planID: plan.id) }
+                    .buttonStyle(SMMacButtonStyle(.primary))
+                    .environment(\.smPalette, DaddyTheme.palette.brand(Tints.coral, foreground: .black))
+                    .disabled(!model.canEditCleanupReview)
+            }
+        }.frame(minHeight: 64)
+    }
+
     private func confirmation(_ plan: DeveloperCleanupReview, selectableIDs: Set<DeveloperCleanupReview.Item.ID>? = nil) -> some View {
         let selected = selectableIDs.map { model.developerCleanupSelectedIDs.intersection($0) } ?? model.developerCleanupSelectedIDs
         let items = plan.items.filter { selected.contains($0.id) }
@@ -743,9 +781,11 @@ struct DeveloperCleanupView: View {
 
     private func result(_ outcome: DeveloperCleanupReview.Outcome) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(outcome.cancelled ? "Cleanup stopped" : outcome.kept.isEmpty ? "Cleanup complete" : "Cleanup finished with issues",
-                  systemImage: outcome.cancelled || !outcome.kept.isEmpty ? "exclamationmark.circle" : "checkmark.circle.fill")
-                .foregroundStyle(outcome.cancelled || !outcome.kept.isEmpty ? Tints.yellow : Tints.mint)
+            let stopped = outcome.cancelled || outcome.target?.stoppedWithoutCapacity == true
+            let hasIssues = stopped || !outcome.kept.isEmpty
+            Label(stopped ? "Cleanup stopped" : outcome.kept.isEmpty ? "Cleanup complete" : "Cleanup finished with issues",
+                  systemImage: hasIssues ? "exclamationmark.circle" : "checkmark.circle.fill")
+                .foregroundStyle(hasIssues ? Tints.yellow : Tints.mint)
                 .font(.headline)
             if model.isFindingStorageCulprits, let capacity = model.spaceTargetResult {
                 if let before = model.capacityBeforeCleanup, before.total == capacity.total {
@@ -755,10 +795,19 @@ struct DeveloperCleanupView: View {
                         Text(delta < 0 ? "less free space" : "more free space").foregroundStyle(Tints.secondaryText)
                     }
                 }
-                Text("\(DiskFormat.bytes(capacity.available)) free on startup disk · \(capacity.usedPercent)% used")
+                Text("\(DiskFormat.bytes(capacity.available)) free on startup disk · \((capacity.usedFraction).formatted(.percent.precision(.fractionLength(1)))) used")
                     .font(.callout).foregroundStyle(Tints.secondaryText)
             } else if model.isFindingStorageCulprits {
                 Text("Current startup disk usage is unavailable.")
+            }
+            if outcome.target?.stoppedWithoutCapacity == true {
+                Text("Cleanup paused when the startup disk’s free space could not be verified.")
+                    .font(.callout).foregroundStyle(Tints.secondaryText)
+            }
+            if let current = outcome.target?.latest {
+                Text(current.bytesTo75Percent == 0 ? "75% target reached" :
+                    "\(DiskFormat.bytes(current.bytesTo75Percent)) more free space needed to reach 75% used")
+                    .font(.callout.weight(.medium))
             }
             Text([
                 outcome.deleted.isEmpty ? nil : "\(outcome.deleted.count) deleted",
