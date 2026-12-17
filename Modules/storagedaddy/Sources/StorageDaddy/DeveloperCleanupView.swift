@@ -234,7 +234,7 @@ struct DeveloperCleanupView: View {
         let limitedAccess = inventory?.skippedProtectedRoots.isEmpty == false
         let scanIncomplete = inventory?.errors.isEmpty == false || plan?.scopes.contains { $0.error != nil } == true
         let target = model.spaceTarget.flatMap { $0.apfsDataDevice == nil ? nil : $0 }
-        let showTarget = !model.measuringCulprits && !cancelled && target != nil && plan != nil
+        let showTarget = !searchDetails && !cancelled && target != nil && plan != nil
         return VStack(alignment: .leading, spacing: 12) {
             if let error = model.developerCleanupError { Text(error).foregroundStyle(Tints.yellow) }
             if let fileOutcome { Text(fileOutcome).font(.callout) }
@@ -310,9 +310,6 @@ struct DeveloperCleanupView: View {
                                             model.setDeveloperCleanupSelection(remaining, planID: plan.id)
                                         }
                                     }.disabled(!model.canEditCleanupReview)
-                                    if showTarget {
-                                        confirmation(plan)
-                                    }
                                 }
                                 recoveryButton
                                 Button("Other developer folders", action: model.openDeveloperCleanup)
@@ -326,7 +323,7 @@ struct DeveloperCleanupView: View {
                 }
                 if showTarget, let plan, let target {
                     Divider()
-                    targetConfirmation(plan, capacity: target)
+                    targetConfirmation(plan, capacity: target, selectableIDs: scanning ? includedIDs : nil)
                 } else if scanning || !includedReady.isEmpty {
                     Divider()
                     Group {
@@ -641,7 +638,9 @@ struct DeveloperCleanupView: View {
                 if let reason { Text(reason).font(.caption).foregroundStyle(Tints.yellow) }
             }
         return HStack(alignment: .top, spacing: 12) {
-            if outcome == nil && reason == nil {
+            let showSelection = !model.isFindingStorageCulprits || searchDetails ||
+                model.spaceTarget?.apfsDataDevice == nil || model.culpritInventoryCancelled
+            if outcome == nil && reason == nil && showSelection {
                 Toggle(isOn: Binding(get: {
                     model.developerCleanupSelectedIDs.contains(item.id)
                 }, set: { include in
@@ -712,10 +711,12 @@ struct DeveloperCleanupView: View {
         return "\(permanentCount) to delete permanently · \(count - permanentCount) to Trash. Empty Trash to free its space."
     }
 
-    private func targetConfirmation(_ plan: DeveloperCleanupReview, capacity: StartupCapacity) -> some View {
-        let items = plan.targetItems
+    private func targetConfirmation(_ plan: DeveloperCleanupReview, capacity: StartupCapacity,
+                                    selectableIDs: Set<DeveloperCleanupReview.Item.ID>?) -> some View {
+        let items = plan.targetItems.filter { selectableIDs?.contains($0.id) ?? true }
         let gap = capacity.bytesTo75Percent
         let allocation = items.reduce(Int64(0)) { $0 + $1.allocatedBytes }
+        let count = items.count == 1 ? "1 verified item" : "\(items.count.formatted()) verified items"
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(gap == 0 ? "Startup disk is already at 75% used or lower" :
@@ -723,18 +724,22 @@ struct DeveloperCleanupView: View {
                     .font(.callout.weight(.semibold))
                 if gap > 0 {
                     if items.isEmpty {
-                        Text("No verified items are ready for permanent cleanup.")
+                        Text(selectableIDs == nil ? "No verified items are ready for permanent cleanup." : "Checking for items to clean…")
                     } else {
-                        Text("\(items.count.formatted()) verified items · \(DiskFormat.bytes(allocation)) on disk")
-                        Text(allocation < gap ?
-                             "Permanently cleans the verified items. You’ll still need to free more space." :
-                             "Permanently cleans verified items, largest first. Shared storage can reduce the space recovered.")
+                        Text("\(count) · \(DiskFormat.bytes(allocation)) on disk")
+                        Text("Permanently cleans the verified items, largest first.")
+                        if allocation < gap {
+                            Text(selectableIDs == nil ? "You’ll still need to free more space." :
+                                "More items may appear as the scan continues.")
+                        } else {
+                            Text("Shared storage can reduce the space recovered.")
+                        }
                     }
                 }
             }.font(.caption).foregroundStyle(Tints.secondaryText)
             Spacer(minLength: 8)
             if gap > 0 && !items.isEmpty {
-                Button("Clean toward 75%") { model.cleanToward75Percent(planID: plan.id) }
+                Button("Clean toward 75%") { model.cleanToward75Percent(planID: plan.id, ids: Set(items.map(\.id))) }
                     .buttonStyle(SMMacButtonStyle(.primary))
                     .environment(\.smPalette, DaddyTheme.palette.brand(Tints.coral, foreground: .black))
                     .disabled(!model.canEditCleanupReview)

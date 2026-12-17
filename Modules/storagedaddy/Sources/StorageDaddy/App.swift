@@ -1418,13 +1418,12 @@ struct FileTypeStats: Sendable {
         startReviewedCleanup(plan, ids: ids, permanently: permanently)
     }
 
-    func cleanToward75Percent(planID: UUID) {
+    func cleanToward75Percent(planID: UUID, ids: Set<DeveloperCleanupReview.Item.ID>) {
         refreshExcludedFolders()
-        guard isFindingStorageCulprits, !measuringCulprits, !culpritInventoryCancelled,
+        guard isFindingStorageCulprits, !culpritInventoryCancelled,
               let capacity = spaceTarget, capacity.apfsDataDevice != nil, capacity.bytesTo75Percent > 0,
-              let plan = editableDeveloperCleanupPlan(planID) else { return }
-        let ids = Set(plan.targetItems.map(\.id))
-        guard !ids.isEmpty else { return }
+              let plan = editableDeveloperCleanupPlan(planID), !ids.isEmpty,
+              ids.isSubset(of: Set(plan.targetItems.map(\.id))) else { return }
         startReviewedCleanup(plan, ids: ids, permanently: true, target: capacity)
     }
 
