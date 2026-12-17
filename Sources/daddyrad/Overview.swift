@@ -67,10 +67,10 @@ struct MacOverview: View {
                             Spacer()
 
                         }
-                        Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" } ?? "Find space to clean").font(.title2.bold())
+                        Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" } ?? "Cleanup candidates").font(.title2.bold())
                         Text("Review caches, build products and idle worktrees, with measured sizes and recovery details.")
                             .font(.callout).foregroundStyle(.secondary)
-                        Button(storage.cleanupCandidates.isEmpty ? "Find storage culprits" : "Review cleanup findings", systemImage: "magnifyingglass") {
+                        Button(storage.cleanupCandidates.isEmpty ? "Find space to clean" : "Review cleanup findings", systemImage: "magnifyingglass") {
                             sessions.nav.open(.storage, "cleanup")
                             if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
                         }.buttonStyle(PrimaryActionStyle())

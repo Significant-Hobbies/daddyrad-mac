@@ -36,7 +36,8 @@ public struct DeveloperCleanupPlan: Sendable {
 
     public static func prepare(root: URL, excluding exclusions: [String] = [],
                                promptAvoidanceFolders: [String] = [],
-                               home: String = FileManager.default.homeDirectoryForCurrentUser.path, quickCleanup: Bool = false) async throws -> Self {
+                               home: String = FileManager.default.homeDirectoryForCurrentUser.path, quickCleanup: Bool = false,
+                               measureLinkedWorktrees: Bool = true) async throws -> Self {
         try Task.checkCancellation()
         var scope = root.resolvingSymlinksInPath().standardizedFileURL
         while !scope.path.isEmpty && scope.path != "/" {
@@ -46,7 +47,7 @@ public struct DeveloperCleanupPlan: Sendable {
             }
             scope.deleteLastPathComponent()
         }
-        let scan = try await DiskScanner.scan(root: root, excludedFolders: exclusions,
+        let scan = try await DiskScanner.scan(root: root, parallelism: quickCleanup ? 2 : 0, excludedFolders: exclusions,
                                               promptAvoidanceFolders: promptAvoidanceFolders, developerArtifactHome: home, quickCleanup: quickCleanup)
         try Task.checkCancellation()
         if scan.nodes.isEmpty {
@@ -89,7 +90,7 @@ public struct DeveloperCleanupPlan: Sendable {
         })
 
         let idle = linked.filter { openFiles?.user(of: $0.url.path) == nil && !FleetManagedCheckout.isReserved($0.url) }
-        let measuredWorktrees = try GitWorktreeManager.measure(idle)
+        let worktrees = measureLinkedWorktrees ? try GitWorktreeManager.measure(idle) : idle
         let npxProcesses = isNpxScope && !roots.isEmpty ? try CleanupActiveUse.npxProcessSnapshot() : nil
         var partialPackages: [Int: InstalledPackageCleanup] = [:]
         var items: [Item] = []
@@ -144,11 +145,60 @@ public struct DeveloperCleanupPlan: Sendable {
                               canDeletePermanently: (quickCleanup && CleanupGuidance.isQuickBuildCache(path: url.path)) || CleanupGuidance.canDeletePermanently(path: url.path, home: home),
                               keptReason: reason, recoveryPath: partialPackages[node.id]?.recovery.path, verifiedPackages: partialPackages[node.id]?.ids.count ?? 0, device: node.device, inode: node.inode))
         }
-        return Self(idleWorktrees: measuredWorktrees, items: items.sorted {
+        let plan = Self(idleWorktrees: worktrees, items: items.sorted {
             if ($0.keptReason == nil) != ($1.keptReason == nil) { return $0.keptReason == nil }
             if $0.allocatedBytes != $1.allocatedBytes { return $0.allocatedBytes > $1.allocatedBytes }
             return $0.path < $1.path
         }, scan: scan, exclusions: exclusions, promptAvoidanceFolders: promptAvoidanceFolders, partialPackages: partialPackages, quickCleanup: quickCleanup, home: home)
+        return quickCleanup ? try plan.compactReviewEvidence() : plan
+    }
+
+    private func compactReviewEvidence() throws -> Self {
+        var retained: Set<Int> = [0]
+        for item in items {
+            try Task.checkCancellation()
+            var ancestor: Int? = item.id
+            while let id = ancestor, retained.insert(id).inserted {
+                ancestor = scan.nodes[id].parent
+            }
+            guard item.keptReason == nil else { continue }
+            // Whole dependency folders get a fresh nested-checkout scan before removal.
+            // Keep the original subtree for package recovery and other tree comparisons.
+            guard partialPackages[item.id] != nil || !CleanupGuidance.isProjectDependencies(path: item.path) else { continue }
+            var pending = scan.nodes[item.id].children
+            while let id = pending.popLast() {
+                try Task.checkCancellation()
+                retained.insert(id)
+                pending.append(contentsOf: scan.nodes[id].children)
+            }
+        }
+        guard retained.count < scan.nodes.count else { return self }
+        let ordered = retained.sorted()
+        let indices = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element, $0.offset) })
+        let reviewItems = items.compactMap { item -> Item? in
+            guard let id = indices[item.id] else { return nil }
+            return Item(id: id, path: item.path, allocatedBytes: item.allocatedBytes, canDeletePermanently: item.canDeletePermanently,
+                        keptReason: item.keptReason, recoveryPath: item.recoveryPath, verifiedPackages: item.verifiedPackages,
+                        device: item.device, inode: item.inode)
+        }
+        var recovery: [Int: InstalledPackageCleanup] = [:]
+        for (old, partial) in partialPackages {
+            guard let id = indices[old], let package = partial.remappingNodes(indices) else { return self }
+            recovery[id] = package
+        }
+        guard reviewItems.count == items.count else { return self }
+        var compact = scan
+        compact.nodes = try ordered.enumerated().map { id, original in
+            try Task.checkCancellation()
+            var node = scan.nodes[original]
+            node.id = id
+            node.parent = node.parent.flatMap { indices[$0] }
+            node.children = node.children.compactMap { indices[$0] }
+            return node
+        }
+        compact.fileAllocationDetails = nil
+        return Self(idleWorktrees: idleWorktrees, items: reviewItems, scan: compact, exclusions: exclusions,
+                    promptAvoidanceFolders: promptAvoidanceFolders, partialPackages: recovery, quickCleanup: quickCleanup, home: home)
     }
 
     public func clean(ids: Set<Int>, permanently: Bool,
