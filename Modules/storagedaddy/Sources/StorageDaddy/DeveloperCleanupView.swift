@@ -489,7 +489,7 @@ struct DeveloperCleanupView: View {
         if !worktrees.isEmpty {
             DisclosureGroup("Git worktrees (\(worktrees.count.formatted()))") {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    Text("No open files were detected during the scan. Right-click a worktree for details.")
+                    Text("No open files were detected during the scan. Right-click for details, or open Git worktrees to measure all sizes.")
                         .foregroundStyle(Tints.secondaryText)
                     ForEach(worktrees) { candidate in
                         HStack(spacing: 8) {

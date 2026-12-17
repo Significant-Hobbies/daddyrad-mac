@@ -857,7 +857,7 @@ struct FileTypeStats: Sendable {
         quickProjectPlanner: @escaping @Sendable ([URL], [String], URL) async throws -> DeveloperCleanupReview = { roots, exclusions, home in
             let avoid = AutomaticScanPrivacy.promptAvoidancePaths(homeDirectory: home, accessStatus: FullDiskAccessProbe.status(homeDirectory: home))
             return try await DeveloperCleanupReview.prepare(roots: roots, excludedFolders: exclusions, promptAvoidance: avoid,
-                                                            quickCleanup: true, home: home.path)
+                                                            quickCleanup: true, home: home.path, measureLinkedWorktrees: false)
         }
     ) {
         self.agentDirectory = agentDirectory
@@ -917,8 +917,7 @@ struct FileTypeStats: Sendable {
             roots = developerCleanupFolders.map { URL(fileURLWithPath: $0) }
         }
         let standardLocations = [".npm/_npx", ".codex/worktrees", ".claude/worktrees",
-                                 "Library/Application Support/Fleet/Agent Workspaces.noindex/retired",
-                                 "Library/Application Support/Fleet/Agent Workspaces.noindex/worktrees"]
+                                 "Library/Application Support/Fleet/Agent Workspaces.noindex/retired"]
         for relative in standardLocations {
             let location = home.appendingPathComponent(relative).standardizedFileURL
             if location.path == location.resolvingSymlinksInPath().path,
@@ -951,7 +950,7 @@ struct FileTypeStats: Sendable {
         measuringCulpritInventory = true
         let folders = developerCleanupFolders
         let exclusions = excludedFolders
-        culpritInventoryTask = Task { [weak self] in
+        culpritInventoryTask = Task(priority: .utility) { [weak self] in
             guard !Task.isCancelled else { return }
             let result = await LargeStorageEntry.inventory(home: home, projectFolders: folders, exclusions: exclusions) { [weak self] partial in
                 guard !Task.isCancelled, !keepingResults else { return }
@@ -1270,7 +1269,7 @@ struct FileTypeStats: Sendable {
                     discoveryID = nil
                 }
             }
-            let worker = Task.detached(priority: .userInitiated) { [self] in
+            let worker = Task.detached(priority: cacheHome == nil ? .userInitiated : .utility) { [self] in
                 guard let cacheHome else { return try await planner(roots, exclusions) }
                 let npx = cacheHome.appendingPathComponent(".npm/_npx").standardizedFileURL
                 let npmRoots = roots.filter { $0.standardizedFileURL.path == npx.path }
@@ -1324,9 +1323,7 @@ struct FileTypeStats: Sendable {
                 }
                 expanded = expanded.addingGenerated(generated)
                 if !generated.isEmpty { await showInitialCleanupReview(expanded, runID: runID) }
-                let sized = try GitWorktreeManager.measure(retired)
-                expanded.managedInventory = sized
-                let candidates = sized.filter { $0.device == device }
+                let candidates = retired.filter { $0.device == device }
                 var checkedWorktrees: [FleetManagedCheckout.Preview] = []
                 if !candidates.isEmpty {
                     // Worktree checks can publish before the concurrent project scan finishes.
@@ -1337,7 +1334,8 @@ struct FileTypeStats: Sendable {
                         func inspect(_ candidate: GitWorktreeCandidate) {
                             group.addTask {
                                 try Task.checkCancellation()
-                                return try? FleetManagedCheckout.inspect(candidate, exclusions: exclusions, home: cacheHome)
+                                return try? FleetManagedCheckout.inspect(candidate, exclusions: exclusions, home: cacheHome,
+                                                                         measureEligible: true)
                             }
                         }
                         for _ in 0..<3 { if let candidate = next.next() { inspect(candidate) } }
@@ -1368,7 +1366,7 @@ struct FileTypeStats: Sendable {
                 let projects = split ? DeveloperCleanupReview.projectScopes(npm.scopes + remaining.scopes) : remaining
                 var measured = projects.reclaimable(on: device, caches: allCaches, exclusions: exclusions).addingGenerated(generated)
                 measured.projectsMeasured = true
-                measured.managedInventory = sized
+                measured.managedInventory = retired
                 return measured.addingWorktrees(checkedWorktrees)
             }
             do {
@@ -1438,6 +1436,7 @@ struct FileTypeStats: Sendable {
             return
         }
         freezeCleanupReview()
+        if isFindingStorageCulprits { stopCulpritInventory() }
         developerCleanupError = nil
         busy = true
         progress = "Checking what is in use…"

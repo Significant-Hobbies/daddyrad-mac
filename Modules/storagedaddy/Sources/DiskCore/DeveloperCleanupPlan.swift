@@ -36,7 +36,8 @@ public struct DeveloperCleanupPlan: Sendable {
 
     public static func prepare(root: URL, excluding exclusions: [String] = [],
                                promptAvoidanceFolders: [String] = [],
-                               home: String = FileManager.default.homeDirectoryForCurrentUser.path, quickCleanup: Bool = false) async throws -> Self {
+                               home: String = FileManager.default.homeDirectoryForCurrentUser.path, quickCleanup: Bool = false,
+                               measureLinkedWorktrees: Bool = true) async throws -> Self {
         try Task.checkCancellation()
         var scope = root.resolvingSymlinksInPath().standardizedFileURL
         while !scope.path.isEmpty && scope.path != "/" {
@@ -46,7 +47,7 @@ public struct DeveloperCleanupPlan: Sendable {
             }
             scope.deleteLastPathComponent()
         }
-        let scan = try await DiskScanner.scan(root: root, excludedFolders: exclusions,
+        let scan = try await DiskScanner.scan(root: root, parallelism: quickCleanup ? 2 : 0, excludedFolders: exclusions,
                                               promptAvoidanceFolders: promptAvoidanceFolders, developerArtifactHome: home, quickCleanup: quickCleanup)
         try Task.checkCancellation()
         if scan.nodes.isEmpty {
@@ -89,7 +90,7 @@ public struct DeveloperCleanupPlan: Sendable {
         })
 
         let idle = linked.filter { openFiles?.user(of: $0.url.path) == nil && !FleetManagedCheckout.isReserved($0.url) }
-        let measuredWorktrees = try GitWorktreeManager.measure(idle)
+        let worktrees = measureLinkedWorktrees ? try GitWorktreeManager.measure(idle) : idle
         let npxProcesses = isNpxScope && !roots.isEmpty ? try CleanupActiveUse.npxProcessSnapshot() : nil
         var partialPackages: [Int: InstalledPackageCleanup] = [:]
         var items: [Item] = []
@@ -144,7 +145,7 @@ public struct DeveloperCleanupPlan: Sendable {
                               canDeletePermanently: (quickCleanup && CleanupGuidance.isQuickBuildCache(path: url.path)) || CleanupGuidance.canDeletePermanently(path: url.path, home: home),
                               keptReason: reason, recoveryPath: partialPackages[node.id]?.recovery.path, verifiedPackages: partialPackages[node.id]?.ids.count ?? 0, device: node.device, inode: node.inode))
         }
-        return Self(idleWorktrees: measuredWorktrees, items: items.sorted {
+        return Self(idleWorktrees: worktrees, items: items.sorted {
             if ($0.keptReason == nil) != ($1.keptReason == nil) { return $0.keptReason == nil }
             if $0.allocatedBytes != $1.allocatedBytes { return $0.allocatedBytes > $1.allocatedBytes }
             return $0.path < $1.path

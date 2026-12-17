@@ -118,8 +118,10 @@ struct DeveloperCleanupReview: Sendable {
             ready.append(Item(id: id, path: candidate.url.path, allocatedBytes: candidate.allocatedBytes,
                               keptReason: nil, canDeletePermanently: true, device: candidate.device, inode: candidate.inode))
         }
+        let checked = Dictionary(uniqueKeysWithValues: worktrees.map { ($0.candidate.id, $0) })
         return Self(scopes: locations, items: ready.sorted { $0.allocatedBytes > $1.allocatedBytes }, withheld: withheld,
-                    exclusions: exclusions, checkedWorktrees: Dictionary(uniqueKeysWithValues: worktrees.map { ($0.candidate.url.path, $0) }), projectsMeasured: projectsMeasured, managedInventory: managedInventory, startupDevice: startupDevice)
+                    exclusions: exclusions, checkedWorktrees: checked, projectsMeasured: projectsMeasured,
+                    managedInventory: managedInventory.map { checked[$0.id]?.candidate ?? $0 }, startupDevice: startupDevice)
 
     }
 
@@ -197,7 +199,8 @@ struct DeveloperCleanupReview: Sendable {
     /// Each plan owns its original scan and validates only items from that scan.
     /// Treat overlapping inputs as an invalid scope so no artifact is selected twice.
     static func prepare(roots: [URL], excludedFolders: [String], promptAvoidance: [String], quickCleanup: Bool = false,
-                        home: String = FileManager.default.homeDirectoryForCurrentUser.path) async throws -> Self {
+                        home: String = FileManager.default.homeDirectoryForCurrentUser.path,
+                        measureLinkedWorktrees: Bool = true) async throws -> Self {
         let canonical = roots.map { $0.resolvingSymlinksInPath().standardizedFileURL }
         let identities = canonical.map(FolderIdentity.init)
         for (index, root) in canonical.enumerated() {
@@ -230,7 +233,7 @@ struct DeveloperCleanupReview: Sendable {
             let avoidance = promptAvoidance.filter { path != $0 && !path.hasPrefix($0 + "/") }
             do {
                 let plan = try await DeveloperCleanupPlan.prepare(root: root, excluding: excludedFolders,
-                                                                   promptAvoidanceFolders: avoidance, home: home, quickCleanup: quickCleanup)
+                    promptAvoidanceFolders: avoidance, home: home, quickCleanup: quickCleanup, measureLinkedWorktrees: measureLinkedWorktrees)
                 scopes.append(Scope(url: root, plan: plan, error: nil))
             } catch is CancellationError { throw CancellationError() }
             catch { scopes.append(Scope(url: root, plan: nil, error: error.localizedDescription)) }

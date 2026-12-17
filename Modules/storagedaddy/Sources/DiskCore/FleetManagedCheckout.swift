@@ -178,7 +178,13 @@ public enum FleetManagedCheckout {
         return try JSONDecoder().decode(Response.self, from: Data(result.output.utf8))
     }
 
-    public static func inspect(_ candidate: GitWorktreeCandidate, exclusions: [String], home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Preview {
+    public static func inspect(_ candidate: GitWorktreeCandidate, exclusions: [String],
+                               home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Preview {
+        try inspect(candidate, exclusions: exclusions, home: home, measureEligible: false)
+    }
+
+    package static func inspect(_ candidate: GitWorktreeCandidate, exclusions: [String], home: URL,
+                                measureEligible: Bool) throws -> Preview {
         guard !FolderExclusions(paths: exclusions).blocksCleanup(candidate.url) else { throw GitWorktreeError.unsafe("excluded location") }
         let result = try command(candidate, preview: true, home: home)
         guard result.id == candidate.url.lastPathComponent, result.path == candidate.url.path, result.state == "closed"
@@ -186,9 +192,11 @@ public enum FleetManagedCheckout {
         let blockers = result.blockers ?? []
         let head = result.head ?? ""
         let ignored = result.unknownIgnored ?? []
-        return Preview(candidate: candidate, head: head, blockers: blockers, ignoredPaths: ignored,
-                       eligible: result.action == "delete-worktree" && blockers.isEmpty && ignored.isEmpty
-                           && [40, 64].contains(head.count) && head.allSatisfy(\.isHexDigit))
+        let eligible = result.action == "delete-worktree" && blockers.isEmpty && ignored.isEmpty
+            && [40, 64].contains(head.count) && head.allSatisfy(\.isHexDigit)
+        let measured = measureEligible && eligible && candidate.allocatedBytes == 0
+            ? try GitWorktreeManager.measure([candidate]).first ?? candidate : candidate
+        return Preview(candidate: measured, head: head, blockers: blockers, ignoredPaths: ignored, eligible: eligible)
     }
 
     public static func remove(_ reviewed: Preview, exclusions: [String], home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
