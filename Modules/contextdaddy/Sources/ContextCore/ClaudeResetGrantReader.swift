@@ -14,6 +14,8 @@ public struct ClaudeResetGrantSummary: Decodable, Sendable, Equatable {
     public let fiveHourCount: UInt64
     public let grants: [ClaudeResetGrant]
     public let checkedAt: String
+    public var fableCount: UInt64 { grants.filter { $0.kind == "fable" }.reduce(0) { $0 + $1.count } }
+    public var totalCount: UInt64 { fullCount + fiveHourCount + fableCount }
 }
 
 enum ClaudeResetGrantError: Error, LocalizedError {
@@ -137,6 +139,8 @@ struct ClaudeResetGrantReader: Sendable {
                     let ends_at: String
                     let starts_at: String?
                     let clears: [String]
+                    let gives_back_weekly: Bool?
+                    let label: String?
                     let paused: Bool
                     let usable_now: Bool
                 }
@@ -151,6 +155,7 @@ struct ClaudeResetGrantReader: Sendable {
             throw ClaudeResetGrantError.unsupportedResponse
         }
         var grants: [ClaudeResetGrant] = []
+        var total: UInt64 = 0
         var full: UInt64 = 0
         var fiveHour: UInt64 = 0
         for grant in block.grants {
@@ -159,18 +164,23 @@ struct ClaudeResetGrantReader: Sendable {
             guard grant.starts_at == nil || start != nil else { throw ClaudeResetGrantError.unsupportedResponse }
             let kind: String
             let clears = Set(grant.clears)
-            if clears.contains("five_hour"), clears.contains("seven_day") { kind = "full" }
-            else if clears == ["five_hour"] { kind = "five-hour" }
+            // A Fable give-back also clears the session window. Its provider type
+            // can be "full", even though it does not clear all weekly usage.
+            if grant.gives_back_weekly == true, grant.label?.localizedCaseInsensitiveContains("Fable") == true {
+                kind = "fable"
+            } else if clears.contains("five_hour"), clears.contains("seven_day") { kind = "full" }
+            else if clears == ["five_hour"], grant.gives_back_weekly != true { kind = "five-hour" }
             else { throw ClaudeResetGrantError.unsupportedResponse }
             guard end > now, grant.resets_left > 0 else { continue }
-            let sum = (kind == "full" ? full : fiveHour).addingReportingOverflow(grant.resets_left)
+            let sum = total.addingReportingOverflow(grant.resets_left)
             guard !sum.overflow else { throw ClaudeResetGrantError.unsupportedResponse }
-            if kind == "full" { full = sum.partialValue } else { fiveHour = sum.partialValue }
+            total = sum.partialValue
+            if kind == "full" { full += grant.resets_left }
+            if kind == "five-hour" { fiveHour += grant.resets_left }
             grants.append(ClaudeResetGrant(kind: kind, count: grant.resets_left,
                                           expiresAtUnix: Int64(end.timeIntervalSince1970), paused: grant.paused,
                                           usableNow: grant.usable_now && (start == nil || start! <= now)))
         }
-        guard !full.addingReportingOverflow(fiveHour).overflow else { throw ClaudeResetGrantError.unsupportedResponse }
         grants.sort { ($0.kind, $0.expiresAtUnix) < ($1.kind, $1.expiresAtUnix) }
         return ClaudeResetGrantSummary(fullCount: full, fiveHourCount: fiveHour, grants: grants,
                                        checkedAt: ISO8601DateFormatter().string(from: now))
@@ -204,7 +214,7 @@ struct ClaudeResetGrantReader: Sendable {
         let summary = try? parse(data, now: now)
         return ProviderQuotaStatus(provider: "claude", status: "ready", source: "Claude OAuth usage (CLI display unavailable)",
                                    checkedAt: ISO8601DateFormatter().string(from: now), plan: nil, windows: windows, credits: nil,
-                                   resetCredits: nil, latestReportedResetCreditExpiryUnix: nil,
+                                   resetCredits: summary?.totalCount, latestReportedResetCreditExpiryUnix: nil,
                                    resetCreditDetailsCount: nil, resetCreditsWithoutExpiryCount: nil,
                                    claudeResetGrants: summary,
                                    resetGrantError: summary == nil ? ClaudeResetGrantError.unsupportedResponse.errorDescription : nil,
@@ -215,14 +225,18 @@ struct ClaudeResetGrantReader: Sendable {
         guard let cli else { return remote }
         // The terminal can show placeholder percentages before its request
         // completes. Keep API windows and grants from one authoritative read.
+        let models = cli.windows.filter { window in
+            window.id.hasPrefix("weekly_model_") && !remote.windows.contains { $0.id == window.id }
+        }
+        let modelSource = models.isEmpty ? "" : ", model limits"
         let cliDetails = remote.claudeResetGrants == nil && cli.resetCredits != nil
             ? "plan, paid credits and reset count" : "plan and paid credits"
         return ProviderQuotaStatus(provider: "claude", status: "ready",
                                    source: remote.claudeResetGrants == nil
-                                       ? "Claude OAuth usage · windows; Claude Code /usage · \(cliDetails)"
-                                       : "Claude OAuth usage · windows and resets; Claude Code /usage · \(cliDetails)",
-                                   checkedAt: remote.checkedAt, plan: cli.plan, windows: remote.windows, credits: cli.credits,
-                                   resetCredits: remote.claudeResetGrants.map { $0.fullCount + $0.fiveHourCount } ?? cli.resetCredits,
+                                       ? "Claude OAuth usage · windows; Claude Code /usage · \(cliDetails)\(modelSource)"
+                                       : "Claude OAuth usage · windows and resets; Claude Code /usage · \(cliDetails)\(modelSource)",
+                                   checkedAt: remote.checkedAt, plan: cli.plan, windows: remote.windows + models, credits: cli.credits,
+                                   resetCredits: remote.claudeResetGrants?.totalCount ?? cli.resetCredits,
                                    latestReportedResetCreditExpiryUnix: nil, resetCreditDetailsCount: nil,
                                    resetCreditsWithoutExpiryCount: nil, claudeResetGrants: remote.claudeResetGrants,
                                    resetGrantError: remote.resetGrantError, message: nil)

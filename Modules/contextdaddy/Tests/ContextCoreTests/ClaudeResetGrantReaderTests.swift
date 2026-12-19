@@ -25,6 +25,24 @@ struct ClaudeResetGrantReaderTests {
         #expect(!String(describing: summary).contains("private-account"))
     }
 
+    @Test func fableGiveBackIsNeitherAFullNorASessionReset() throws {
+        let fable = grant(clears: #"["five_hour","seven_day_overage_included"]"#)
+            .replacingOccurrences(of: "{", with: #"{"type":"full","label":"One Fable reset","gives_back_weekly":true,"#)
+        let summary = try parse([grant(), grant("3", clears: #"["five_hour"]"#), fable, fable])
+        #expect(summary.fullCount == 1)
+        #expect(summary.fiveHourCount == 3)
+        #expect(summary.fableCount == 2)
+        #expect(summary.totalCount == 6)
+        #expect(summary.grants.filter { $0.kind == "fable" }.map(\.expiresAtUnix) == [1918915200, 1918915200])
+        let cli = try ProviderQuotaParser.claude("Current session\n0% used\nResets soon\nCurrent week (all models)\n0% used\nResets later\nCurrent week (Fable)\n30% used\nResets Friday")
+        let data = Data(#"{"five_hour":{"utilization":20},"seven_day":{"utilization":60},"cedar_ember":{"eligible":true,"grants":[\#(fable)]}}"#.utf8)
+        let remote = try ClaudeResetGrantReader.quotaStatus(data, now: now)
+        let merged = ClaudeResetGrantReader.mergingCLIDetails(cli, into: remote)
+        #expect(merged.resetCredits == 1)
+        #expect(merged.windows.map(\.remainingPercent) == [80, 40, 70])
+        #expect(merged.windows.last?.resetDescription == "Friday")
+    }
+
     @Test func confirmedEmptyAndDepletedAreZeroButIneligibleIsUnknown() throws {
         #expect(try parse([]).fullCount == 0)
         #expect(try parse([]).fiveHourCount == 0)
