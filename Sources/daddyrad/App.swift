@@ -268,8 +268,8 @@ struct DaddyradApp: App {
                     DispatchQueue.main.async { NotificationCenter.default.post(name: .findWorkspaceTool, object: nil) }
                 }.keyboardShortcut("k", modifiers: .command)
                 Divider()
-                ForEach(Workspace.allCases) { workspace in
-                    Button(workspace.rawValue) { navigate(workspace.tools[0]) }
+                ForEach(MacTask.daily) { task in
+                    Button(task.rawValue) { navigate(task.start) }
                 }
                 Divider()
                 Button("System widget") { sessions.storage.showWidget() }
@@ -316,14 +316,10 @@ struct Shell: View {
     @State private var explanation: CodexWorkspaceExplanation?
 
     var body: some View {
-        VStack(spacing: 0) {
-            WorkspaceBar(nav: nav, findingTool: $findingTool)
-            Rectangle().fill(Journal.rule).frame(height: 1)
+        GeometryReader { bounds in
             HStack(spacing: 0) {
-                if nav.selected.workspace.tools.count > 1 && nav.selected.key != "usage" {
-                    WorkspaceIndex(nav: nav)
-                    Rectangle().fill(Journal.rule).frame(width: 1)
-                }
+                TaskSidebar(nav: nav, findingTool: $findingTool, showUsageHero: bounds.size.width >= 1229)
+                Rectangle().fill(Journal.rule).frame(width: 1)
                 workspaceContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
@@ -332,8 +328,8 @@ struct Shell: View {
         .background(Journal.paper)
         .onReceive(NotificationCenter.default.publisher(for: .findWorkspaceTool)) { _ in findingTool = true }
         .sheet(isPresented: $findingTool, onDismiss: { nav.query = "" }) {
-            WorkspaceSidebar(nav: nav) { findingTool = false }
-                .frame(width: 440, height: 550)
+            ToolFinder(nav: nav) { findingTool = false }
+                .frame(width: 540, height: 560)
                 .preferredColorScheme(.dark)
         }
         .sheet(item: $explanation) { $0.sheet() }

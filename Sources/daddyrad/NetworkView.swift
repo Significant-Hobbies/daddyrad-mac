@@ -40,7 +40,7 @@ struct NetworkView: View {
                         }
                     }
                     Spacer()
-                    JournalArt(scene: .kite).frame(width: 305, height: 172)
+                    JournalArt(scene: .kite).frame(minWidth: 180, maxWidth: 305, minHeight: 172, maxHeight: 172)
                 }
 
                 if let reading = latest {

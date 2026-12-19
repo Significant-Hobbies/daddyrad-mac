@@ -37,17 +37,12 @@ final class NavigationTests: XCTestCase {
     }
 
     func testEveryDestinationCanBeOpenedThroughItsWorkspaceEvenWhenKeysOverlap() throws {
-        let suite = "daddyrad.navigation." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let nav = Navigation(defaults: defaults)
+        let nav = Navigation()
         XCTAssertEqual(nav.selected, .home)
         for item in Workspace.allCases.flatMap(\.tools) {
-            nav.expanded = []
             nav.query = "search"
             nav.open(item.workspace, item.key)
             XCTAssertEqual(nav.selected, item)
-            XCTAssertEqual(nav.expanded, [item.workspace])
             XCTAssertTrue(nav.query.isEmpty)
         }
         let previous = nav.selected
@@ -65,15 +60,18 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(nav.selected, .home)
     }
 
-    func testSidebarDisclosureSurvivesRelaunch() throws {
-        let suite = "daddyrad.navigation." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let nav = Navigation(defaults: defaults)
-        nav.toggle(.browser)
-        nav.toggle(.overview)
-        XCTAssertEqual(Navigation(defaults: defaults).expanded, [.browser])
-        nav.toggle(.browser)
-        XCTAssertTrue(Navigation(defaults: defaults).expanded.isEmpty)
+    func testTaskCatalogKeepsSpecialistsOutOfEverydayNavigation() {
+        let routes = TaskTool.catalog + TaskTool.specialist
+        XCTAssertEqual(Set(routes.map(\.id)).count, routes.count)
+        XCTAssertEqual(Set(Workspace.allCases.flatMap(\.tools).map(\.id)).subtracting(routes.map(\.id)),
+                       ["Performance/traces", "Performance/configuration"])
+        XCTAssertEqual(TaskTool.results("").map(\.task), [.home, .clean, .files, .performance, .network, .agents, .browser])
+        XCTAssertEqual(TaskTool.results("agent access").first?.task, .settings)
+        XCTAssertEqual(TaskTool.results("traces").first?.destination.key, "diagnose")
+        XCTAssertEqual(TaskTool.results("Git worktrees").first?.destination.key, "worktrees")
+        XCTAssertEqual(TaskTool.results("network ports").first?.task, .network)
+        XCTAssertEqual(TaskTool.results("usage").first(where: { $0.task == .agents })?.destination.key, "usage")
+        XCTAssertEqual(TaskTool.results("  ").count, 7)
+        XCTAssertTrue(TaskTool.results("nonsense").isEmpty)
     }
 }

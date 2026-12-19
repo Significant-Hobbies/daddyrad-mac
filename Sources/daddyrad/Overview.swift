@@ -21,6 +21,9 @@ struct MacOverview: View {
         GeometryReader { bounds in
             let wide = bounds.size.width >= 1020
             let inset: CGFloat = wide ? 56 : 32
+            let stacked = bounds.size.width < 930
+            let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+                                 : AnyLayout(HStackLayout(alignment: .top, spacing: wide ? 34 : 20))
             ScrollView {
                 VStack(alignment: .leading, spacing: 25) {
                     HStack(spacing: 8) {
@@ -40,11 +43,11 @@ struct MacOverview: View {
                                 Text(readingCapacityStatus).foregroundStyle(Journal.muted)
                             }
                             HStack(spacing: 20) {
-                                Button(storage.cleanupCandidates.isEmpty ? "Review storage  →" : "Review cleanup findings  →") {
+                                Button(storage.cleanupCandidates.isEmpty ? "Free up space  →" : "Review cleanup  →") {
                                     sessions.nav.open(.storage, "cleanup")
                                     if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
                                 }.buttonStyle(PrimaryActionStyle())
-                                Button("Find resource culprits") { sessions.nav.open(.performance, "culprits") }
+                                Button("Check performance") { sessions.nav.open(.performance, "culprits") }
                                     .buttonStyle(.plain).foregroundStyle(Journal.muted).fontWeight(.semibold)
                             }.padding(.top, 8)
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -60,7 +63,7 @@ struct MacOverview: View {
                         Text("Observed change in free space: " + format(change)).font(.headline)
                     }
                     Divider()
-                    HStack(alignment: .top, spacing: wide ? 34 : 20) {
+                    layout {
                         VStack(alignment: .leading, spacing: 24) {
                             PerformanceActivityOverview(session: sessions.performance, diskUsage: capacity.flatMap {
                                 $0.totalBytes > 0 ? 1 - Double($0.freeBytes) / Double($0.totalBytes) : nil
@@ -76,7 +79,7 @@ struct MacOverview: View {
                                     }
                                 }
                             }.font(.callout).buttonStyle(.plain).foregroundStyle(Journal.green)
-                        }.frame(width: min(490, bounds.size.width * 0.37))
+                        }.frame(width: stacked ? nil : min(490, bounds.size.width * 0.37))
                         Divider()
                         PerformanceCulpritOverview(session: sessions.performance)
                             .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -1,5 +1,4 @@
 import SwiftUI
-import SaaSMakerUI
 
 enum Workspace: String, CaseIterable, Identifiable {
     case overview = "Overview", storage = "Storage", performance = "Performance", network = "Network", agents = "Agents", browser = "Browser"
@@ -24,17 +23,6 @@ enum Workspace: String, CaseIterable, Identifiable {
         case .network: Color(red: 0.36, green: 0.78, blue: 0.83)
         case .agents: Color(red: 0.42, green: 0.79, blue: 0.62)
         case .browser: Color(red: 0.74, green: 0.66, blue: 0.98)
-        }
-    }
-
-    var shortcuts: Set<String> {
-        switch self {
-        case .overview: ["overview"]
-        case .storage: ["cleanup", "worktrees", "explore"]
-        case .performance: ["culprits", "diagnose", "processes"]
-        case .network: ["wifi"]
-        case .agents: ["usage", "skills", "memory", "projects"]
-        case .browser: ["attention", "history", "tabs", "blocking"]
         }
     }
 
@@ -81,21 +69,8 @@ struct Destination: Identifiable, Hashable {
 @MainActor final class Navigation: ObservableObject {
     @Published var selected: Destination = .home
     @Published var query = ""
-    @Published var expanded: Set<Workspace> = [.overview]
-    private let defaults: UserDefaults
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        if let names = defaults.stringArray(forKey: "expandedWorkspaces") {
-            expanded = Set(names.compactMap(Workspace.init(rawValue:)))
-        }
-    }
-    func toggle(_ workspace: Workspace) {
-        if expanded.contains(workspace) { expanded.remove(workspace) } else { expanded.insert(workspace) }
-        defaults.set(expanded.map(\.rawValue), forKey: "expandedWorkspaces")
-    }
     func open(_ item: Destination) {
         query = ""
-        expanded.insert(item.workspace)
         selected = item
     }
     func open(_ workspace: Workspace, _ key: String) {
@@ -105,151 +80,6 @@ struct Destination: Identifiable, Hashable {
         default:
             if let item = workspace.tools.first(where: { $0.key == key }) { open(item) }
         }
-    }
-}
-
-struct WorkspaceSidebar: View {
-    @ObservedObject var nav: Navigation
-    let close: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var searchFocused: Bool
-    private static let mascot = Bundle.module.url(forResource: "FieldDoctor", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
-    private static let palette: SMPalette = {
-        var palette = SMPalette.ink.dark.brand(Color(red: 0.97, green: 0.72, blue: 0.25), foreground: .black)
-        palette.surface = Color(white: 0.14)
-        palette.mutedForeground = Color(white: 0.75)
-        return palette
-    }()
-    @State private var browsingTools = false
-    @State private var hovered: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                if let mascot = Self.mascot {
-                    Image(nsImage: mascot).resizable().scaledToFit()
-                        .frame(width: 34, height: 34).accessibilityHidden(true)
-                }
-                Text("Find a tool").font(Journal.heading(23))
-                Spacer()
-                Button("Done", action: close).keyboardShortcut(.cancelAction)
-            }.padding(.top, 16).padding(.bottom, 18)
-            SMSearchField("Find a tool…", text: $nav.query, focus: $searchFocused, accessibilityLabel: "Find a tool") {
-                guard !nav.query.isEmpty, let first = Workspace.allCases.flatMap(\.tools).first(where: matches) else { return }
-                select(first)
-                searchFocused = false
-            }
-            .onAppear { searchFocused = true }
-            .padding(.bottom, 16)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Workspace.allCases) { workspace in
-                        let tools = workspace.tools.filter(matches)
-                        if !tools.isEmpty { section(workspace, tools: tools) }
-                    }
-                    if !Workspace.allCases.flatMap(\.tools).contains(where: matches) {
-                        Text("No matching tools").foregroundStyle(.secondary).padding(8)
-                    }
-                }.padding(.bottom, 16)
-            }
-            Divider()
-            Button("Browse all tools", systemImage: "square.grid.2x2") { browsingTools = true }
-                .buttonStyle(.plain).padding(.vertical, 12)
-                .sheet(isPresented: $browsingTools) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack {
-                            Text("All tools").font(.title2.bold())
-                            Spacer()
-                            Button("Done") { browsingTools = false }.keyboardShortcut(.cancelAction)
-                        }
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 20) {
-                                ForEach(Workspace.allCases) { workspace in
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Label(workspace.rawValue, systemImage: workspace.symbol).font(.headline)
-                                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), alignment: .leading) {
-                                            ForEach(workspace.tools) { tool in
-                                                SMSidebarTool(tool.title, selected: nav.selected == tool) {
-                                                    browsingTools = false
-                                                    select(tool)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }.padding(20).frame(width: 540, height: 470)
-                        .preferredColorScheme(.dark)
-                }
-        }.padding(.horizontal, 14).background(Color(white: 0.10))
-            .environment(\.smPalette, Self.palette)
-    }
-
-    private func select(_ tool: Destination) {
-        nav.open(tool)
-        close()
-    }
-
-    private func matches(_ item: Destination) -> Bool {
-        let searchable = [item.title, item.key, item.workspace.rawValue].joined(separator: " ")
-        return nav.query.isEmpty || searchable.localizedCaseInsensitiveContains(nav.query)
-    }
-
-    private func section(_ workspace: Workspace, tools: [Destination]) -> some View {
-        let direct = workspace.tools.count == 1
-        let selected = direct && nav.selected.workspace == workspace
-        let open = !direct && (nav.expanded.contains(workspace) || !nav.query.isEmpty)
-        return VStack(alignment: .leading, spacing: 3) {
-            Button {
-                if direct, let destination = workspace.tools.first { select(destination) }
-                else {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                        nav.query = ""
-                        nav.toggle(workspace)
-                    }
-                }
-            } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: workspace.symbol)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(workspace.tint)
-                        .frame(width: 25, height: 25)
-                        .background(workspace.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-                    Text(workspace.rawValue).font(.system(size: 13, weight: .semibold))
-                    Spacer(minLength: 2)
-                    if !direct {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
-                            .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
-                    }
-                }.padding(.horizontal, 6).frame(height: 36).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .background(fill(workspace.rawValue, selected: selected), in: RoundedRectangle(cornerRadius: 6))
-                .onHover { track($0, id: workspace.rawValue) }
-                .accessibilityHint(workspace == .network ? "Open Wi-Fi signal monitor" : "")
-                .accessibilityValue(direct ? "" : open ? "Expanded" : "Collapsed")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            if open {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }) { item in
-                        SMSidebarTool(item.title, selected: nav.selected == item) { select(item) }
-                    }
-                }
-                .environment(\.smPalette, Self.palette.brand(workspace.tint, foreground: .black))
-                .padding(.leading, 33)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(workspace.tint.opacity(0.28)).frame(width: 1).padding(.leading, 18)
-                }.padding(.bottom, 5)
-            }
-        }
-    }
-
-    private func fill(_ id: String, selected: Bool) -> Color {
-        .white.opacity(selected ? 0.10 : hovered == id ? 0.055 : 0)
-    }
-
-    private func track(_ inside: Bool, id: String) {
-        if inside { hovered = id } else if hovered == id { hovered = nil }
     }
 }
 

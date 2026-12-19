@@ -32,12 +32,12 @@ struct CulpritScanStatus: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(openResults == nil ? "Searching for space" : "Quick Cleanup is scanning")
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: 17, weight: .semibold))
                 Text(stopping ? "Stopping scan…" : stage.detail)
-                    .font(.caption)
-                    .foregroundStyle(Tints.secondaryText)
+                    .font(.system(size: 15))
+                    .foregroundStyle(AppColors.ink.opacity(0.85))
                     .monospacedDigit()
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Group {
                     if case let .worktrees(checked, total) = stage, !stopping {
                         ProgressView(value: Double(checked), total: Double(total))
