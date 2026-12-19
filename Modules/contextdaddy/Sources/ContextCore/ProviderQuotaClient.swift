@@ -392,6 +392,7 @@ enum ProviderQuotaParser {
         return ProviderQuotaStatus(provider: "codex", status: "ready", source: "codex app-server account/rateLimits/read",
                                    checkedAt: timestamp(), plan: plan, windows: windows,
                                    credits: credits, resetCredits: reset?.uint64Value,
+                                   reportedResetExpiriesUnix: expiries?.sorted(),
                                    earliestReportedResetCreditExpiryUnix: expiries?.min(),
                                    latestReportedResetCreditExpiryUnix: expiries?.max(),
                                    resetCreditDetailsCount: availableDetails.map { UInt64($0.count) },

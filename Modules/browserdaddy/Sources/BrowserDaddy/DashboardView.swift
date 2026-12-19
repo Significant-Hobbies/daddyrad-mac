@@ -19,9 +19,9 @@ struct DashboardView: View {
                 BrowserPageHeader(title: "Browsing archive", subtitle: "The patterns behind your regular browsing.", icon: "chart.bar.xaxis")
                     FilterBar()
                     verdict(r)
+                    timeline(r)
                     changedLately(r)
                     spotCheck(r)
-                    timeline(r)
                     trends(r)
                     categories(r)
                     topics(r)
@@ -52,20 +52,24 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 22) {
             Label(rangeText(r), systemImage: "archivebox")
                 .font(.caption).foregroundStyle(BrowserTheme.secondaryInk)
-            HStack(alignment: .top, spacing: 32) {
-                archiveMetric(r.totalVisits.formatted(), label: "Visits archived")
-                archiveMetric(r.uniqueURLs.formatted(), label: "Unique pages")
-                archiveMetric(r.uniqueDomains.formatted(), label: "Domains")
-            }
+            HStack(alignment: .top, spacing: 18) {
+                archiveMetric(r.totalVisits.formatted(), label: "Visits archived", color: BrowserTheme.mintInk)
+                Divider()
+                archiveMetric(r.uniqueURLs.formatted(), label: "Unique pages", color: BrowserTheme.cyan)
+                Divider()
+                archiveMetric(r.uniqueDomains.formatted(), label: "Domains", color: BrowserTheme.amber)
+            }.fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 20)
+        .padding(20)
+        .background(BrowserTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(BrowserTheme.divider))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func archiveMetric(_ value: String, label: String) -> some View {
+    private func archiveMetric(_ value: String, label: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(value).font(.custom(BrowserTheme.palette.sansFont, size: 29).weight(.semibold))
-                .tracking(-0.7).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(color).tracking(-0.7).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             Text(label).font(.caption).foregroundStyle(BrowserTheme.secondaryInk)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

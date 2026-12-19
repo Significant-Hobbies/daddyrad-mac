@@ -50,9 +50,11 @@ struct PluginInventoryView: View {
                         if let failure { Text(failure).foregroundStyle(DaddyTheme.coral) }
                         if let notice { Text(notice).foregroundStyle(DaddyTheme.mint).font(.callout) }
                         filters
-                        if matches.isEmpty && !loading {
-                            ContentUnavailableView(owner == .cursor || owner == .devin || owner == .grok ? "Plugin inventory unavailable" : "No plugins found for this view", systemImage: "puzzlepiece.extension",
+                        if matches.isEmpty {
+                            if !loading {
+                                ContentUnavailableView(owner == .cursor || owner == .devin || owner == .grok ? "Plugin inventory unavailable" : "No plugins found for this view", systemImage: "puzzlepiece.extension",
                                 description: Text(owner == .cursor || owner == .devin || owner == .grok ? "This agent’s plugin inventory is not supported yet. This is not evidence that it has no plugins." : "Try another search or inspect scan coverage below."))
+                            }
                         } else if width >= 1050 {
                             HStack(alignment: .top, spacing: 20) {
                                 ledger.frame(width: width - 390)

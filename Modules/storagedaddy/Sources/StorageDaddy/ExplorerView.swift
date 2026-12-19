@@ -313,21 +313,30 @@ struct ExplorerView: View {
 
     @ViewBuilder private var emptyState: some View {
         if let destination = scanDestination {
-            ContentUnavailableView {
-                Label(worktreesOnly ? "Git worktrees" : destination.title, systemImage: destination.icon)
-            } description: {
-                Text(scanPrompt(for: destination))
-            } actions: {
-                HStack {
-                    Button("Choose folder…") { m.chooseFolder(destination: destination) }
-                        .buttonStyle(SMMacButtonStyle(.primary))
-                    Menu("Other locations") {
-                        Button("Scan Home Folder") { m.start(FileManager.default.homeDirectoryForCurrentUser, destination: destination) }
-                        Button("Scan a Disk…") { choosingDisk = true }
-                        Button("Scan user caches") { m.scanUserCaches(destination: destination) }
-                    }.menuStyle(.borderlessButton).fixedSize()
+            VStack(alignment: .leading, spacing: 20) {
+                SMWorkspaceHeader(worktreesOnly ? "Git worktrees" : destination.title) { EmptyView() }
+                VStack(alignment: .leading, spacing: 18) {
+                    Label("Choose a scan location", systemImage: destination.icon)
+                        .font(.title2.weight(.semibold)).foregroundStyle(AppColors.ink)
+                    Text(scanPrompt(for: destination))
+                        .font(.body).foregroundStyle(Tints.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 16) {
+                        Button("Choose folder…") { m.chooseFolder(destination: destination) }
+                            .buttonStyle(SMMacButtonStyle(.primary))
+                        Menu("Other locations") {
+                            Button("Scan Home Folder") { m.start(FileManager.default.homeDirectoryForCurrentUser, destination: destination) }
+                            Button("Scan a Disk…") { choosingDisk = true }
+                            Button("Scan user caches") { m.scanUserCaches(destination: destination) }
+                        }.menuStyle(.borderlessButton).fixedSize()
+                    }
                 }
-            }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(24)
+                .background(Tints.mint.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Tints.secondaryText.opacity(0.2)))
+                Spacer()
+            }.padding(28)
         } else {
             scanWelcome
         }

@@ -51,7 +51,7 @@ struct DailyStackedBars: View {
                                 }
                             }
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: 42)
                         .opacity(hoverDay == nil || hoverDay == i ? 1 : 0.45)
                         .overlay(alignment: .bottom) {
                             if hoverDay == i {
@@ -60,6 +60,7 @@ struct DailyStackedBars: View {
                                     .frame(height: height)
                             }
                         }
+                        .frame(maxWidth: .infinity)
                     }
                 }
                 .frame(height: height)
