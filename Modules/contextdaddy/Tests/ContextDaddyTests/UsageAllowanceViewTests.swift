@@ -52,6 +52,8 @@ struct UsageAllowanceViewTests {
         for provider in ["codex", "claude", "grok"] { model.quotaReceipts[provider] = receipt }
         #expect(UsageAllowanceView.creditText(receipt.providers[2]) == 12.5.formatted(.currency(code: "USD")))
         #expect(UsageAllowanceView.windowKind(receipt.providers[0].windows[1]) == "weekly")
+        #expect(UsageAllowanceView.visibleWindows(receipt.providers[1]).map(\.id) == ["weekly", "current"])
+        #expect(UsageAllowanceView.visibleWindows(receipt.providers[0]).map(\.id) == ["codex.secondary"])
         for width in [960, 1180, 1440] {
             try render(model, width: width, height: 900, to: directory.appendingPathComponent("comparison-\(width).png"))
         }

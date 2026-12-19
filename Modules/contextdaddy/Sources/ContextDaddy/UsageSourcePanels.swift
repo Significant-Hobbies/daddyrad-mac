@@ -83,6 +83,7 @@ struct UsageAllowanceView: View {
                         Panel { providerReading(provider) }
                     }
                 }
+                if providers.contains("claude") { ClaudeHoursView() }
                 ForEach(unread, id: \.self) { unreadRow($0) }
                 DisclosureGroup(isExpanded: $preferencesOpen) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -156,7 +157,6 @@ struct UsageAllowanceView: View {
     private func allowanceLine(_ status: ProviderQuotaStatus, window: ProviderQuotaWindow) -> some View {
         let provider = status.provider
         let open = expandedProviders.contains(provider)
-        let tint = health(window.remainingPercent).1
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 26) {
                 VStack(alignment: .leading, spacing: 7) {
@@ -168,18 +168,26 @@ struct UsageAllowanceView: View {
                     }
                 }.frame(width: 130, alignment: .leading)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("\(Int(window.remainingPercent.rounded()))% \(Self.windowName(window)) left")
-                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(tint)
-                    GeometryReader { proxy in
-                        Capsule().fill(DaddyTheme.line).overlay(alignment: .leading) {
-                            Capsule().fill(tint).frame(width: proxy.size.width * min(100, max(0, window.remainingPercent)) / 100)
+                    ForEach(Self.visibleWindows(status), id: \.id) { current in
+                        let color = health(current.remainingPercent).1
+                        Text("\(Self.windowName(current).capitalized) · \(Int(current.remainingPercent.rounded()))% left")
+                            .font(.system(size: 17, weight: .semibold)).foregroundStyle(color)
+                        GeometryReader { proxy in
+                            Capsule().fill(DaddyTheme.line).overlay(alignment: .leading) {
+                                Capsule().fill(color).frame(width: proxy.size.width * min(100, max(0, current.remainingPercent)) / 100)
+                            }
+                        }.frame(height: 8)
+                        if current.id != window.id {
+                            Text(Self.windowResetText(current) ?? "Reset time not reported")
+                                .font(.system(size: 14)).foregroundStyle(DaddyTheme.muted)
+                        } else if let pace = paceLabel(current) {
+                            Text(pace).font(.caption).foregroundStyle(DaddyTheme.muted)
                         }
-                    }.frame(height: 8)
-                    if let pace = paceLabel(window) { Text(pace).font(.caption).foregroundStyle(DaddyTheme.muted) }
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 balance(status).frame(width: 198, alignment: .leading)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(Self.windowResetText(window) ?? "Reset time not reported")
+                    Text((Self.visibleWindows(status).count > 1 ? "Weekly · " : "") + (Self.windowResetText(window) ?? "Reset time not reported"))
                         .font(.system(size: 15, weight: .medium))
                     TimelineView(.everyMinute) { tick in
                         Text(Self.freshnessText(status, now: tick.date)).font(.caption).foregroundStyle(DaddyTheme.muted)
@@ -194,7 +202,7 @@ struct UsageAllowanceView: View {
                 Text("Latest check failed. Showing the saved reading. \(error)").foregroundStyle(DaddyTheme.amber)
             }
             if open {
-                details(status)
+                details(status, shown: Self.visibleWindows(status))
                 readingDetails(provider)
             }
         }.padding(.vertical, 8)
@@ -315,7 +323,7 @@ struct UsageAllowanceView: View {
                     focal(ready)
                     balance(ready)
                 }
-                details(ready)
+                details(ready, shown: [Self.focalWindow(ready)].compactMap { $0 })
             } else {
                 Text(status?.message ?? "The provider did not return an allowance reading.")
                     .font(.callout).foregroundStyle(DaddyTheme.muted)
@@ -393,10 +401,17 @@ struct UsageAllowanceView: View {
         }
     }
 
-    private func details(_ status: ProviderQuotaStatus) -> some View {
-        let focalID = Self.focalWindow(status)?.id
+    static func visibleWindows(_ status: ProviderQuotaStatus) -> [ProviderQuotaWindow] {
+        guard let primary = focalWindow(status) else { return [] }
+        guard status.provider == "claude", windowKind(primary) == "weekly",
+              let short = status.windows.first(where: { windowKind($0) == "short" }) else { return [primary] }
+        return [primary, short]
+    }
+
+    private func details(_ status: ProviderQuotaStatus, shown: [ProviderQuotaWindow]) -> some View {
+        let visible = Set(shown.map(\.id))
         return VStack(alignment: .leading, spacing: 11) {
-            ForEach(status.windows.filter { $0.id != focalID }, id: \.id) { window in
+            ForEach(status.windows.filter { !visible.contains($0.id) }, id: \.id) { window in
                 detailRow(Self.windowName(window)) {
                     Text("\(Int(window.remainingPercent.rounded()))% left")
                         .foregroundStyle(health(window.remainingPercent).1).monospacedDigit()
