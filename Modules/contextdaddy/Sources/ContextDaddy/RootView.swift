@@ -163,7 +163,7 @@ struct ScreenHeader: View {
             if hero {
                 ContextHeroArt().frame(width: 174, height: 96)
             } else {
-                ContextDoodleArt(topic: art).frame(width: 88, height: 88)
+                ContextDoodleArt(topic: art).frame(width: 72, height: 72)
             }
         }
     }
@@ -177,10 +177,10 @@ struct ScreenHeader: View {
     }
 
     private func headerText(size: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             if !eyebrow.isEmpty {
-                Text(eyebrow.uppercased()).font(DaddyTheme.type(10, .medium))
-                    .tracking(1.2).foregroundStyle(DaddyTheme.mint)
+                Text(eyebrow).font(DaddyTheme.type(12, .semibold))
+                    .foregroundStyle(DaddyTheme.mint)
             }
             Text(title.prefix(1).uppercased() + title.dropFirst())
                 .font(DaddyTheme.heading(size)).tracking(-0.7)

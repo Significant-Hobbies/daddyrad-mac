@@ -379,6 +379,7 @@ public struct ProviderQuotaStatus: Decodable, Sendable {
     public let windows: [ProviderQuotaWindow]
     public let credits: ProviderCreditBalance?
     public let resetCredits: UInt64?
+    public var reportedResetExpiriesUnix: [Int64]? = nil
     public var earliestReportedResetCreditExpiryUnix: Int64? = nil
     /// Only the expiry dates returned in the optional credit-detail list are known.
     /// The provider may return fewer details than its available count.
@@ -394,6 +395,7 @@ public struct ProviderQuotaStatus: Decodable, Sendable {
         case provider, status, source, plan, windows, credits, message
         case checkedAt = "checked_at"
         case resetCredits = "reset_credits"
+        case reportedResetExpiriesUnix = "reported_reset_expiries_unix"
         case earliestReportedResetCreditExpiryUnix = "earliest_reported_reset_credit_expiry_unix"
         case latestReportedResetCreditExpiryUnix = "latest_reported_reset_credit_expiry_unix"
         case resetCreditDetailsCount = "reset_credit_details_count"

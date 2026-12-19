@@ -46,29 +46,16 @@ struct FocusDeskView: View {
         )
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: compact ? 22 : 30) {
-                ScreenHeader(
-                    eyebrow: "",
-                    title: "Usage",
-                    subtitle: "Know what’s left. See what your agents used locally, with each source kept distinct.",
-                    art: .telemetry,
-                    hero: !compact,
-                    compact: compact
-                )
-
-                VStack(alignment: .leading, spacing: 10) {
-                    if let onExplain {
-                        Button("Explain agent usage", systemImage: "sparkle") {
-                            let reading = if let dashboard, dashboard.sessionCount > 0 {
-                                "\(dashboard.sessionCount.formatted()) indexed local sessions in this view. Check the displayed provider allowances for remaining usage."
-                            } else {
-                                "No session detail is available in this view. Provider allowances are checked separately."
-                            }
-                            onExplain(reading)
+                UsageAllowanceView(stacked: narrowFilters, sideBySide: pageSize.width >= 680,
+                                   showsSidebar: pageSize.width >= 960, explain: onExplain.map { explain in
+                    {
+                        if let dashboard, dashboard.sessionCount > 0 {
+                            explain("\(dashboard.sessionCount.formatted()) indexed local sessions in this view. Check the displayed provider allowances for remaining usage.")
+                        } else {
+                            explain("No session detail is available in this view. Provider allowances are checked separately.")
                         }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    UsageAllowanceView(stacked: narrowFilters, sideBySide: pageSize.width >= 680)
-                }
+                })
                 UnifiedUsageHistoryView()
 
                 Button {

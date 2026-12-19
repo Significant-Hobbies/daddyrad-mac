@@ -35,13 +35,18 @@ struct NetworkView: View {
                 }
 
                 if let reading = latest {
-                    connectionHeader(reading)
                     let traffic = reading.traffic(since: history.dropLast().last)
-                    HStack(spacing: 16) {
-                        speed("Wi-Fi link speed", reading.transmitMbps)
-                        speed("Download now", traffic?.down)
-                        speed("Upload now", traffic?.up)
-                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        connectionHeader(reading)
+                        Divider()
+                        HStack(spacing: 18) {
+                            speed("Wi-Fi link speed", reading.transmitMbps, color: .primary)
+                            Divider()
+                            speed("Download now", traffic?.down, color: Workspace.agents.tint)
+                            Divider()
+                            speed("Upload now", traffic?.up, color: Workspace.storage.tint)
+                        }.fixedSize(horizontal: false, vertical: true)
+                    }.padding(18).macPanel()
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Internet speed").font(.headline)
@@ -152,16 +157,15 @@ struct NetworkView: View {
             }.font(.caption).foregroundStyle(.secondary)
         }
         .padding(18)
-        .background(Color(white: 0.115), in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(white: 0.22)) }
+        .macPanel()
     }
 
-    private func speed(_ title: String, _ rate: Double?) -> some View {
+    private func speed(_ title: String, _ rate: Double?, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(rate.map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? "—")
-                    .font(.title.weight(.semibold)).monospacedDigit()
+                    .font(.title.weight(.semibold)).monospacedDigit().foregroundStyle(rate == nil ? .secondary : color)
                 Text("Mbps").font(.caption).foregroundStyle(.secondary)
             }
         }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)

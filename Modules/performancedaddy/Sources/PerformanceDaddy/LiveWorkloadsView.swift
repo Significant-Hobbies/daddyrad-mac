@@ -207,8 +207,8 @@ struct LiveWorkloadsView: View {
         }
         .frame(height: 68)
         .padding(.vertical, 6)
-        .overlay(alignment: .top) { Rectangle().fill(PerformanceTheme.divider).frame(height: 1) }
-        .overlay(alignment: .bottom) { Rectangle().fill(PerformanceTheme.divider).frame(height: 1) }
+        .background(PerformanceTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PerformanceTheme.divider))
         .popover(item: $topMetric, arrowEdge: .top) { metric in
             TopContributorsView(metric: metric, model: model)
         }

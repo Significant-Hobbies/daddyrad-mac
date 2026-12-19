@@ -168,6 +168,7 @@ struct ProviderQuotaClientTests {
         #expect(status.resetCredits == 2)
         #expect(status.latestReportedResetCreditExpiryUnix == 1_800_000_000)
         #expect(status.earliestReportedResetCreditExpiryUnix == 1_790_000_000)
+        #expect(status.reportedResetExpiriesUnix == [1_790_000_000, 1_800_000_000])
         #expect(status.resetCreditDetailsCount == 2)
         #expect(!String(describing: status).contains("not-for-display"))
         #expect(status.windows.map(\.id) == ["codex.primary"])

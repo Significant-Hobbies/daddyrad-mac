@@ -22,9 +22,7 @@ struct MacOverview: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Text("Mac overview").font(.system(size: 30, weight: .semibold)).tracking(-1)
-                    Spacer()
+                SMWorkspaceHeader("Mac overview") {
                     if let onExplain {
                         Button("Explain Mac health", systemImage: "sparkle") {
                             let reading = capacity.map { "\(format($0.freeBytes)) free on the startup disk out of \(format($0.totalBytes))." }
@@ -62,11 +60,7 @@ struct MacOverview: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Divider()
                     VStack(alignment: .leading, spacing: 9) {
-                        HStack {
-                            Text("Developer storage").font(.callout).foregroundStyle(.secondary)
-                            Spacer()
-
-                        }
+                        Label("Developer storage", systemImage: "hammer").fontWeight(.medium)
                         Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" } ?? "Find space to clean").font(.title2.bold())
                         Text("Review caches, build products and idle worktrees, with measured sizes and recovery details.")
                             .font(.callout).foregroundStyle(.secondary)
@@ -74,14 +68,14 @@ struct MacOverview: View {
                             sessions.nav.open(.storage, "cleanup")
                             if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
                         }.buttonStyle(PrimaryActionStyle())
-                    }.padding(.trailing, 70)
+                    }.padding(.trailing, 54)
                         .overlay(alignment: .topTrailing) {
                             if let artwork = Self.artwork {
-                                Image(nsImage: artwork).resizable().scaledToFit().blendMode(.lighten).frame(width: 72, height: 72)
+                                Image(nsImage: artwork).resizable().scaledToFit().blendMode(.lighten).frame(width: 56, height: 56)
                                     .accessibilityHidden(true).allowsHitTesting(false)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                }.padding(20).panel()
+                }.fixedSize(horizontal: false, vertical: true).padding(20).macPanel()
                 if storage.cleanupIsBusy {
                     HStack { ProgressView().controlSize(.small); Text(storage.cleanupProgress) }
                         .accessibilityElement(children: .combine)
@@ -91,9 +85,9 @@ struct MacOverview: View {
                 }
                 PerformanceCulpritOverview(session: sessions.performance) {
                     sessions.nav.open(.performance, "culprits")
-                }.padding(16).panel()
+                }.padding(16).macPanel()
                 PerformanceActivityOverview(session: sessions.performance)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(16).panel()
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(16).macPanel()
             }.padding(24).frame(maxWidth: 1400, alignment: .leading)
         }.task { await refreshCapacity() }
     }
@@ -115,7 +109,7 @@ private struct PrimaryActionStyle: ButtonStyle {
         configuration.label.font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 13).padding(.vertical, 7)
             .foregroundStyle(Color(white: 0.09))
-            .background(Color(white: configuration.isPressed ? 0.75 : 0.93), in: RoundedRectangle(cornerRadius: 6))
+            .background(Workspace.agents.tint.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 6))
             .contentShape(RoundedRectangle(cornerRadius: 6))
     }
 }
@@ -137,9 +131,9 @@ private struct CapacityStrip: View {
     }
 }
 
-private extension View {
-    func panel() -> some View {
-        background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(white: 0.22), lineWidth: 1) }
+extension View {
+    func macPanel() -> some View {
+        background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 13))
+            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color(white: 0.22), lineWidth: 1) }
     }
 }

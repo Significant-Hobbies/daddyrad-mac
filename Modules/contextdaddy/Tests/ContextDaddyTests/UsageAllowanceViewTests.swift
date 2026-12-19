@@ -65,6 +65,16 @@ struct UsageAllowanceViewTests {
         #expect(try UsageAllowanceView.creditText(status(#"{"used_amount":25,"limit_amount":150}"#, provider: "claude")) == "\(dollars) credits")
     }
 
+    @Test func timelineGroupsReportedGrantDatesAndExcludesExpiredEntries() throws {
+        let data = Data(#"{"provider":"codex","status":"ready","source":"fixture","checked_at":"2026-10-03T12:00:00Z","windows":[],"credits":{"balance":1200},"reset_credits":4,"reported_reset_expiries_unix":[100,200,200,300]}"#.utf8)
+        let status = try JSONDecoder().decode(ProviderQuotaStatus.self, from: data)
+        let rows = AllowanceDatesView.events(status, now: Date(timeIntervalSince1970: 100))
+            .sorted { $0.date < $1.date }
+        #expect(rows.map { $0.date.timeIntervalSince1970 } == [200, 300])
+        #expect(rows.first?.detail.contains("2 full resets") == true)
+        #expect(rows.allSatisfy { $0.title == "Codex reset grant expiry" })
+    }
+
     @Test func resetGrantLabelsKeepUnknownDistinctFromZero() throws {
         func status(_ count: String, provider: String = "claude") throws -> ProviderQuotaStatus {
             let json = "{\"provider\":\"\(provider)\",\"status\":\"ready\",\"source\":\"fixture\",\"checked_at\":\"2026-10-03T12:00:00Z\",\"windows\":[],\"reset_credits\":\(count)}"

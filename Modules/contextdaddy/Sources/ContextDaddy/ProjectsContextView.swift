@@ -44,6 +44,17 @@ struct ProjectsContextView: View {
         }
     }
 
+    private var folderActions: some View {
+        HStack(spacing: 12) {
+            Button("Choose folder…", systemImage: "folder.badge.plus", action: chooseFolder).accessibilityLabel("Choose folder…")
+                .buttonStyle(SMMacButtonStyle())
+            if !search.isEmpty {
+                Button("Clear search") { search = "" }.accessibilityLabel("Clear search")
+                    .buttonStyle(SMMacButtonStyle())
+            }
+        }
+    }
+
     private var visibleRows: [AIContextProject] {
         Array(rows.dropFirst(page * pageSize).prefix(pageSize))
     }
@@ -55,26 +66,19 @@ struct ProjectsContextView: View {
             ScreenHeader(
                 eyebrow: "Project context",
                 title: "Instructions and skills by project",
-                subtitle: "These files were discovered for each project. Availability does not mean they were loaded into a live prompt.",
+                subtitle: "Discovered files may differ from what an agent loaded into a prompt.",
                 art: .projects
             )
-            HStack(spacing: 12) {
-                Button("choose folder…", systemImage: "folder.badge.plus", action: chooseFolder).accessibilityLabel("Choose folder…")
-                    .buttonStyle(SMMacButtonStyle())
-                if !search.isEmpty {
-                    Button("clear search") { search = "" }.accessibilityLabel("Clear search")
-                        .buttonStyle(SMMacButtonStyle())
-                }
-            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
+                    folderActions
                     projectSearch
                     projectFilters
                     Spacer(minLength: 8)
                     projectCount
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    projectSearch
+                    HStack { folderActions; projectSearch }
                     HStack(spacing: 10) {
                         projectFilters
                         Spacer(minLength: 8)
@@ -104,7 +108,7 @@ struct ProjectsContextView: View {
                     }
                 }
                 .id("project-results")
-                ContextPagination(page: $page, total: rows.count, pageSize: pageSize, noun: "projects")
+                if !rows.isEmpty { ContextPagination(page: $page, total: rows.count, pageSize: pageSize, noun: "projects") }
             }
             .padding(32)
             .frame(maxWidth: .infinity, alignment: .topLeading)

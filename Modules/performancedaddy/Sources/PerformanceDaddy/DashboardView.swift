@@ -302,10 +302,14 @@ struct DashboardView: View {
                 if let error = model.errorMessage {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(PerformanceTheme.coral)
                 }
+                Divider()
                 ShellDiagnosisButton()
             }
-            .padding(.horizontal, 30).padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .background(PerformanceTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(PerformanceTheme.divider))
+            .padding(.horizontal, 30).padding(.vertical, 20)
         } else {
             StartDiagnosisView(
                 selectedLength: $model.selectedLength,
@@ -340,7 +344,7 @@ private struct ShellDiagnosisButton: View {
 
     var body: some View {
         Button { showingShellDiagnosis = true } label: {
-            Label("diagnose terminal startup…", systemImage: "terminal").accessibilityLabel("Diagnose terminal startup…")
+            Label("Diagnose terminal startup…", systemImage: "terminal").accessibilityLabel("Diagnose terminal startup…")
         }
         .help("Review a separate zsh experiment. Your startup scripts run only with explicit consent.")
         .sheet(isPresented: $showingShellDiagnosis) { ShellDiagnosisView() }

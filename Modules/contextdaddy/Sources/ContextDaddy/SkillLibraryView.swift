@@ -111,7 +111,6 @@ struct SkillLibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
-                    folderControl
                     if folderLoading { ProgressView("Reading this folder…") }
                     else if model.catalog != nil || model.skillFolderContext != nil {
                         let answers = SkillInventoryAnswers(records: records)
@@ -353,13 +352,23 @@ struct SkillLibraryView: View {
         VStack(alignment: .leading, spacing: 18) {
             ScreenHeader(eyebrow: "Your working library", title: "Skills",
                 subtitle: "Find the right skill. Understand who can use it, then make changes with a preview.", art: .skills)
-            simpleActions
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    folderControl
+                    Spacer()
+                    simpleActions
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    folderControl
+                    simpleActions
+                }
+            }
         }
     }
 
     private var simpleActions: some View {
         HStack {
-            Button("clean up duplicates") { openOrganization(.cleanup) }.accessibilityLabel("Clean up duplicates")
+            Button("Clean up duplicates", systemImage: "square.on.square") { openOrganization(.cleanup) }.accessibilityLabel("Clean up duplicates")
             Menu("More") {
                 Button(SkillsMode.ledger.rawValue) { model.skillsMode = .ledger }
                 Button(SkillsMode.redundancy.rawValue) { model.skillsMode = .redundancy }

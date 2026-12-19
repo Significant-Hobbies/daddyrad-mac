@@ -397,7 +397,7 @@ struct LoadAlertSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            SMWorkspaceHeader("Settings", subtitle: "Choose when your Mac should get your attention.") { EmptyView() }
+            SMWorkspaceHeader(embedded ? "Performance alerts" : "Settings", subtitle: "Set thresholds for sustained load and review recent alerts.") { EmptyView() }
                 .padding(.horizontal, 28).padding(.top, 24)
             TabView(selection: $selectedTab) {
                 rules.tabItem { Label("Alerts", systemImage: "bell") }.tag(0)
@@ -406,7 +406,7 @@ struct LoadAlertSettingsView: View {
             }.padding(.horizontal, 20).padding(.bottom, 20)
         }
         .frame(width: embedded ? nil : 660, height: embedded ? nil : 740)
-        .background(Color.black)
+        .background(PerformanceTheme.fog)
         .performanceWindowChrome(embedded: embedded)
         .background(MonitoringSurface(model: live, tracksSampling: false, onWindowOpen: { open in
             windowOpen = open

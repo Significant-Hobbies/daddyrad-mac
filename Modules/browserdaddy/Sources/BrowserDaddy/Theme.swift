@@ -53,10 +53,17 @@ struct BrowserPageHeader: View {
     @Environment(\.showsBrowserSync) private var showsBrowserSync
 
     var body: some View {
-        SMWorkspaceHeader(title, subtitle: subtitle) {
-            if showsBrowserSync { BrowserHistorySyncButton() }
-        }
-            .padding(.bottom, 8)
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(BrowserTheme.mintInk)
+                .frame(width: 44, height: 44)
+                .background(BrowserTheme.mint, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            SMWorkspaceHeader(title, subtitle: subtitle) {
+                if showsBrowserSync { BrowserHistorySyncButton() }
+            }
+        }.padding(.bottom, 4)
     }
 }
 
@@ -84,7 +91,7 @@ struct BrowserBand<Content: View>: View {
                 content.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.vertical, 24)
+        .padding(.vertical, collapsed ? 12 : 16)
         .overlay(alignment: .top) { Rectangle().fill(BrowserTheme.divider).frame(height: 1) }
         .onAppear {
             collapsed = UserDefaults.standard.bool(forKey: storeKey)

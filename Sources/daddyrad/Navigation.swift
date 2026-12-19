@@ -16,6 +16,17 @@ enum Workspace: String, CaseIterable, Identifiable {
         }
     }
 
+    var tint: Color {
+        switch self {
+        case .overview: Color(red: 0.97, green: 0.72, blue: 0.25)
+        case .storage: Color(red: 0.53, green: 0.70, blue: 0.98)
+        case .performance: Color(red: 0.96, green: 0.56, blue: 0.48)
+        case .network: Color(red: 0.36, green: 0.78, blue: 0.83)
+        case .agents: Color(red: 0.42, green: 0.79, blue: 0.62)
+        case .browser: Color(red: 0.74, green: 0.66, blue: 0.98)
+        }
+    }
+
     var shortcuts: Set<String> {
         switch self {
         case .overview: ["overview"]
@@ -192,14 +203,18 @@ struct WorkspaceSidebar: View {
                 }
             } label: {
                 HStack(spacing: 9) {
-                    Image(systemName: workspace.symbol).frame(width: 17)
+                    Image(systemName: workspace.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(workspace.tint)
+                        .frame(width: 25, height: 25)
+                        .background(workspace.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
                     Text(workspace.rawValue).font(.system(size: 13, weight: .semibold))
                     Spacer(minLength: 2)
                     if !direct {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                             .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
                     }
-                }.padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
+                }.padding(.horizontal, 6).frame(height: 36).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .background(fill(workspace.rawValue, selected: selected), in: RoundedRectangle(cornerRadius: 6))
                 .onHover { track($0, id: workspace.rawValue) }
@@ -211,7 +226,12 @@ struct WorkspaceSidebar: View {
                     ForEach(tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }) { item in
                         SMSidebarTool(item.title, selected: nav.selected == item) { nav.open(item) }
                     }
-                }.padding(.leading, 25).padding(.bottom, 5)
+                }
+                .environment(\.smPalette, Self.palette.brand(workspace.tint, foreground: .black))
+                .padding(.leading, 33)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(workspace.tint.opacity(0.28)).frame(width: 1).padding(.leading, 18)
+                }.padding(.bottom, 5)
             }
         }
     }
