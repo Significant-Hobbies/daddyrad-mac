@@ -98,6 +98,8 @@ struct BrowserBand<Content: View>: View {
         }
     }
 
+    @State private var headingHovered = false
+
     private var bandHeading: some View {
         Button {
             withAnimation(.easeInOut(duration: 0.15)) { collapsed.toggle() }
@@ -120,9 +122,12 @@ struct BrowserBand<Content: View>: View {
                     .foregroundStyle(BrowserTheme.secondaryInk)
                     .padding(.top, 3)
             }
+            .padding(10)
+            .background(BrowserTheme.ink.opacity(headingHovered ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 9))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { headingHovered = $0 }
         .accessibilityLabel("\(collapsed ? "Expand" : "Collapse") \(label)")
     }
 }
@@ -135,20 +140,22 @@ struct RankRow: View {
     var color: Color = BrowserTheme.ink
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(value)
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(BrowserTheme.mintInk)
-                .frame(minWidth: 62, alignment: .trailing)
-            Text(label)
-                .foregroundStyle(color)
-                .lineLimit(1).truncationMode(.middle)
-            Spacer()
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(value).monospacedDigit().foregroundStyle(BrowserTheme.mintInk)
+                Text(label).foregroundStyle(color)
+                Spacer()
+                Text(note).foregroundStyle(BrowserTheme.secondaryInk)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(label).foregroundStyle(color).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text(value).monospacedDigit().foregroundStyle(BrowserTheme.mintInk).fixedSize()
+                }
+                if !note.isEmpty { Text(note).font(.system(size: 13)).foregroundStyle(BrowserTheme.secondaryInk) }
+            }
+        }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

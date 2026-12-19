@@ -2,8 +2,7 @@ import ContextCore
 import SwiftUI
 import SaaSMakerUI
 
-/// Account allowance, one provider at a time. A provider with a reading gets
-/// one focal number; providers without one collapse to a single quiet line.
+/// Show allowance windows, spend balances and one-use resets as distinct readings.
 struct UsageAllowanceView: View {
     @Environment(ContextDaddyModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -15,7 +14,6 @@ struct UsageAllowanceView: View {
     var illustrated = false
     var explain: (() -> Void)?
     @State private var preferencesOpen = false
-    @State private var expandedProviders: Set<String> = []
     @State private var datesOpen = false
     @AppStorage("contextDaddyTrackGlobalCodexResets") private var tracking = false
     private let cream = Color(red: 0.97, green: 0.93, blue: 0.82)
@@ -32,33 +30,20 @@ struct UsageAllowanceView: View {
                         Text("AGENTS   /   USAGE & ALLOWANCES")
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .tracking(1.2).foregroundStyle(DaddyTheme.mint)
-                        TimelineView(.everyMinute) { tick in
-                            let grant = read.contains("codex") && model.quotaErrors["codex"] == nil
-                                ? Self.highlight(readyStatus("codex"), now: tick.date) : nil
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text(grant?.title ?? "Agent usage")
-                                    .font(.custom("Georgia", size: 56)).foregroundStyle(cream)
-                                    .lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-                                Text(grant?.detail ?? "Allowances come from your providers. Local usage is tracked separately.")
-                                    .font(.system(size: 17)).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        HStack(spacing: 18) {
-                            Button("Upcoming dates  →") { datesOpen = true }
-                                .buttonStyle(.plain).font(.system(size: 14, weight: .semibold))
-                                .padding(.horizontal, 18).padding(.vertical, 11)
-                                .foregroundStyle(Color.black).background(DaddyTheme.mint, in: Capsule())
+                        Text("Agent usage").font(.custom("Georgia", size: 42))
+                            .foregroundStyle(cream).accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 10) {
+                            Button("Upcoming dates") { datesOpen = true }
+                                .buttonStyle(SMMacButtonStyle(.primary))
                                 .disabled(providers.isEmpty)
                             checkAllControl
                             providerControl
                             if let explain { Button("Explain usage", systemImage: "sparkle", action: explain) }
                         }.padding(.top, 8)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    ContextDoodleArt(topic: .telemetry).frame(width: 252, height: 252)
+                    ContextDoodleArt(topic: .telemetry).frame(width: 182, height: 145)
                 }
-                separator
-                Text("Allowances").font(.custom("Georgia-Bold", size: 26))
-                    .foregroundStyle(cream).padding(.vertical, 12)
+
             } else {
                 let header = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
                 header {
@@ -76,14 +61,14 @@ struct UsageAllowanceView: View {
                     Text("Choose a provider to show its allowance and resume checks.")
                 }
                 ForEach(read, id: \.self) { provider in
-                    if illustrated, let ready = readyStatus(provider), let window = Self.focalWindow(ready) {
-                        allowanceLine(ready, window: window)
-                        separator
-                    } else {
-                        Panel { providerReading(provider) }
+                    Panel(padding: 20) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            providerReading(provider)
+                            if provider == "claude" { ClaudeHoursView() }
+                        }
                     }
                 }
-                if providers.contains("claude") { ClaudeHoursView() }
+                if unread.contains("claude") { ClaudeHoursView() }
                 ForEach(unread, id: \.self) { unreadRow($0) }
                 DisclosureGroup(isExpanded: $preferencesOpen) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -154,60 +139,6 @@ struct UsageAllowanceView: View {
         return (title, "\(label) \(expiry.formatted(date: .abbreviated, time: .shortened)) \(TimeZone.current.abbreviation(for: expiry) ?? TimeZone.current.identifier).")
     }
 
-    private func allowanceLine(_ status: ProviderQuotaStatus, window: ProviderQuotaWindow) -> some View {
-        let provider = status.provider
-        let open = expandedProviders.contains(provider)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 26) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(provider.capitalized).font(DaddyTheme.heading(21))
-                    if let plan = status.plan { Text(plan.capitalized).foregroundStyle(DaddyTheme.muted) }
-                    TimelineView(.everyMinute) { tick in
-                        Text(stateText(provider, now: tick.date).capitalized)
-                            .foregroundStyle(stateColor(provider, now: tick.date)).font(.caption)
-                    }
-                }.frame(width: 130, alignment: .leading)
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Self.visibleWindows(status), id: \.id) { current in
-                        let color = health(current.remainingPercent).1
-                        Text("\(Self.windowName(current).capitalized) · \(Int(current.remainingPercent.rounded()))% left")
-                            .font(.system(size: 17, weight: .semibold)).foregroundStyle(color)
-                        GeometryReader { proxy in
-                            Capsule().fill(DaddyTheme.line).overlay(alignment: .leading) {
-                                Capsule().fill(color).frame(width: proxy.size.width * min(100, max(0, current.remainingPercent)) / 100)
-                            }
-                        }.frame(height: 8)
-                        if current.id != window.id {
-                            Text(Self.windowResetText(current) ?? "Reset time not reported")
-                                .font(.system(size: 14)).foregroundStyle(DaddyTheme.muted)
-                        } else if let pace = paceLabel(current) {
-                            Text(pace).font(.caption).foregroundStyle(DaddyTheme.muted)
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                balance(status).frame(width: 198, alignment: .leading)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text((Self.visibleWindows(status).count > 1 ? "Weekly · " : "") + (Self.windowResetText(window) ?? "Reset time not reported"))
-                        .font(.system(size: 15, weight: .medium))
-                    TimelineView(.everyMinute) { tick in
-                        Text(Self.freshnessText(status, now: tick.date)).font(.caption).foregroundStyle(DaddyTheme.muted)
-                    }
-                    Button(open ? "Hide details  ↑" : "Usage details  ↓") {
-                        if open { expandedProviders.remove(provider) } else { expandedProviders.insert(provider) }
-                    }.buttonStyle(.plain).foregroundStyle(DaddyTheme.mint)
-                        .accessibilityLabel("\(open ? "Hide" : "Show") \(provider) usage details")
-                }.frame(width: 203, alignment: .leading)
-            }
-            if let error = model.quotaErrors[provider] {
-                Text("Latest check failed. Showing the saved reading. \(error)").foregroundStyle(DaddyTheme.amber)
-            }
-            if open {
-                details(status, shown: Self.visibleWindows(status))
-                readingDetails(provider)
-            }
-        }.padding(.vertical, 8)
-    }
-
     private var notificationControl: some View {
         let alerts = model.allowanceAlerts
         return VStack(alignment: .leading, spacing: 4) {
@@ -269,7 +200,7 @@ struct UsageAllowanceView: View {
             }
         } else if illustrated && !model.allowanceAlerts.visibleProviders.isEmpty {
             Button("Check all providers") { Task { await model.refreshAllQuotas() } }
-                .buttonStyle(.plain).font(.callout.weight(.semibold))
+                .buttonStyle(SMMacButtonStyle(.secondary))
         } else if !model.allowanceAlerts.visibleProviders.isEmpty {
             Button {
                 Task { await model.refreshAllQuotas() }
@@ -278,7 +209,7 @@ struct UsageAllowanceView: View {
                     .font(.callout.weight(.semibold)).foregroundStyle(.black)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(DaddyTheme.mint, in: RoundedRectangle(cornerRadius: 7))
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).modifier(ContextHover())
         }
     }
 
@@ -323,7 +254,7 @@ struct UsageAllowanceView: View {
                     focal(ready)
                     balance(ready)
                 }
-                details(ready, shown: [Self.focalWindow(ready)].compactMap { $0 })
+                details(ready, shown: Self.visibleWindows(ready))
             } else {
                 Text(status?.message ?? "The provider did not return an allowance reading.")
                     .font(.callout).foregroundStyle(DaddyTheme.muted)
@@ -339,7 +270,7 @@ struct UsageAllowanceView: View {
                 if let status {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         Text(Self.freshnessText(status, now: context.date))
-                            .font(.caption).foregroundStyle(DaddyTheme.muted)
+                            .font(.system(size: 14)).foregroundStyle(DaddyTheme.muted)
                     }
                 }
                 Spacer()
@@ -350,38 +281,38 @@ struct UsageAllowanceView: View {
         .accessibilityLabel("\(provider.capitalized) allowance")
     }
 
-    /// The single number this provider is judged by: the weekly window when
-    /// reported, otherwise the tightest window.
+    /// Lead with the weekly window, falling back to the tightest reported limit.
     static func focalWindow(_ status: ProviderQuotaStatus) -> ProviderQuotaWindow? {
         status.windows.first { windowKind($0) == "weekly" }
             ?? status.windows.min { $0.remainingPercent < $1.remainingPercent }
     }
 
     @ViewBuilder private func focal(_ status: ProviderQuotaStatus) -> some View {
-        if let window = Self.focalWindow(status) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(Int(window.remainingPercent.rounded()))%")
-                        .font(DaddyTheme.heading(42)).monospacedDigit().foregroundStyle(health(window.remainingPercent).1)
-                    Text("\(Self.windowName(window)) left").foregroundStyle(DaddyTheme.muted)
-                }
-                GeometryReader { bounds in
-                    Capsule().fill(DaddyTheme.line).overlay(alignment: .leading) {
-                        Capsule().fill(health(window.remainingPercent).1)
-                            .frame(width: bounds.size.width * min(100, max(0, window.remainingPercent)) / 100)
-                    }
-                }.frame(height: 7).padding(.vertical, 5)
-                if let pace = paceLabel(window) {
-                    Text(pace).font(.caption).foregroundStyle(DaddyTheme.muted)
-                }
-                Text(Self.windowResetText(window) ?? "Reset time not reported")
-                    .font(.caption).foregroundStyle(DaddyTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
+        if status.windows.isEmpty {
+            Text("No usage windows reported").foregroundStyle(DaddyTheme.muted)
         } else {
-            Text("No usage windows reported")
-                .font(.callout).foregroundStyle(DaddyTheme.muted)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Self.visibleWindows(status), id: \.id) { window in
+                    let color = health(window.remainingPercent).1
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(Self.windowName(window).capitalized).fontWeight(.medium)
+                            Spacer()
+                            Text("\(Int(window.remainingPercent.rounded()))% left")
+                                .monospacedDigit().fontWeight(.semibold).foregroundStyle(color)
+                        }
+                        GeometryReader { bounds in
+                            Capsule().fill(DaddyTheme.line).overlay(alignment: .leading) {
+                                Capsule().fill(color).frame(width: bounds.size.width * min(100, max(0, window.remainingPercent)) / 100)
+                            }
+                        }.frame(height: 6)
+                        Text([Self.windowResetText(window) ?? "Reset time not reported", paceLabel(window)]
+                            .compactMap { $0 }.joined(separator: " · "))
+                            .font(.system(size: 14)).foregroundStyle(DaddyTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }.accessibilityElement(children: .combine)
+                }
+            }.font(.system(size: 16))
         }
     }
 
@@ -396,16 +327,15 @@ struct UsageAllowanceView: View {
                     .font(.caption).foregroundStyle(DaddyTheme.muted)
                 Link(status.provider == "claude" ? "View Claude usage ↗" : "View credit settings ↗",
                      destination: status.provider == "claude" ? Self.claudeUsageURL : URL(string: "https://chatgpt.com/settings/usage")!)
-                    .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(DaddyTheme.mint)
+                    .buttonStyle(.plain).modifier(ContextHover()).font(.caption.weight(.semibold)).foregroundStyle(DaddyTheme.mint)
             }
         }
     }
 
     static func visibleWindows(_ status: ProviderQuotaStatus) -> [ProviderQuotaWindow] {
         guard let primary = focalWindow(status) else { return [] }
-        guard status.provider == "claude", windowKind(primary) == "weekly",
-              let short = status.windows.first(where: { windowKind($0) == "short" }) else { return [primary] }
-        return [primary, short]
+        guard status.provider == "claude" else { return [primary] }
+        return [primary] + status.windows.filter { $0.id != primary.id }
     }
 
     private func details(_ status: ProviderQuotaStatus, shown: [ProviderQuotaWindow]) -> some View {
@@ -423,15 +353,25 @@ struct UsageAllowanceView: View {
             if status.windows.isEmpty, let end = status.grokBilling?.periodEnd {
                 detailRow("period") { Text("Resets · \(end)") }
             }
-            detailRow("reset grants") {
-                if let grants = status.claudeResetGrants, status.provider == "claude" {
-                    claudeGrantRows(grants)
-                } else {
-                    Text(Self.resetCountText(status))
+            if let grants = status.claudeResetGrants, status.provider == "claude" {
+                TimelineView(.everyMinute) { time in
+                    claudeGrantRows(grants, now: time.date)
                 }
-                if status.provider == "codex", status.resetCredits != nil { resetExpiry(status) }
-                if let error = status.resetGrantError {
-                    Text(error).font(.caption).foregroundStyle(DaddyTheme.amber)
+            } else {
+                detailRow("Reset grants") {
+                    TimelineView(.everyMinute) { tick in
+                        if model.quotaErrors[status.provider] == nil,
+                           let highlight = Self.highlight(status, now: tick.date) {
+                            Text(highlight.title).fontWeight(.semibold)
+                            Text(highlight.detail).foregroundStyle(DaddyTheme.muted)
+                        } else {
+                            Text(Self.resetCountText(status))
+                            if status.provider == "codex", status.resetCredits != nil { resetExpiry(status) }
+                        }
+                    }
+                    if let error = status.resetGrantError {
+                        Text(error).font(.callout).foregroundStyle(DaddyTheme.amber)
+                    }
                 }
             }
             if let billing = status.grokBilling {
@@ -450,10 +390,10 @@ struct UsageAllowanceView: View {
 
     private func detailRow<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(label).font(.callout).foregroundStyle(DaddyTheme.muted)
+            Text(label).font(.system(size: 15)).foregroundStyle(DaddyTheme.muted)
                 .frame(width: 112, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) { value() }
-                .font(.callout)
+                .font(.system(size: 15))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -472,7 +412,7 @@ struct UsageAllowanceView: View {
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if !model.isQuotaLoading, let service = UsageService.allCases.first(where: { $0.quotaKey == provider }) {
                 Button("check") { Task { await model.refreshQuotas(for: [service]) } }
-                    .buttonStyle(.plain).font(.callout.weight(.semibold)).foregroundStyle(DaddyTheme.mint)
+                    .buttonStyle(.plain).modifier(ContextHover()).font(.callout.weight(.semibold)).foregroundStyle(DaddyTheme.mint)
                     .accessibilityLabel("Check \(provider.capitalized) allowance")
             }
         }
@@ -600,28 +540,48 @@ struct UsageAllowanceView: View {
         return "\(count) \(status.provider == "claude" ? "usage" : "full") \(count == 1 ? "reset" : "resets") available"
     }
 
-    static func claudeGrantCountText(_ count: UInt64, kind: String) -> String {
-        "\(kind == "full" ? "Full resets" : "5-hour resets") · \(count == 0 ? "None" : "\(count) left")"
+    static func grantName(_ kind: String) -> String {
+        switch kind {
+        case "full": "Full"
+        case "five-hour": "5-hour"
+        case "fable": "Fable"
+        default: "Other"
+        }
     }
 
-    @ViewBuilder private func claudeGrantRows(_ summary: ClaudeResetGrantSummary) -> some View {
-        ForEach(["full", "five-hour"], id: \.self) { kind in
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Self.claudeGrantCountText(kind == "full" ? summary.fullCount : summary.fiveHourCount, kind: kind))
-                    .font(.callout).monospacedDigit()
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(summary.grants.indices.filter { summary.grants[$0].kind == kind }, id: \.self) { index in
-                    let grant = summary.grants[index]
-                    Text("\(grant.count == 1 ? "Expires" : "\(grant.count) expire") · \(Date(timeIntervalSince1970: TimeInterval(grant.expiresAtUnix)).formatted(date: .abbreviated, time: .omitted))")
-                        .font(.caption).foregroundStyle(DaddyTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if grant.paused || !grant.usableNow {
-                        Text(grant.paused ? "Paused" : "Not usable right now")
-                            .font(.caption).foregroundStyle(DaddyTheme.amber)
+    static func claudeGrantCountText(_ count: UInt64, kind: String) -> String {
+        "\(grantName(kind)) resets · \(count == 0 ? "None" : "\(count) left")"
+    }
+
+    private func claudeGrantRows(_ summary: ClaudeResetGrantSummary, now: Date) -> some View {
+        let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+                                : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        return layout {
+            ForEach(["full", "five-hour", "fable"], id: \.self) { kind in
+                let grants = summary.grants.filter { $0.kind == kind && Double($0.expiresAtUnix) > now.timeIntervalSince1970 }
+                let dates = Dictionary(grouping: grants, by: \.expiresAtUnix)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Self.claudeGrantCountText(grants.reduce(0) { $0 + $1.count }, kind: kind))
+                        .font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(grants.isEmpty ? DaddyTheme.muted : cream)
+                    ForEach(dates.keys.sorted(), id: \.self) { unix in
+                        let group = dates[unix] ?? []
+                        let expiry = Date(timeIntervalSince1970: Double(unix))
+                        Text("Expires \(expiry.formatted(date: .abbreviated, time: .shortened)) \(TimeZone.current.abbreviation(for: expiry) ?? TimeZone.current.identifier)")
+                            .foregroundStyle(DaddyTheme.muted)
+                        ForEach(["Ready", "Paused", "Unavailable"], id: \.self) { state in
+                            let count = group.filter { ($0.paused ? "Paused" : $0.usableNow ? "Ready" : "Unavailable") == state }
+                                .reduce(0) { $0 + $1.count }
+                            if count > 0 {
+                                Text("\(count) \(state.lowercased()) at last check")
+                                    .foregroundStyle(state == "Ready" ? DaddyTheme.mint : DaddyTheme.amber)
+                            }
+                        }
                     }
-                }
+                }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        }
+        }.padding(14).background(DaddyTheme.line.opacity(0.32), in: RoundedRectangle(cornerRadius: 10))
     }
 
     static func windowResetText(_ window: ProviderQuotaWindow) -> String? {
@@ -684,11 +644,21 @@ struct AllowanceDatesView: View {
                                   detail: "\(scope) · \(countdown)", color: DaddyTheme.amber))
             }
         }
-        for grant in status.claudeResetGrants?.grants ?? [] where grant.count > 0 {
-            let kind = grant.kind == "full" ? "full" : "5-hour"
-            let state = grant.paused ? " · Paused" : grant.usableNow ? "" : " · Unavailable"
-            rows.append(Event(date: Date(timeIntervalSince1970: Double(grant.expiresAtUnix)),
-                              title: "Claude reset grant expiry", detail: "\(grant.count) \(kind) \(grant.count == 1 ? "reset" : "resets")\(state)",
+        struct GrantExpiry: Hashable {
+            let unix: Int64
+            let kind: String
+            let state: String
+        }
+        let groups = Dictionary(grouping: status.claudeResetGrants?.grants ?? []) { grant in
+            GrantExpiry(unix: grant.expiresAtUnix, kind: grant.kind,
+                        state: grant.paused ? " · Paused" : grant.usableNow ? "" : " · Unavailable")
+        }
+        for (expiry, grants) in groups {
+            let count = grants.reduce(0) { $0 + $1.count }
+            guard count > 0 else { continue }
+            let kind = expiry.kind == "fable" ? "Fable" : UsageAllowanceView.grantName(expiry.kind).lowercased()
+            rows.append(Event(date: Date(timeIntervalSince1970: Double(expiry.unix)),
+                              title: "Claude reset grant expiry", detail: "\(count) \(kind) \(count == 1 ? "reset" : "resets")\(expiry.state)",
                               color: DaddyTheme.amber))
         }
         return rows.filter { $0.date > now }

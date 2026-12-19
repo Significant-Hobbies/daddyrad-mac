@@ -30,7 +30,7 @@ struct ContextModeToggle<Value: Hashable>: View {
                         .background(selection == choice.value ? DaddyTheme.mint : .clear, in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).modifier(ContextHover())
                 .accessibilityLabel("\(title): \(choice.title)")
                 .accessibilityValue(selection == choice.value ? "Selected" : "Not selected")
             }
@@ -84,8 +84,21 @@ struct ContextChoiceMenu<Value: Hashable>: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(DaddyTheme.line))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).modifier(ContextHover())
         .accessibilityLabel(title)
         .accessibilityValue(selectedTitle)
+    }
+}
+
+/// Preserve the label's native layout and selection while giving the whole control feedback.
+struct ContextHover: ViewModifier {
+    @State private var inside = false
+    @Environment(\.isEnabled) private var enabled
+    func body(content: Content) -> some View {
+        content.overlay {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(Color.white.opacity(inside && enabled ? 0.09 : 0))
+                .allowsHitTesting(false)
+        }.onHover { inside = $0 }
     }
 }

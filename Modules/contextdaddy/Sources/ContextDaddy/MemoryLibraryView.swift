@@ -246,7 +246,7 @@ struct MemoryLibraryView: View {
                     .background(selected?.id == entry.id ? DaddyTheme.mint.opacity(0.08) : .clear)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).modifier(ContextHover())
                 .accessibilityLabel("\(entry.name), \(entry.agent?.rawValue ?? "Other"), \(entry.category), \(entry.bytes) bytes")
                 .accessibilityAddTraits(selected?.id == entry.id ? .isSelected : [])
                 Rectangle().fill(DaddyTheme.line).frame(height: 1)

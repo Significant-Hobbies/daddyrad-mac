@@ -4,79 +4,143 @@ struct TaskSidebar: View {
     @ObservedObject var nav: Navigation
     @Binding var findingTool: Bool
     let showUsageHero: Bool
-    @State private var hovered: MacTask?
+    @State private var expanded: MacTask?
+    @State private var settingsHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let logo = Bundle.module.url(forResource: "FieldDoctor", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
 
     var body: some View {
         let current = TaskTool.owner(of: nav.selected)
         GeometryReader { bounds in
+            let compact = bounds.size.height < 760
             VStack(alignment: .leading, spacing: 0) {
-                if current == .home || current == .network || (nav.selected.key == "usage" && showUsageHero) {
-                    HStack(spacing: 8) {
-                        if let logo = Self.logo {
-                            Image(nsImage: logo).resizable().scaledToFit().frame(width: 48, height: 48)
+                Group {
+                    if current == .home || current == .network || (nav.selected.key == "usage" && showUsageHero) {
+                        HStack(spacing: 10) {
+                            if let logo = Self.logo {
+                                Image(nsImage: logo).resizable().scaledToFit().frame(width: 50, height: 50)
+                            }
+                            Text("daddyrad").font(.system(size: 23, weight: .bold)).tracking(-0.7)
                         }
-                        Text("daddyrad").font(.system(size: 23, weight: .bold)).tracking(-0.7)
-                    }.padding(.leading, 16).frame(height: 92)
-                } else {
-                    JournalArt(scene: .scene(for: nav.selected))
-                        .frame(height: min(204, bounds.size.height * 0.23))
+                    } else {
+                        JournalArt(scene: .scene(for: nav.selected))
+                    }
                 }
-                ForEach(MacTask.daily) { task in
-                    let selected = current == task
-                    HStack(spacing: 0) {
-                        Button { nav.open(task.start) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: task.symbol).frame(width: 23)
-                                Text(task.rawValue).fontWeight(selected ? .semibold : .medium)
-                            }.padding(.leading, 12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }.accessibilityAddTraits(selected ? .isSelected : [])
-                        if task.tools.count > 1 { toolMenu(task) }
-                    }.foregroundStyle(selected ? Journal.green : Journal.cream)
-                        .background(selected ? Journal.green.opacity(0.13) : Color.white.opacity(hovered == task ? 0.06 : 0),
-                                    in: RoundedRectangle(cornerRadius: 10))
-                        .onHover { hovered = $0 ? task : nil }
-                    if task == .home { Divider().padding(.vertical, 9) }
+                .frame(maxWidth: .infinity)
+                .frame(height: compact ? 66 : min(150, bounds.size.height * 0.15))
+                .padding(.top, 32).padding(.bottom, compact ? 4 : 12)
+
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+                            ForEach(MacTask.daily) { task in
+                                let active = current == task
+                                let open = expanded == task
+                                let group = task.tools.count > 1
+                                Button {
+                                    if group {
+                                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                                            expanded = open ? nil : task
+                                        }
+                                    } else {
+                                        expanded = nil
+                                        nav.open(task.start)
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: task.symbol).frame(width: 22)
+                                        Text(task.rawValue).fontWeight(active || open ? .semibold : .medium)
+                                        Spacer(minLength: 0)
+                                        if group {
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .rotationEffect(.degrees(open ? 90 : 0))
+                                                .foregroundStyle(open ? Journal.green : Journal.muted)
+                                        }
+                                    }.padding(.horizontal, 12).frame(height: compact ? 36 : 42)
+                                }
+                                .buttonStyle(NavigationRowStyle(selected: active && !open))
+                                .accessibilityValue(group ? (open ? "Expanded" : "Collapsed") : "")
+                                .id(task)
+                                if open {
+                                    VStack(spacing: 2) {
+                                        ForEach(task.tools) { tool in
+                                            Button { nav.open(tool.destination) } label: {
+                                                Text(tool.label)
+                                                    .font(.system(size: 15, weight: nav.selected == tool.destination ? .semibold : .regular))
+                                                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                                                    .padding(.horizontal, 10).padding(.vertical, compact ? 5 : 7)
+                                                    .frame(maxWidth: .infinity, minHeight: compact ? 30 : 34, alignment: .leading)
+                                            }.buttonStyle(NavigationRowStyle(selected: nav.selected == tool.destination, secondary: true)).id(tool.id)
+                                        }
+                                    }.padding(.leading, 12)
+                                        .overlay(alignment: .leading) { Rectangle().fill(Journal.rule).frame(width: 1) }
+                                        .padding(.leading, 22).padding(.bottom, 6)
+                                }
+                                if task == .home { Divider().padding(.vertical, 7) }
+                            }
+                        }.padding(.horizontal, 12).padding(.vertical, 4)
+                    }
+                    .onChange(of: current, initial: true) { _, task in
+                        expanded = task == .home || task == .settings ? nil : task
+                    }
+                    .onChange(of: expanded) { _, task in
+                        if let task, let last = task.tools.last {
+                            DispatchQueue.main.async { proxy.scrollTo(last.id) }
+                        }
+                    }
                 }
-                Spacer(minLength: 8)
-                Divider()
-                HStack {
+                Divider().padding(.horizontal, 14)
+                HStack(spacing: 6) {
                     Button { findingTool = true } label: {
-                        Label("Find a tool", systemImage: "magnifyingglass")
-                    }.help("Find a tool (⌘K)")
-                    Text("⌘K").foregroundStyle(Journal.muted)
-                    Spacer()
-                    toolMenu(.settings)
-                }.padding(.horizontal, 12)
-            }
-            .buttonStyle(.plain).font(.system(size: 17))
-            .foregroundStyle(Journal.cream).lineLimit(1)
-            .padding(.horizontal, 10).padding(.top, 36).padding(.bottom, 15)
+                        HStack {
+                            Label("Find a tool", systemImage: "magnifyingglass")
+                            Spacer()
+                            Text("⌘K").foregroundStyle(Journal.muted)
+                        }.padding(.horizontal, 10).frame(height: 38)
+                    }.buttonStyle(NavigationRowStyle()).help("Find a tool (⌘K)")
+                    Menu {
+                        ForEach(MacTask.settings.tools) { tool in
+                            Button(tool.label) { nav.open(tool.destination) }
+                        }
+                        Divider()
+                        SettingsLink { Text("Browser settings") }
+                    } label: {
+                        Image(systemName: "gearshape").frame(width: 36, height: 38)
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .background(current == .settings ? Journal.green.opacity(0.14) : Journal.cream.opacity(settingsHovered ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
+                        .onHover { settingsHovered = $0 }
+                        .accessibilityLabel("Settings").help("Settings")
+                }.padding(12)
+            }.font(.system(size: 16)).foregroundStyle(Journal.cream)
         }.frame(width: 268)
+            .background(Color.black.opacity(0.15))
+    }
+}
+
+struct NavigationRowStyle: ButtonStyle {
+    var selected = false
+    var secondary = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, selected: selected, secondary: secondary)
     }
 
-    private func toolMenu(_ task: MacTask) -> some View {
-        Menu {
-            ForEach(task.tools) { tool in
-                Button {
-                    nav.open(tool.destination)
-                } label: {
-                    if nav.selected == tool.destination {
-                        Label(tool.label, systemImage: "checkmark")
-                    } else { Text(tool.label) }
-                }
-            }
-            if task == .settings {
-                Divider()
-                SettingsLink { Text("Browser settings") }
-            }
-        } label: {
-            Image(systemName: task == .settings ? "gearshape" : "chevron.down")
-                .font(.system(size: task == .settings ? 19 : 13, weight: .semibold))
-                .frame(width: 32, height: 44).contentShape(Rectangle())
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel(task.rawValue + " options").help(task.rawValue + " options")
+    private struct Face: View {
+        let configuration: ButtonStyle.Configuration
+        let selected: Bool
+        let secondary: Bool
+        @State private var hovered = false
+        var body: some View {
+            configuration.label
+                .foregroundStyle(selected ? Journal.green : secondary && !hovered ? Journal.muted : Journal.cream)
+                .background((selected ? Journal.green : Journal.cream)
+                    .opacity((selected ? 0.13 : 0) + (configuration.isPressed ? 0.15 : hovered ? 0.08 : 0)),
+                    in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+        }
     }
 }
 
@@ -118,8 +182,7 @@ struct ToolFinder: View {
                                     if !nav.query.isEmpty { Text(tool.task.rawValue).font(.system(size: 14)).foregroundStyle(Journal.muted) }
                                 }.font(.system(size: 17)).padding(12).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).id(position)
-                            .background(position == index ? Journal.green.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .buttonStyle(NavigationRowStyle(selected: position == index)).id(position)
                         }
                     }
                 }.onChange(of: nav.query) { index = 0; proxy.scrollTo(0) }

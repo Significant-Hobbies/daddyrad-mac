@@ -67,7 +67,7 @@ struct ContextFileRow: View {
             } label: {
                 Image(systemName: "arrow.up.forward.square")
             }
-            .buttonStyle(.plain).foregroundStyle(DaddyTheme.muted)
+            .buttonStyle(.plain).modifier(ContextHover()).foregroundStyle(DaddyTheme.muted)
             .help("Reveal in Finder")
             .accessibilityLabel("Reveal \(item.name) in Finder")
         }
@@ -99,7 +99,7 @@ struct ContextFileRow: View {
                 } label: {
                     Image(systemName: "arrow.up.forward.square")
                 }
-                .buttonStyle(.plain).foregroundStyle(DaddyTheme.muted)
+                .buttonStyle(.plain).modifier(ContextHover()).foregroundStyle(DaddyTheme.muted)
                 .help("Reveal in Finder")
                 .accessibilityLabel("Reveal \(item.name) in Finder")
             }

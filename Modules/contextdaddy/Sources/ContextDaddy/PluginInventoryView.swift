@@ -172,7 +172,7 @@ struct PluginInventoryView: View {
                         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                             .background(selection?.id == entry.id ? DaddyTheme.mint.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 9))
                             .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Inspect \(entry.name) for \(entry.owner.rawValue)")
+                    }.buttonStyle(.plain).modifier(ContextHover()).accessibilityLabel("Inspect \(entry.name) for \(entry.owner.rawValue)")
                     Divider().padding(.vertical, 3)
                 }
                 HStack {

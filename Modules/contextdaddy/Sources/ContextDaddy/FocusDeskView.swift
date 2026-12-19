@@ -72,7 +72,7 @@ struct FocusDeskView: View {
                     .frame(minHeight: 40)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).modifier(ContextHover())
                 .accessibilityLabel(showDiagnostics ? "Hide usage diagnostics" : "Show usage diagnostics")
 
                 if showDiagnostics {
@@ -183,7 +183,7 @@ struct FocusDeskView: View {
                 }
                 }
             }
-            .padding(compact ? 24 : 32)
+            .padding(pageSize.width < 680 ? 20 : 32)
             .frame(maxWidth: 1220, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
@@ -498,7 +498,7 @@ struct FocusDeskView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).modifier(ContextHover())
                 .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
                 if expanded.wrappedValue { content() }
             }

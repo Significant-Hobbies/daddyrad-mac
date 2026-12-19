@@ -25,12 +25,14 @@ struct DeveloperCleanupView: View {
         VStack(alignment: .leading, spacing: 18) {
             if !(embedded && model.isFindingStorageCulprits && model.developerCleanupOutcome != nil) {
                 SMWorkspaceHeader(cleanupTitle, subtitle: subtitle) {
-                    if model.isFindingStorageCulprits && model.developerCleanupOutcome == nil {
-                        Button("Scan details") { showScanDetails = true }
-                            .disabled(model.developerCleanupPlan == nil && inventory == nil)
+                    HStack(spacing: 10) {
+                        if model.isFindingStorageCulprits && model.developerCleanupOutcome == nil {
+                            Button("Scan details") { showScanDetails = true }
+                                .disabled(model.developerCleanupPlan == nil && inventory == nil)
+                        }
+                        Button("Quick Cleanup", action: model.openQuickCleanup)
+                            .disabled(model.busy)
                     }
-                    Button("Quick Cleanup", action: model.openQuickCleanup)
-                        .disabled(model.busy)
                 }
             }
             if model.isFindingStorageCulprits {
@@ -107,7 +109,7 @@ struct DeveloperCleanupView: View {
                 }
             }
         }
-        .padding(28)
+        .padding(32)
         .frame(maxWidth: 1150, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(AppColors.canvas)
@@ -427,7 +429,7 @@ struct DeveloperCleanupView: View {
                     .labelStyle(.iconOnly).help("Explain with Codex")
                     .accessibilityLabel("Explain " + entry.title + " with Codex")
             }.padding(.leading, 30)
-        }.padding(.vertical, 14).padding(.horizontal, 6)
+        }.padding(.vertical, 14).padding(.horizontal, 12).modifier(StorageRowHover())
     }
 
     private func moveToTrash(_ entry: LargeStorageEntry) {
@@ -681,7 +683,7 @@ struct DeveloperCleanupView: View {
                     Text(method).foregroundStyle(deletesPermanently ? Tints.coral : Tints.secondaryText).font(.system(size: 15))
                 }
             }
-        }.padding(.vertical, 14).padding(.horizontal, 6)
+        }.padding(.vertical, 14).padding(.horizontal, 12).modifier(StorageRowHover())
     }
 
     private func measuredSize(_ bytes: Int64, largest: Int64?) -> some View {

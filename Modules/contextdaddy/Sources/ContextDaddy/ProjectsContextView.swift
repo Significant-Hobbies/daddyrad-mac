@@ -173,7 +173,7 @@ struct ProjectsContextView: View {
                 Image(systemName: ascending ? "arrow.up" : "arrow.down")
                     .frame(width: 30, height: 30)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).modifier(ContextHover())
             .background(DaddyTheme.raised, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(DaddyTheme.line))
             .help(ascending ? "Ascending" : "Descending")
@@ -216,7 +216,7 @@ private struct ProjectRow: View {
                             projectSize
                         }
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).modifier(ContextHover())
 
                 if expanded {
                     Divider().overlay(DaddyTheme.line)
@@ -278,7 +278,7 @@ private struct ProjectDetail: View {
                             Spacer()
                             Text("\(location.items.count) files").font(.caption)
                         }.padding(.vertical, 9).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).modifier(ContextHover())
                     if expandedLocation == location.id {
                         Divider().overlay(DaddyTheme.line)
                         ForEach(location.items) { item in

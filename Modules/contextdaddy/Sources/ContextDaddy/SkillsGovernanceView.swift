@@ -72,7 +72,7 @@ struct SkillsGovernanceView: View {
                     .background(DaddyTheme.coral.opacity(selectedFilter == .review ? 0.13 : 0.05), in: RoundedRectangle(cornerRadius: 9))
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(DaddyTheme.coral.opacity(selectedFilter == .review ? 0.55 : 0.16)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).modifier(ContextHover())
                 .help("Filter to skills with default-policy or definition conflicts; this count overlaps the invocation statuses.")
 
                 Divider().overlay(DaddyTheme.line)
@@ -130,7 +130,7 @@ struct SkillsGovernanceView: View {
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(color.opacity(selectedFilter == filter ? 0.55 : 0.16)))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).modifier(ContextHover())
         .help("Filter the ledger to \(title.lowercased()) skills for \(runtime.rawValue).")
     }
 

@@ -20,7 +20,7 @@ struct MacOverview: View {
     var body: some View {
         GeometryReader { bounds in
             let wide = bounds.size.width >= 1020
-            let inset: CGFloat = wide ? 56 : 32
+            let inset: CGFloat = 32
             let stacked = bounds.size.width < 930
             let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
                                  : AnyLayout(HStackLayout(alignment: .top, spacing: wide ? 34 : 20))
@@ -34,21 +34,32 @@ struct MacOverview: View {
                                 .lineLimit(1).minimumScaleFactor(0.68).accessibilityAddTraits(.isHeader)
                             if let capacity, capacity.totalBytes > 0 {
                                 let used = 1 - Double(capacity.freeBytes) / Double(capacity.totalBytes)
-                                Text("Your startup disk is \(used.formatted(.percent.precision(.fractionLength(0)))) full. \(format(capacity.totalBytes)) total.")
-                                    .font(.system(size: 17))
+                                VStack(spacing: 9) {
+                                    GeometryReader { bar in
+                                        Capsule().fill(Journal.green).overlay(alignment: .leading) {
+                                            Capsule().fill(Journal.muted.opacity(0.78))
+                                                .frame(width: bar.size.width * min(1, max(0, used)))
+                                        }
+                                    }.frame(height: 9)
+                                    HStack {
+                                        Text("\(used.formatted(.percent.precision(.fractionLength(0)))) used")
+                                        Spacer()
+                                        Text("\(format(capacity.totalBytes)) total")
+                                    }.monospacedDigit()
+                                }.frame(maxWidth: 460).font(.system(size: 15))
                                 Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" }
                                      ?? "Review caches, build products and idle worktrees.")
                                     .foregroundStyle(Journal.muted)
                             } else {
                                 Text(readingCapacityStatus).foregroundStyle(Journal.muted)
                             }
-                            HStack(spacing: 20) {
+                            HStack(spacing: 8) {
                                 Button(storage.cleanupCandidates.isEmpty ? "Free up space  →" : "Review cleanup  →") {
                                     sessions.nav.open(.storage, "cleanup")
                                     if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
                                 }.buttonStyle(PrimaryActionStyle())
                                 Button("Check performance") { sessions.nav.open(.performance, "culprits") }
-                                    .buttonStyle(.plain).foregroundStyle(Journal.muted).fontWeight(.semibold)
+                                    .buttonStyle(SMMacButtonStyle(.quiet))
                             }.padding(.top, 8)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         TimelineView(.everyMinute) { tick in
@@ -78,13 +89,13 @@ struct MacOverview: View {
                                         onExplain((disk ?? readingCapacityStatus) + " " + PerformanceActivityOverview.latestSummary(in: sessions.performance))
                                     }
                                 }
-                            }.font(.callout).buttonStyle(.plain).foregroundStyle(Journal.green)
+                            }.font(.callout).buttonStyle(SMMacButtonStyle(.quiet)).foregroundStyle(Journal.green)
                         }.frame(width: stacked ? nil : min(490, bounds.size.width * 0.37))
                         Divider()
                         PerformanceCulpritOverview(session: sessions.performance)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }.fixedSize(horizontal: false, vertical: true)
-                }.padding(.horizontal, inset).padding(.vertical, 24)
+                }.padding(.horizontal, inset).padding(.vertical, 32)
                     .frame(maxWidth: 1400).frame(maxWidth: .infinity)
             }
         }.task { await refreshCapacity() }
@@ -115,7 +126,15 @@ private struct PrimaryActionStyle: ButtonStyle {
             .padding(.horizontal, 19).padding(.vertical, 11)
             .foregroundStyle(Color(white: 0.09))
             .background(Journal.green.opacity(configuration.isPressed ? 0.75 : 1), in: Capsule())
-            .contentShape(RoundedRectangle(cornerRadius: 6))
+            .contentShape(Capsule())
+            .modifier(ActionHover())
+    }
+}
+
+private struct ActionHover: ViewModifier {
+    @State private var inside = false
+    func body(content: Content) -> some View {
+        content.brightness(inside ? 0.10 : 0).onHover { inside = $0 }
     }
 }
 

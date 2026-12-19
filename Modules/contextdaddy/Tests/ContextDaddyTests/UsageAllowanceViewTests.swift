@@ -44,7 +44,7 @@ struct UsageAllowanceViewTests {
         let fixture = #"""
         {"schema_version":"contextdaddy.provider-quota/v1","generated_at":"2026-10-09T12:00:00Z","providers":[
           {"provider":"codex","status":"ready","source":"Fixture · Codex app-server","checked_at":"2026-10-09T12:00:00Z","plan":"pro","windows":[{"id":"codex.primary","label":"5-hour window","window_duration_minutes":300,"remaining_percent":70,"reset_description":"Today at 5:30pm"},{"id":"codex.secondary","label":"Weekly window","window_duration_minutes":10080,"remaining_percent":60,"reset_description":"Oct 15 at 2:43am"}],"credits":{"balance":12345.67},"reset_credits":2,"earliest_reported_reset_credit_expiry_unix":1793386560,"latest_reported_reset_credit_expiry_unix":1795978560,"reset_credit_details_count":2},
-          {"provider":"claude","status":"ready","source":"Fixture · Claude usage","checked_at":"2026-10-09T12:00:00Z","windows":[{"id":"current","label":"Current window","remaining_percent":80,"reset_description":"Today at 8:30pm"},{"id":"weekly","label":"Weekly window","remaining_percent":60,"reset_description":"Oct 16 at 5:30pm"}],"credits":{"used_amount":25,"limit_amount":150},"claude_reset_grants":{"fullCount":1,"fiveHourCount":2,"checkedAt":"2026-10-09T12:00:00Z","grants":[{"kind":"full","count":1,"expiresAtUnix":1793386560,"paused":false,"usableNow":true},{"kind":"five-hour","count":2,"expiresAtUnix":1795978560,"paused":true,"usableNow":false}]}},
+          {"provider":"claude","status":"ready","source":"Fixture · Claude usage","checked_at":"2026-10-09T12:00:00Z","windows":[{"id":"current","label":"Current window","remaining_percent":80,"reset_description":"Today at 8:30pm"},{"id":"weekly","label":"Weekly window","remaining_percent":60,"reset_description":"Oct 16 at 5:30pm"}],"credits":{"used_amount":25,"limit_amount":150},"claude_reset_grants":{"fullCount":1,"fiveHourCount":2,"checkedAt":"2026-10-09T12:00:00Z","grants":[{"kind":"fable","count":1,"expiresAtUnix":1950000000,"paused":false,"usableNow":true},{"kind":"fable","count":1,"expiresAtUnix":1950000000,"paused":false,"usableNow":true},{"kind":"full","count":1,"expiresAtUnix":1950000000,"paused":false,"usableNow":true},{"kind":"five-hour","count":2,"expiresAtUnix":1950900000,"paused":true,"usableNow":false}]}},
           {"provider":"grok","status":"ready","source":"Fixture · Grok CLI ACP x.ai/billing","checked_at":"2026-10-09T12:00:00Z","plan":"SuperGrok","windows":[{"id":"grok.allowance","label":"Weekly window","remaining_percent":74.5,"resets_at_unix":1792022400}],"grok_billing":{"prepaidUSD":12.5,"onDemandEnabled":true,"onDemandUsedUSD":5,"onDemandCapUSD":20,"unifiedBilling":true,"periodStart":"2026-10-08T00:00:00Z"}}
         ]}
         """#
@@ -52,6 +52,8 @@ struct UsageAllowanceViewTests {
         for provider in ["codex", "claude", "grok"] { model.quotaReceipts[provider] = receipt }
         #expect(UsageAllowanceView.creditText(receipt.providers[2]) == 12.5.formatted(.currency(code: "USD")))
         #expect(UsageAllowanceView.windowKind(receipt.providers[0].windows[1]) == "weekly")
+        let events = AllowanceDatesView.events(receipt.providers[1], now: Date(timeIntervalSince1970: 1800000000))
+        #expect(events.contains { $0.detail.contains("2 Fable resets") })
         #expect(UsageAllowanceView.visibleWindows(receipt.providers[1]).map(\.id) == ["weekly", "current"])
         #expect(UsageAllowanceView.visibleWindows(receipt.providers[0]).map(\.id) == ["codex.secondary"])
         for width in [960, 1180, 1440] {

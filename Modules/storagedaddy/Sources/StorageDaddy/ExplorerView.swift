@@ -314,32 +314,40 @@ struct ExplorerView: View {
     @ViewBuilder private var emptyState: some View {
         if let destination = scanDestination {
             VStack(alignment: .leading, spacing: 20) {
-                SMWorkspaceHeader(worktreesOnly ? "Git worktrees" : destination.title) { EmptyView() }
-                VStack(alignment: .leading, spacing: 18) {
-                    Label("Choose a scan location", systemImage: destination.icon)
-                        .font(.title2.weight(.semibold)).foregroundStyle(AppColors.ink)
-                    Text(scanPrompt(for: destination))
-                        .font(.body).foregroundStyle(Tints.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 16) {
-                        Button("Choose folder…") { m.chooseFolder(destination: destination) }
-                            .buttonStyle(SMMacButtonStyle(.primary))
-                        Menu("Other locations") {
-                            Button("Scan Home Folder") { m.start(FileManager.default.homeDirectoryForCurrentUser, destination: destination) }
-                            Button("Scan a Disk…") { choosingDisk = true }
-                            Button("Scan user caches") { m.scanUserCaches(destination: destination) }
-                        }.menuStyle(.borderlessButton).fixedSize()
+                SMWorkspaceHeader(worktreesOnly ? "Git worktrees" : destination.title,
+                                  subtitle: scanPrompt(for: destination)) { EmptyView() }
+                VStack(spacing: 4) {
+                    location("Choose a folder…", "Limit the scan to one location", "folder") {
+                        m.chooseFolder(destination: destination)
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(24)
-                .background(Tints.mint.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Tints.secondaryText.opacity(0.2)))
+                    location("Scan Home", "Include your personal files and projects", "house") {
+                        m.start(FileManager.default.homeDirectoryForCurrentUser, destination: destination)
+                    }
+                    location("Choose a disk…", "Browse mounted volumes", "externaldrive") { choosingDisk = true }
+                    location("Scan user caches", "Check temporary files saved by apps", "archivebox") {
+                        m.scanUserCaches(destination: destination)
+                    }
+                }.padding(8).background(AppColors.ink.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
                 Spacer()
-            }.padding(28)
+            }.padding(32).frame(maxWidth: 900, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             scanWelcome
         }
+    }
+
+    private func location(_ name: String, _ detail: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: icon).font(.title2).foregroundStyle(Tints.mint).frame(width: 28)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(name).font(.system(size: 17, weight: .medium))
+                    Text(detail).font(.system(size: 14)).foregroundStyle(Tints.secondaryText)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Tints.secondaryText)
+            }.padding(16).contentShape(Rectangle())
+        }.buttonStyle(.plain).modifier(StorageRowHover())
     }
 
     private func scanPrompt(for destination: Workspace) -> String {
@@ -781,5 +789,13 @@ struct StorageWindowChrome: ViewModifier {
         if embedded { content }
         else if hideToolbar { content.smWorkspaceWindowChrome().toolbar(.hidden, for: .windowToolbar) }
         else { content.smWorkspaceWindowChrome() }
+    }
+}
+
+struct StorageRowHover: ViewModifier {
+    @State private var hovered = false
+    func body(content: Content) -> some View {
+        content.background(AppColors.ink.opacity(hovered ? 0.065 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .onHover { hovered = $0 }
     }
 }
