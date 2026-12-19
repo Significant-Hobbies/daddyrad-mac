@@ -369,10 +369,10 @@ struct SkillLibraryView: View {
     private var simpleActions: some View {
         HStack {
             Button("Clean up duplicates", systemImage: "square.on.square") { openOrganization(.cleanup) }.accessibilityLabel("Clean up duplicates")
+            Button("Plugins") { model.skillsMode = .plugins }
             Menu("More") {
                 Button(SkillsMode.ledger.rawValue) { model.skillsMode = .ledger }
                 Button(SkillsMode.redundancy.rawValue) { model.skillsMode = .redundancy }
-                Button("manage plugins…") { model.skillsMode = .plugins }.accessibilityLabel("Manage plugins…")
                 Button("create skill…") { showCreate = true }.accessibilityLabel("Create skill…")
                 Button("import skill…") { importFolder() }.accessibilityLabel("Import skill…")
                 Button("search locations…") { showLocations = true }.accessibilityLabel("Search locations…")

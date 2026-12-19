@@ -314,7 +314,15 @@ struct ExplorerView: View {
     @ViewBuilder private var emptyState: some View {
         if let destination = scanDestination {
             VStack(alignment: .leading, spacing: 20) {
-                SMWorkspaceHeader(worktreesOnly ? "Git worktrees" : destination.title,
+                if destination == .appData {
+                    Button("Applications", systemImage: "chevron.left") { m.workspace = .applications }
+                        .buttonStyle(SMMacButtonStyle(.quiet))
+                } else if destination == .projects {
+                    Button("Developer storage", systemImage: "chevron.left") { m.workspace = .developer }
+                        .buttonStyle(SMMacButtonStyle(.quiet))
+                }
+                let title = destination == .developer ? "Developer storage" : destination.title
+                SMWorkspaceHeader(worktreesOnly ? "Git worktrees" : title,
                                   subtitle: scanPrompt(for: destination)) { EmptyView() }
                 VStack(spacing: 4) {
                     location("Choose a folder…", "Limit the scan to one location", "folder") {
@@ -411,6 +419,8 @@ struct ExplorerView: View {
         case .projects:
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    Button("Developer storage", systemImage: "chevron.left") { m.workspace = .developer }
+                        .buttonStyle(SMMacButtonStyle(.quiet))
                     Button("refresh project evidence", action: m.reviewProjects).accessibilityLabel("Refresh project evidence")
                         .buttonStyle(SMMacButtonStyle(.secondary)).disabled(m.busy || m.projectReviewStatus == .loading)
                     if m.projectReviewStatus == .loading {
@@ -424,6 +434,8 @@ struct ExplorerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
+                        Button("Applications", systemImage: "chevron.left") { m.workspace = .applications }
+                            .buttonStyle(SMMacButtonStyle(.quiet))
                         Button("refresh app reference", action: m.refreshAppDataReview).accessibilityLabel("Refresh app reference")
                             .buttonStyle(SMMacButtonStyle(.secondary)).disabled(m.busy || m.appDataReviewLoading)
                         if m.appDataReviewLoading {

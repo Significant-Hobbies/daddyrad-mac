@@ -71,7 +71,14 @@ struct Destination: Identifiable, Hashable {
     @Published var query = ""
     func open(_ item: Destination) {
         query = ""
-        selected = item
+        // Resolve old shortcuts and menu destinations here, including direct Destination callers.
+        let replacement: String
+        switch (item.workspace, item.key) {
+        case (.performance, "traces"), (.performance, "follow-up"): replacement = "diagnose"
+        case (.browser, "dashboard"): replacement = "history"
+        default: selected = item; return
+        }
+        if let target = item.workspace.tools.first(where: { $0.key == replacement }) { selected = target }
     }
     func open(_ workspace: Workspace, _ key: String) {
         switch (workspace, key) {

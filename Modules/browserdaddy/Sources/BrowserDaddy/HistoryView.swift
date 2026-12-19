@@ -295,8 +295,11 @@ struct HistoryView: View {
     }
 
     private var resultSummary: String {
-        model.historyRows.count == 500 ? "Showing the latest 500 matches"
-            : "\(model.historyRows.count.formatted()) \(model.historyRows.count == 1 ? "visit" : "visits")"
+        let rows = model.historyRows
+        let sites = Set(rows.map(\.host).filter { !$0.isEmpty }).count
+        let pages = Set(rows.map(\.url)).count
+        let scope = rows.count == 500 ? "Latest 500 matches" : "\(rows.count.formatted()) \(rows.count == 1 ? "visit" : "visits")"
+        return "\(scope) · \(pages.formatted()) unique \(pages == 1 ? "page" : "pages") · \(sites.formatted()) \(sites == 1 ? "host" : "hosts")"
     }
 
     private var tagFilterLabel: String {

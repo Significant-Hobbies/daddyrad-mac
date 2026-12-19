@@ -63,6 +63,8 @@ struct ProjectsContextView: View {
         ScrollViewReader { scroll in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+            Button("Memory & instructions", systemImage: "chevron.left") { model.show(.memory) }
+                .buttonStyle(SMMacButtonStyle(.quiet))
             ScreenHeader(
                 eyebrow: "Project context",
                 title: "Instructions and skills by project",

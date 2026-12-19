@@ -42,7 +42,9 @@ final class NavigationTests: XCTestCase {
         for item in Workspace.allCases.flatMap(\.tools) {
             nav.query = "search"
             nav.open(item.workspace, item.key)
-            XCTAssertEqual(nav.selected, item)
+            let aliases = ["Performance/traces": "diagnose", "Performance/follow-up": "diagnose", "Browser/dashboard": "history"]
+            XCTAssertEqual(nav.selected.workspace, item.workspace)
+            XCTAssertEqual(nav.selected.key, aliases[item.id] ?? item.key)
             XCTAssertTrue(nav.query.isEmpty)
         }
         let previous = nav.selected
@@ -64,7 +66,19 @@ final class NavigationTests: XCTestCase {
         let routes = TaskTool.catalog + TaskTool.specialist
         XCTAssertEqual(Set(routes.map(\.id)).count, routes.count)
         XCTAssertEqual(Set(Workspace.allCases.flatMap(\.tools).map(\.id)).subtracting(routes.map(\.id)),
-                       ["Performance/traces", "Performance/configuration"])
+                       ["Performance/traces", "Performance/configuration", "Performance/follow-up", "Browser/dashboard"])
+        XCTAssertEqual(MacTask.daily.dropFirst().map { $0.tools.count }, [4, 4, 4, 2, 5, 4])
+        for tool in TaskTool.specialist {
+            let parent = TaskTool.sidebarItem(for: tool.destination)
+            XCTAssertEqual(parent?.task, tool.task)
+            XCTAssertEqual(parent?.destination.key, tool.parentKey)
+        }
+        for (query, key) in ["plugins": "plugins", "follow-up": "diagnose", "browsing dashboard": "history",
+                             "memory pressure": "memory", "app data": "app-data", "restore moved files": "easy-move"] {
+            XCTAssertEqual(TaskTool.results(query).first?.destination.key, key, query)
+        }
+        XCTAssertEqual(TaskTool.results("plugins").map(\.destination.key), ["plugins"])
+        XCTAssertFalse(TaskTool.results("agents").contains { $0.parentKey != nil })
         XCTAssertEqual(TaskTool.results("").map(\.task), [.home, .clean, .files, .performance, .network, .agents, .browser])
         XCTAssertEqual(TaskTool.results("agent access").first?.task, .settings)
         XCTAssertEqual(TaskTool.results("traces").first?.destination.key, "diagnose")

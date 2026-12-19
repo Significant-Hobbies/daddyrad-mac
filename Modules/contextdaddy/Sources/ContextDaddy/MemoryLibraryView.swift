@@ -50,6 +50,11 @@ struct MemoryLibraryView: View {
                         ScreenHeader(eyebrow: "Your agents’ context", title: "Memory",
                             subtitle: "Keep the useful context. Review what your agents can remember.", art: .sources,
                             compact: width < 760)
+                        HStack(spacing: 10) {
+                            Button("By project", systemImage: "folder") { model.show(.projects) }
+                            Button("Source files", systemImage: "doc.text") { model.showEvidence(.inventory) }
+                            Button("Check setup", systemImage: "stethoscope") { model.showEvidence(.diagnostics) }
+                        }.buttonStyle(SMMacButtonStyle(.secondary))
                         folderControls
                         if loading { ProgressView("Finding instructions and saved memory…") }
                         if let failure { Text(failure).foregroundStyle(DaddyTheme.amber).textSelection(.enabled) }

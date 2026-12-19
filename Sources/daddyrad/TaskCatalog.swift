@@ -37,9 +37,10 @@ struct TaskTool: Identifiable {
     let destination: Destination
     let label: String
     let keywords: String
+    let parentKey: String?
     var id: String { destination.id }
 
-    init(_ task: MacTask, _ workspace: Workspace, _ key: String, _ label: String, _ keywords: String = "") {
+    init(_ task: MacTask, _ workspace: Workspace, _ key: String, _ label: String, _ keywords: String = "", under parentKey: String? = nil) {
         guard let route = workspace.tools.first(where: { $0.key == key }) else {
             preconditionFailure("Unknown destination \(workspace)/\(key)")
         }
@@ -47,6 +48,7 @@ struct TaskTool: Identifiable {
         self.destination = route
         self.label = label
         self.keywords = keywords
+        self.parentKey = parentKey
     }
 
     static let catalog: [Self] = [
@@ -55,56 +57,57 @@ struct TaskTool: Identifiable {
         .init(.clean, .storage, "duplicates", "Find duplicates"),
         .init(.clean, .storage, "developer", "Developer storage", "dependencies build caches"),
         .init(.clean, .storage, "ai-sessions", "Archive AI sessions"),
-        .init(.clean, .storage, "easy-move", "Move or recover files", "restore"),
         .init(.files, .storage, "files", "Find files", "search"),
         .init(.files, .storage, "explore", "Explore disk usage", "large folders"),
-        .init(.files, .storage, "applications", "Applications"),
-        .init(.files, .storage, "app-data", "App data"),
-        .init(.files, .storage, "projects", "Projects"),
-        .init(.files, .storage, "history", "Disk usage over time", "snapshots"),
+        .init(.files, .storage, "applications", "Apps & support files", "applications"),
+        .init(.files, .storage, "history", "Scan history & recovery", "snapshots disk usage over time"),
         .init(.performance, .performance, "culprits", "CPU & memory usage", "ram slow"),
-        .init(.performance, .performance, "processes", "Running processes", "stop"),
-        .init(.performance, .performance, "diagnose", "Diagnose a slowdown", "record profile traces export"),
-        .init(.performance, .performance, "memory", "Memory pressure", "ram"),
+        .init(.performance, .performance, "processes", "Running processes", "stop history"),
+        .init(.performance, .performance, "diagnose", "Diagnose a slowdown", "record profile traces export compare follow-up follow up"),
         .init(.performance, .performance, "thermals", "Fans, heat & battery"),
         .init(.network, .network, "wifi", "Signal & speed", "internet wifi"),
         .init(.network, .performance, "ports", "Listening ports", "network"),
         .init(.agents, .agents, "usage", "Usage & credits", "codex claude grok reset expiry"),
-        .init(.agents, .performance, "agents", "Live sessions"),
-        .init(.agents, .agents, "skills", "Skills"),
-        .init(.agents, .agents, "plugins", "Plugins"),
+        .init(.agents, .performance, "agents", "Live agent processes"),
+        .init(.agents, .agents, "skills", "Skills & plugins"),
         .init(.agents, .agents, "memory", "Memory & instructions"),
-        .init(.agents, .agents, "projects", "Project context"),
-        .init(.agents, .agents, "telemetry", "Review agent runs"),
+        .init(.agents, .agents, "telemetry", "Run history"),
         .init(.browser, .browser, "attention", "Time on sites", "screen time"),
         .init(.browser, .browser, "tabs", "Open tabs"),
-        .init(.browser, .browser, "history", "History & tags"),
+        .init(.browser, .browser, "history", "History & tags", "browsing dashboard archive totals"),
         .init(.browser, .browser, "blocking", "Block sites"),
         .init(.settings, .storage, "settings", "Storage settings"),
         .init(.settings, .storage, "agent-access", "AI access to storage scans", "codex mcp"),
         .init(.settings, .storage, "drive-monitoring", "Disk space alerts"),
-        .init(.settings, .storage, "mac-controls", "Mac controls"),
+        .init(.settings, .storage, "mac-controls", "Privacy, Finder & Mac preferences", "dock typing windows"),
         .init(.settings, .performance, "alerts", "Performance alerts"),
         .init(.settings, .performance, "access", "App permissions"),
         .init(.settings, .browser, "permissions", "Browser permissions"),
         .init(.settings, .browser, "router", "Open links in a browser profile"),
     ]
 
-    // Direct shortcuts for recovery, diagnosis and scoped work. Keep these
-    // reachable by name without making them separate everyday choices.
+    // Search shortcuts target an operation inside a task, never a second sidebar row.
     static let specialist: [Self] = [
-        .init(.clean, .storage, "worktrees", "Review Git worktrees"),
-        .init(.performance, .performance, "follow-up", "Compare a follow-up recording"),
-        .init(.agents, .agents, "cleanup", "Clean up or restore skills"),
-        .init(.agents, .agents, "files", "Inspect agent source files"),
-        .init(.agents, .agents, "diagnostics", "Diagnose agent setup"),
-        .init(.browser, .browser, "dashboard", "Review browsing history totals")
+        .init(.performance, .performance, "memory", "Inspect memory pressure", "ram history", under: "processes"),
+        .init(.clean, .storage, "worktrees", "Review Git worktrees", under: "developer"),
+        .init(.clean, .storage, "projects", "Review project artifacts", "projects recovery plan", under: "developer"),
+        .init(.files, .storage, "app-data", "Inspect app data", "support files", under: "applications"),
+        .init(.files, .storage, "easy-move", "Restore moved files", "easy move recovery", under: "history"),
+        .init(.agents, .agents, "plugins", "Manage plugins", under: "skills"),
+        .init(.agents, .agents, "cleanup", "Restore or clean up skills", under: "skills"),
+        .init(.agents, .agents, "projects", "Compare project instructions", "project context", under: "memory"),
+        .init(.agents, .agents, "files", "Inspect agent source files", under: "memory"),
+        .init(.agents, .agents, "diagnostics", "Diagnose agent setup", under: "memory")
     ]
 
+    static func sidebarItem(for item: Destination) -> Self? {
+        if let direct = catalog.first(where: { $0.destination == item }) { return direct }
+        guard let detail = specialist.first(where: { $0.destination == item }) else { return nil }
+        return catalog.first { $0.task == detail.task && $0.destination.key == detail.parentKey }
+    }
+
     static func owner(of item: Destination) -> MacTask {
-        if item.workspace == .performance && item.key == "traces" { return .performance }
-        if item.workspace == .performance && item.key == "configuration" { return .settings }
-        return (catalog + specialist).first { $0.destination == item }?.task ?? .home
+        sidebarItem(for: item)?.task ?? .home
     }
 
     static func results(_ query: String) -> [Self] {
@@ -112,13 +115,18 @@ struct TaskTool: Identifiable {
         if terms.isEmpty { return MacTask.daily.compactMap { $0.tools.first } }
         let matches = (catalog + specialist).filter { tool in
             let d = tool.destination
-            let words = [tool.label, d.title, d.key, tool.keywords, d.workspace.rawValue, tool.task.rawValue]
-                .joined(separator: " ").lowercased()
+            let names = [tool.label, d.title, d.key, tool.keywords].joined(separator: " ").lowercased()
+            let group = [d.workspace.rawValue, tool.task.rawValue].joined(separator: " ").lowercased()
+            if tool.parentKey != nil && terms.allSatisfy({ group.contains($0) }) { return false }
+            let words = names + " " + group
             return terms.allSatisfy { words.contains($0) }
         }
         // Return should prefer a named tool over an incidental group match.
         let exact = terms.joined(separator: " ")
-        return matches.sorted { a, b in
+        let exactDetails = matches.filter { $0.parentKey != nil && $0.destination.key == exact }
+        return matches.filter { candidate in
+            !exactDetails.contains { $0.task == candidate.task && $0.parentKey == candidate.destination.key }
+        }.sorted { a, b in
             func rank(_ tool: TaskTool) -> Int {
                 let names = [tool.destination.title, tool.label, tool.destination.key].map { $0.lowercased() }
                 if names.contains(exact) { return 0 }

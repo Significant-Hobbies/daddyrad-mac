@@ -10,7 +10,8 @@ struct TaskSidebar: View {
     private static let logo = Bundle.module.url(forResource: "FieldDoctor", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
 
     var body: some View {
-        let current = TaskTool.owner(of: nav.selected)
+        let selectedItem = TaskTool.sidebarItem(for: nav.selected)
+        let current = selectedItem?.task ?? .home
         GeometryReader { bounds in
             let compact = bounds.size.height < 760
             VStack(alignment: .leading, spacing: 0) {
@@ -67,11 +68,11 @@ struct TaskSidebar: View {
                                         ForEach(task.tools) { tool in
                                             Button { nav.open(tool.destination) } label: {
                                                 Text(tool.label)
-                                                    .font(.system(size: 15, weight: nav.selected == tool.destination ? .semibold : .regular))
+                                                    .font(.system(size: 15, weight: selectedItem?.id == tool.id ? .semibold : .regular))
                                                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                                                     .padding(.horizontal, 10).padding(.vertical, compact ? 5 : 7)
                                                     .frame(maxWidth: .infinity, minHeight: compact ? 30 : 34, alignment: .leading)
-                                            }.buttonStyle(NavigationRowStyle(selected: nav.selected == tool.destination, secondary: true)).id(tool.id)
+                                            }.buttonStyle(NavigationRowStyle(selected: selectedItem?.id == tool.id, secondary: true)).id(tool.id)
                                         }
                                     }.padding(.leading, 12)
                                         .overlay(alignment: .leading) { Rectangle().fill(Journal.rule).frame(width: 1) }

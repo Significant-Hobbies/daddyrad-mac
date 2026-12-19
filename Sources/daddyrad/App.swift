@@ -199,7 +199,7 @@ private extension String {
     private func showRoutingError() {
         let alert = NSAlert()
         alert.messageText = "Couldn’t open the link"
-        alert.informativeText = "Open Browser → Link router & profiles and choose an installed browser."
+        alert.informativeText = "In Settings, select “Open links in a browser profile” and choose an installed browser."
         alert.runModal()
     }
 
