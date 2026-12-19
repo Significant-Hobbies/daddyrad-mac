@@ -7,6 +7,21 @@ import Testing
 
 @MainActor
 struct UsageAllowanceViewTests {
+    @Test func grantHeadlineRequiresFreshUnexpiredResetEvidence() throws {
+        let json = #"{"provider":"codex","status":"ready","source":"fixture","checked_at":"2026-11-07T13:00:00Z","windows":[],"credits":{"balance":260},"reset_credits":1,"earliest_reported_reset_credit_expiry_unix":1950000000}"#
+        let status = try JSONDecoder().decode(ProviderQuotaStatus.self, from: Data(json.utf8))
+        let checked = try #require(AllowanceAutoCheckPolicy.checkDate(status.checkedAt))
+        let highlight = try #require(UsageAllowanceView.highlight(status, now: checked))
+        #expect(highlight.title == "1 full reset left.")
+        #expect(highlight.detail.contains("reset grant"))
+        #expect(UsageAllowanceView.highlight(status, now: checked.addingTimeInterval(86400)) == nil)
+        var expired = status
+        expired.earliestReportedResetCreditExpiryUnix = Int64(checked.timeIntervalSince1970)
+        #expect(UsageAllowanceView.highlight(expired, now: checked) == nil)
+        expired.earliestReportedResetCreditExpiryUnix = nil
+        #expect(UsageAllowanceView.highlight(expired, now: checked) == nil)
+    }
+
     @Test func checkedTimeIsVisibleForFreshStaleAndFractionalReadings() throws {
         let status = try JSONDecoder().decode(ProviderQuotaStatus.self, from: Data(#"{"provider":"claude","status":"ready","source":"fixture","checked_at":"2026-11-07T13:00:00.123Z","windows":[]}"#.utf8))
         let checked = try #require(AllowanceAutoCheckPolicy.checkDate(status.checkedAt))

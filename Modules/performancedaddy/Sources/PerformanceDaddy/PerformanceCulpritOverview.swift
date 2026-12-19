@@ -39,7 +39,7 @@ public struct PerformanceCulpritOverview: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Top processes").font(.headline)
+                    Text("Top processes").font(.custom("Georgia-Bold", size: 23)).foregroundStyle(Color(red: 0.97, green: 0.93, blue: 0.82))
                     TimelineView(.periodic(from: .now, by: 10)) { tick in
                         Text(status(at: tick.date)).font(.caption).foregroundStyle(.secondary)
                     }

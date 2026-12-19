@@ -11,8 +11,6 @@ struct MacOverview: View {
     @State private var capacity: StorageWorkspaceCapacity?
     @State private var readDate: Date?
     @State private var reading = false
-    private static let artwork = Bundle.module.url(forResource: "Review", withExtension: "png").flatMap(NSImage.init(contentsOf:))
-
     init(sessions: Sessions, onExplain: ((String) -> Void)? = nil) {
         self.sessions = sessions
         self.onExplain = onExplain
@@ -20,77 +18,75 @@ struct MacOverview: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                SMWorkspaceHeader("Mac overview") {
-                    if let onExplain {
-                        Button("Explain Mac health", systemImage: "sparkle") {
-                            let reading = capacity.map { "\(format($0.freeBytes)) free on the startup disk out of \(format($0.totalBytes))." }
-                            let disk = reading ?? readingCapacityStatus
-                            let activity = PerformanceActivityOverview.latestSummary(in: sessions.performance)
-                            onExplain(disk + " " + activity)
-                        }
-                        .buttonStyle(SMMacButtonStyle(.secondary))
-                    }
-                }
-                HStack(alignment: .top, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack {
-                            Label("Startup disk", systemImage: "internaldrive").fontWeight(.medium)
-                            Spacer()
+        GeometryReader { bounds in
+            let wide = bounds.size.width >= 1020
+            let inset: CGFloat = wide ? 56 : 32
+            ScrollView {
+                VStack(alignment: .leading, spacing: 25) {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Journal.label("Overview   /   Startup disk")
+                            Text(capacity.map { headline($0.freeBytes) + " free." } ?? (reading ? "Measuring…" : "Startup disk"))
+                                .font(Journal.heading(wide ? 62 : 50)).foregroundStyle(Journal.cream)
+                                .lineLimit(1).minimumScaleFactor(0.68).accessibilityAddTraits(.isHeader)
                             if let capacity, capacity.totalBytes > 0 {
                                 let used = 1 - Double(capacity.freeBytes) / Double(capacity.totalBytes)
-                                Text(used.formatted(.percent.precision(.fractionLength(0))) + " used")
-                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                Text("Your startup disk is \(used.formatted(.percent.precision(.fractionLength(0)))) full. \(format(capacity.totalBytes)) total.")
+                                    .font(.system(size: 17))
+                                Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" }
+                                     ?? "Review caches, build products and idle worktrees.")
+                                    .foregroundStyle(Journal.muted)
+                            } else {
+                                Text(readingCapacityStatus).foregroundStyle(Journal.muted)
                             }
-                        }
-                        if let capacity {
-                            Text(format(capacity.freeBytes) + " free")
-                                .font(.system(size: 36, weight: .semibold)).monospacedDigit().tracking(-1.5)
-                            Text("\(format(capacity.totalBytes - capacity.freeBytes)) used of \(format(capacity.totalBytes))")
-                                .font(.callout).foregroundStyle(.secondary)
-                            CapacityStrip(used: 1 - Double(capacity.freeBytes) / Double(max(1, capacity.totalBytes)))
-                        } else {
-                            Text(reading ? "Measuring capacity…" : "Capacity unavailable").foregroundStyle(.secondary)
-                        }
-                        HStack {
-                            if let readDate { Text(readDate, style: .time).font(.caption).foregroundStyle(.secondary) }
-                            Button("Refresh") { Task { await refreshCapacity() } }.buttonStyle(.link).disabled(reading)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Divider()
-                    VStack(alignment: .leading, spacing: 9) {
-                        Label("Developer storage", systemImage: "hammer").fontWeight(.medium)
-                        Text(storage.cleanupMeasuredBytes.map { format($0) + " in cleanup candidates" } ?? "Find space to clean").font(.title2.bold())
-                        Text("Review caches, build products and idle worktrees, with measured sizes and recovery details.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Button(storage.cleanupCandidates.isEmpty ? "Find storage culprits" : "Review cleanup findings", systemImage: "magnifyingglass") {
-                            sessions.nav.open(.storage, "cleanup")
-                            if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
-                        }.buttonStyle(PrimaryActionStyle())
-                    }.padding(.trailing, 54)
-                        .overlay(alignment: .topTrailing) {
-                            if let artwork = Self.artwork {
-                                Image(nsImage: artwork).resizable().scaledToFit().blendMode(.lighten).frame(width: 56, height: 56)
-                                    .accessibilityHidden(true).allowsHitTesting(false)
-                            }
+                            HStack(spacing: 20) {
+                                Button(storage.cleanupCandidates.isEmpty ? "Review storage  →" : "Review cleanup findings  →") {
+                                    sessions.nav.open(.storage, "cleanup")
+                                    if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
+                                }.buttonStyle(PrimaryActionStyle())
+                                Button("Find resource culprits") { sessions.nav.open(.performance, "culprits") }
+                                    .buttonStyle(.plain).foregroundStyle(Journal.muted).fontWeight(.semibold)
+                            }.padding(.top, 8)
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                }.fixedSize(horizontal: false, vertical: true).padding(20).macPanel()
-                if storage.cleanupIsBusy {
-                    HStack { ProgressView().controlSize(.small); Text(storage.cleanupProgress) }
-                        .accessibilityElement(children: .combine)
-                }
-                if let change = storage.observedFreeSpaceChange {
-                    Text("Observed change in free space: " + format(change)).font(.headline)
-                }
-                PerformanceCulpritOverview(session: sessions.performance) {
-                    sessions.nav.open(.performance, "culprits")
-                }.padding(16).macPanel()
-                PerformanceActivityOverview(session: sessions.performance)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(16).macPanel()
-            }.padding(24).frame(maxWidth: 1400, alignment: .leading)
+                        TimelineView(.everyMinute) { tick in
+                            JournalArt(scene: .daily(on: tick.date))
+                        }
+                        .frame(width: min(bounds.size.width * 0.4, 520), height: min(310, bounds.size.height * 0.39))
+                    }
+                    if storage.cleanupIsBusy {
+                        HStack { ProgressView().controlSize(.small); Text(storage.cleanupProgress) }
+                    }
+                    if let change = storage.observedFreeSpaceChange {
+                        Text("Observed change in free space: " + format(change)).font(.headline)
+                    }
+                    Divider()
+                    HStack(alignment: .top, spacing: wide ? 34 : 20) {
+                        VStack(alignment: .leading, spacing: 24) {
+                            PerformanceActivityOverview(session: sessions.performance, diskUsage: capacity.flatMap {
+                                $0.totalBytes > 0 ? 1 - Double($0.freeBytes) / Double($0.totalBytes) : nil
+                            })
+                            HStack {
+                                if let readDate { Text(readDate, style: .time).foregroundStyle(.secondary) }
+                                Button("Refresh") { Task { await refreshCapacity() } }.disabled(reading)
+                                Spacer()
+                                if let onExplain {
+                                    Button("Explain Mac health", systemImage: "sparkle") {
+                                        let disk = capacity.map { "\(format($0.freeBytes)) free on the startup disk out of \(format($0.totalBytes))." }
+                                        onExplain((disk ?? readingCapacityStatus) + " " + PerformanceActivityOverview.latestSummary(in: sessions.performance))
+                                    }
+                                }
+                            }.font(.callout).buttonStyle(.plain).foregroundStyle(Journal.green)
+                        }.frame(width: min(490, bounds.size.width * 0.37))
+                        Divider()
+                        PerformanceCulpritOverview(session: sessions.performance)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }.fixedSize(horizontal: false, vertical: true)
+                }.padding(.horizontal, inset).padding(.vertical, 24)
+                    .frame(maxWidth: 1400).frame(maxWidth: .infinity)
+            }
         }.task { await refreshCapacity() }
     }
+
     private var readingCapacityStatus: String {
         reading ? "Measuring startup disk capacity." : "Startup disk capacity is unavailable."
     }
@@ -102,32 +98,21 @@ struct MacOverview: View {
         readDate = Date()
         reading = false
     }
+    private func headline(_ bytes: Int64) -> String {
+        let gigabytes = Double(bytes) / 1_000_000_000
+        guard gigabytes >= 1, gigabytes < 1000 else { return format(bytes) }
+        return gigabytes.formatted(.number.precision(.fractionLength(1))) + " GB"
+    }
+
     private func format(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal) }
 }
 private struct PrimaryActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .semibold))
-            .padding(.horizontal, 13).padding(.vertical, 7)
+            .padding(.horizontal, 19).padding(.vertical, 11)
             .foregroundStyle(Color(white: 0.09))
-            .background(Workspace.agents.tint.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 6))
+            .background(Journal.green.opacity(configuration.isPressed ? 0.75 : 1), in: Capsule())
             .contentShape(RoundedRectangle(cornerRadius: 6))
-    }
-}
-
-private struct CapacityStrip: View {
-    let used: Double
-
-    var body: some View {
-        Canvas { context, size in
-            let count = 56
-            let step = size.width / CGFloat(count)
-            for index in 0..<count {
-                let rect = CGRect(x: CGFloat(index) * step, y: 0, width: max(1, step - 2), height: size.height)
-                let filled = Double(index) < (used * Double(count)).rounded()
-                context.fill(Path(roundedRect: rect, cornerRadius: 1),
-                             with: .color(filled ? Color(red: 0.57, green: 0.66, blue: 0.98) : Color(white: 0.23)))
-            }
-        }.frame(height: 10).accessibilityHidden(true)
     }
 }
 

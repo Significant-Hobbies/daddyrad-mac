@@ -5,6 +5,18 @@ import XCTest
 
 @MainActor
 final class NavigationTests: XCTestCase {
+    func testDailyArtFollowsLocalCalendarDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Kolkata"))
+        let start = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let week = try (0...7).map { day in
+            Illustration.daily(on: try XCTUnwrap(calendar.date(byAdding: .day, value: day, to: start)), calendar: calendar)
+        }
+        XCTAssertEqual(Set(week.prefix(7)).count, 7)
+        XCTAssertEqual(week[0], week[7])
+        XCTAssertEqual(week[0], Illustration.daily(on: start.addingTimeInterval(86399), calendar: calendar))
+    }
+
     func testNotificationTapsOpenTheirSourceWorkspace() {
         XCTAssertEqual(HostDelegate.notificationRoute(id: "browserdaddy.alert.1", title: "").workspace, .browser)
         XCTAssertEqual(HostDelegate.notificationRoute(id: "contextdaddy.allowance.codex.codex.primary", title: ""), Workspace.agents.tools[0])

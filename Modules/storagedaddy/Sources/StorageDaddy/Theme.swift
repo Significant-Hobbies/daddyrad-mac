@@ -3,7 +3,7 @@ import SaaSMakerUI
 import AppKit
 
 enum AppColors {
-    static let canvas = adaptive(dark: NSColor(white: 0.08, alpha: 1), light: NSColor(white: 0.98, alpha: 1))
+    static let canvas = adaptive(dark: NSColor(srgbRed: 0.106, green: 0.106, blue: 0.098, alpha: 1), light: NSColor(white: 0.98, alpha: 1))
     static let panel = adaptive(dark: NSColor(white: 0.12, alpha: 1), light: .white)
     static let ink = adaptive(dark: NSColor(white: 0.94, alpha: 1), light: NSColor(white: 0.08, alpha: 1))
     static let secondary = adaptive(dark: NSColor(white: 0.66, alpha: 1), light: NSColor(white: 0.34, alpha: 1))
@@ -47,7 +47,7 @@ enum DaddyTheme {
         palette.warning = DaddyPalette.amber
         palette.destructive = DaddyPalette.coral
         palette.radius = 10
-        palette.displayFont = "Figtree"
+        palette.displayFont = "Georgia"
         palette.displayLowercase = false
         palette.uiLowercase = false
         palette.displayWeight = 600

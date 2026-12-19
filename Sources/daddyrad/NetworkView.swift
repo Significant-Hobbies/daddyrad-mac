@@ -18,20 +18,29 @@ struct NetworkView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SMWorkspaceHeader("Wi-Fi signal monitor") {
-                    if let onExplain {
-                        Button("Explain Wi-Fi readings", systemImage: "sparkle") {
-                            onExplain(explanationReading)
+                HStack {
+                    VStack(alignment: .leading, spacing: 15) {
+                        Journal.label("Network   /   Wi-Fi")
+                        Text("Signal monitor").font(Journal.heading(46)).foregroundStyle(Journal.cream)
+                            .accessibilityAddTraits(.isHeader)
+                        HStack {
+                            if let onExplain {
+                                Button("Explain Wi-Fi readings", systemImage: "sparkle") {
+                                    onExplain(explanationReading)
+                                }
+                                .buttonStyle(SMMacButtonStyle(.secondary))
+                            }
+                            Button(paused ? "Resume sampling" : "Pause sampling",
+                                   systemImage: paused ? "play.fill" : "pause.fill") {
+                                if paused { history.removeAll() }
+                                paused.toggle()
+                            }
+                            .buttonStyle(SMMacButtonStyle(.secondary))
+                            .disabled(latest == nil && !paused)
                         }
-                        .buttonStyle(SMMacButtonStyle(.secondary))
                     }
-                    Button(paused ? "Resume sampling" : "Pause sampling",
-                           systemImage: paused ? "play.fill" : "pause.fill") {
-                        if paused { history.removeAll() }
-                        paused.toggle()
-                    }
-                    .buttonStyle(SMMacButtonStyle(.secondary))
-                    .disabled(latest == nil && !paused)
+                    Spacer()
+                    JournalArt(scene: .kite).frame(width: 305, height: 172)
                 }
 
                 if let reading = latest {

@@ -312,20 +312,29 @@ struct DaddyradApp: App {
 struct Shell: View {
     let sessions: Sessions
     @ObservedObject var nav: Navigation
+    @State private var findingTool = false
     @State private var explanation: CodexWorkspaceExplanation?
 
     var body: some View {
-        HSplitView {
-            WorkspaceSidebar(nav: nav)
-                .padding(.top, 28)
-                .frame(minWidth: 218, idealWidth: 248, maxWidth: 278, maxHeight: .infinity)
-                .background(Color(white: 0.10))
-            GeometryReader { bounds in
+        VStack(spacing: 0) {
+            WorkspaceBar(nav: nav, findingTool: $findingTool)
+            Rectangle().fill(Journal.rule).frame(height: 1)
+            HStack(spacing: 0) {
+                if nav.selected.workspace.tools.count > 1 && nav.selected.key != "usage" {
+                    WorkspaceIndex(nav: nav)
+                    Rectangle().fill(Journal.rule).frame(width: 1)
+                }
                 workspaceContent
-                    .frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
             }
-            .background(Color(white: 0.08))
+        }
+        .background(Journal.paper)
+        .onReceive(NotificationCenter.default.publisher(for: .findWorkspaceTool)) { _ in findingTool = true }
+        .sheet(isPresented: $findingTool, onDismiss: { nav.query = "" }) {
+            WorkspaceSidebar(nav: nav) { findingTool = false }
+                .frame(width: 440, height: 550)
+                .preferredColorScheme(.dark)
         }
         .sheet(item: $explanation) { $0.sheet() }
         .background(WindowChrome())

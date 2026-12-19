@@ -5,7 +5,7 @@ import SaaSMakerUI
 enum BrowserTheme {
     static let palette: SMPalette = {
         var palette = SMPalette.ink.dark.brand(action, foreground: .black)
-        palette.background = Color(white: 0.08)
+        palette.background = Color(red: 0.106, green: 0.106, blue: 0.098)
         palette.surface = surface
         palette.card = surface
         palette.foreground = Color(white: 0.94)
@@ -18,7 +18,7 @@ enum BrowserTheme {
         palette.destructive = DaddyPalette.coral
         palette.warning = DaddyPalette.amber
         palette.radius = 10
-        palette.displayFont = "Figtree"
+        palette.displayFont = "Georgia"
         palette.displayWeight = 600
         palette.displayTracking = -0.025
         palette.displayLowercase = false
@@ -26,7 +26,7 @@ enum BrowserTheme {
         return palette
     }()
 
-    static let fog = Color(white: 0.08)
+    static let fog = Color(red: 0.106, green: 0.106, blue: 0.098)
     static let surface = Color(white: 0.12)
     static let ink = palette.foreground
     static let secondaryInk = palette.mutedForeground

@@ -110,6 +110,7 @@ struct Destination: Identifiable, Hashable {
 
 struct WorkspaceSidebar: View {
     @ObservedObject var nav: Navigation
+    let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
     private static let mascot = Bundle.module.url(forResource: "FieldDoctor", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
@@ -129,14 +130,16 @@ struct WorkspaceSidebar: View {
                     Image(nsImage: mascot).resizable().scaledToFit()
                         .frame(width: 34, height: 34).accessibilityHidden(true)
                 }
-                Text("daddyrad").font(.system(size: 19, weight: .semibold)).tracking(-0.7)
+                Text("Find a tool").font(Journal.heading(23))
+                Spacer()
+                Button("Done", action: close).keyboardShortcut(.cancelAction)
             }.padding(.top, 16).padding(.bottom, 18)
             SMSearchField("Find a tool…", text: $nav.query, focus: $searchFocused, accessibilityLabel: "Find a tool") {
                 guard !nav.query.isEmpty, let first = Workspace.allCases.flatMap(\.tools).first(where: matches) else { return }
-                nav.open(first)
+                select(first)
                 searchFocused = false
             }
-            .onReceive(NotificationCenter.default.publisher(for: .findWorkspaceTool)) { _ in searchFocused = true }
+            .onAppear { searchFocused = true }
             .padding(.bottom, 16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -168,7 +171,7 @@ struct WorkspaceSidebar: View {
                                             ForEach(workspace.tools) { tool in
                                                 SMSidebarTool(tool.title, selected: nav.selected == tool) {
                                                     browsingTools = false
-                                                    nav.open(tool)
+                                                    select(tool)
                                                 }
                                             }
                                         }
@@ -183,6 +186,11 @@ struct WorkspaceSidebar: View {
             .environment(\.smPalette, Self.palette)
     }
 
+    private func select(_ tool: Destination) {
+        nav.open(tool)
+        close()
+    }
+
     private func matches(_ item: Destination) -> Bool {
         let searchable = [item.title, item.key, item.workspace.rawValue].joined(separator: " ")
         return nav.query.isEmpty || searchable.localizedCaseInsensitiveContains(nav.query)
@@ -194,7 +202,7 @@ struct WorkspaceSidebar: View {
         let open = !direct && (nav.expanded.contains(workspace) || !nav.query.isEmpty)
         return VStack(alignment: .leading, spacing: 3) {
             Button {
-                if direct, let destination = workspace.tools.first { nav.open(destination) }
+                if direct, let destination = workspace.tools.first { select(destination) }
                 else {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                         nav.query = ""
@@ -224,7 +232,7 @@ struct WorkspaceSidebar: View {
             if open {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(tools.filter { !nav.query.isEmpty || workspace.shortcuts.contains($0.key) || $0 == nav.selected }) { item in
-                        SMSidebarTool(item.title, selected: nav.selected == item) { nav.open(item) }
+                        SMSidebarTool(item.title, selected: nav.selected == item) { select(item) }
                     }
                 }
                 .environment(\.smPalette, Self.palette.brand(workspace.tint, foreground: .black))

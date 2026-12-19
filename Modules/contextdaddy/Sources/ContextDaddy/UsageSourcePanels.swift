@@ -12,9 +12,13 @@ struct UsageAllowanceView: View {
     let stacked: Bool
     /// Focal number beside its detail list; below it when the page is narrow.
     var sideBySide = true
-    var showsSidebar = false
+    var illustrated = false
     var explain: (() -> Void)?
     @State private var preferencesOpen = false
+    @State private var expandedProviders: Set<String> = []
+    @State private var datesOpen = false
+    @AppStorage("contextDaddyTrackGlobalCodexResets") private var tracking = false
+    private let cream = Color(red: 0.97, green: 0.93, blue: 0.82)
 
     var body: some View {
         @Bindable var model = model
@@ -22,54 +26,101 @@ struct UsageAllowanceView: View {
         let read = providers.filter { model.quotaStatus(for: $0) != nil }
         let unread = providers.filter { model.quotaStatus(for: $0) == nil }
         VStack(alignment: .leading, spacing: 12) {
-            let header = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-            header {
-                Text("agent usage").font(DaddyTheme.heading(32))
-                if !stacked { Spacer() }
-                HStack {
-                    if let explain { Button("Explain usage", systemImage: "sparkle", action: explain) }
-                    providerControl
-                    checkAllControl
+            if illustrated {
+                HStack(spacing: 20) {
+                    VStack(alignment: .leading, spacing: 15) {
+                        Text("AGENTS   /   USAGE & ALLOWANCES")
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .tracking(1.2).foregroundStyle(DaddyTheme.mint)
+                        TimelineView(.everyMinute) { tick in
+                            let grant = read.contains("codex") && model.quotaErrors["codex"] == nil
+                                ? Self.highlight(readyStatus("codex"), now: tick.date) : nil
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(grant?.title ?? "Agent usage")
+                                    .font(.custom("Georgia", size: 56)).foregroundStyle(cream)
+                                    .lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                                Text(grant?.detail ?? "Allowances come from your providers. Local usage is tracked separately.")
+                                    .font(.system(size: 17)).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        HStack(spacing: 18) {
+                            Button("Upcoming dates  →") { datesOpen = true }
+                                .buttonStyle(.plain).font(.system(size: 14, weight: .semibold))
+                                .padding(.horizontal, 18).padding(.vertical, 11)
+                                .foregroundStyle(Color.black).background(DaddyTheme.mint, in: Capsule())
+                                .disabled(providers.isEmpty)
+                            checkAllControl
+                            providerControl
+                            if let explain { Button("Explain usage", systemImage: "sparkle", action: explain) }
+                        }.padding(.top, 8)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    ContextDoodleArt(topic: .telemetry).frame(width: 252, height: 252)
+                }
+                separator
+                Text("Allowances").font(.custom("Georgia-Bold", size: 26))
+                    .foregroundStyle(cream).padding(.vertical, 12)
+            } else {
+                let header = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                header {
+                    Text("Agent usage").font(.custom("Georgia", size: 32)).foregroundStyle(cream)
+                    if !stacked { Spacer() }
+                    HStack {
+                        if let explain { Button("Explain usage", systemImage: "sparkle", action: explain) }
+                        providerControl
+                        checkAllControl
+                    }
                 }
             }
-            .padding(.bottom, 8)
-            let layout = showsSidebar ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
-                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-            layout {
-                VStack(alignment: .leading, spacing: 14) {
-                    if providers.isEmpty {
-                        Text("Choose a provider to show its allowance and resume checks.")
-                    }
-                    ForEach(read, id: \.self) { provider in
+            VStack(alignment: .leading, spacing: 14) {
+                if providers.isEmpty {
+                    Text("Choose a provider to show its allowance and resume checks.")
+                }
+                ForEach(read, id: \.self) { provider in
+                    if illustrated, let ready = readyStatus(provider), let window = Self.focalWindow(ready) {
+                        allowanceLine(ready, window: window)
+                        separator
+                    } else {
                         Panel { providerReading(provider) }
                     }
-                    ForEach(unread, id: \.self) { unreadRow($0) }
-                    DisclosureGroup(isExpanded: $preferencesOpen) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            notificationControl
-                            Toggle("Refresh while viewing usage", isOn: $model.autoCheckAllowance)
-                                .toggleStyle(.switch).controlSize(.small)
-                            Text("Checks every 15 minutes while Usage is visible and the app is active.")
-                                .foregroundStyle(DaddyTheme.muted)
-                        }.font(.caption).padding(.top, 8)
-                    } label: {
-                        HStack {
-                            Label("Allowance alerts & refresh", systemImage: "bell")
-                            Spacer()
-                            if model.allowanceAlerts.enabled || model.autoCheckAllowance {
-                                Text("Every 15 min").foregroundStyle(DaddyTheme.muted)
-                            }
-                        }.font(.callout)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                if !providers.isEmpty {
-                    AllowanceDatesView(providers: providers)
-                        .frame(width: showsSidebar ? 300 : nil)
                 }
+                ForEach(unread, id: \.self) { unreadRow($0) }
+                DisclosureGroup(isExpanded: $preferencesOpen) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        notificationControl
+                        Toggle("Refresh while viewing usage", isOn: $model.autoCheckAllowance)
+                            .toggleStyle(.switch).controlSize(.small)
+                        Text("Checks every 15 minutes while Usage is visible and the app is active.")
+                            .foregroundStyle(DaddyTheme.muted)
+                    }.font(.caption).padding(.top, 8)
+                } label: {
+                    HStack {
+                        Label("Allowance alerts & refresh", systemImage: "bell")
+                        Spacer()
+                        if model.allowanceAlerts.enabled || model.autoCheckAllowance {
+                            Text("Every 15 min").foregroundStyle(DaddyTheme.muted)
+                        }
+                    }.font(.callout)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if !providers.isEmpty && !illustrated {
+                AllowanceDatesView(providers: providers)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $datesOpen) {
+            VStack(alignment: .trailing) {
+                Button("Done") { datesOpen = false }.keyboardShortcut(.cancelAction)
+                ScrollView { AllowanceDatesView(providers: providers) }
+            }.padding(20).frame(width: 460, height: 520)
+        }
         .background(SessionTimeWindowReader(view: visibility).frame(width: 0, height: 0))
+        .task(id: tracking && providers.contains("codex") && scenePhase == .active) {
+            guard tracking, providers.contains("codex"), scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await model.refreshCodexResetFeedIfNeeded()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.checkForAllowanceAlertsIfNeeded() } }
         }
@@ -88,6 +139,65 @@ struct UsageAllowanceView: View {
                                                      isActive: scenePhase == .active)
             }
         }
+    }
+
+    static func highlight(_ status: ProviderQuotaStatus?, now: Date) -> (title: String, detail: String)? {
+        guard let status, status.provider == "codex", status.status == "ready",
+              !AllowanceAutoCheckPolicy.isStale(checkedAt: status.checkedAt, now: now),
+              let count = status.resetCredits, count > 0,
+              let unix = status.earliestReportedResetCreditExpiryUnix else { return nil }
+        let expiry = Date(timeIntervalSince1970: Double(unix))
+        guard expiry > now else { return nil }
+        let title = count == 1 ? "1 full reset left." : "\(count) full resets left."
+        let label = count == 1 ? "Your Codex reset grant expires on" : "First reported Codex reset grant expiry on"
+        return (title, "\(label) \(expiry.formatted(date: .abbreviated, time: .shortened)) \(TimeZone.current.abbreviation(for: expiry) ?? TimeZone.current.identifier).")
+    }
+
+    private func allowanceLine(_ status: ProviderQuotaStatus, window: ProviderQuotaWindow) -> some View {
+        let provider = status.provider
+        let open = expandedProviders.contains(provider)
+        let tint = health(window.remainingPercent).1
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 26) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(provider.capitalized).font(DaddyTheme.heading(21))
+                    if let plan = status.plan { Text(plan.capitalized).foregroundStyle(DaddyTheme.muted) }
+                    TimelineView(.everyMinute) { tick in
+                        Text(stateText(provider, now: tick.date).capitalized)
+                            .foregroundStyle(stateColor(provider, now: tick.date)).font(.caption)
+                    }
+                }.frame(width: 130, alignment: .leading)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("\(Int(window.remainingPercent.rounded()))% \(Self.windowName(window)) left")
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(tint)
+                    GeometryReader { proxy in
+                        Capsule().fill(DaddyTheme.line).overlay(alignment: .leading) {
+                            Capsule().fill(tint).frame(width: proxy.size.width * min(100, max(0, window.remainingPercent)) / 100)
+                        }
+                    }.frame(height: 8)
+                    if let pace = paceLabel(window) { Text(pace).font(.caption).foregroundStyle(DaddyTheme.muted) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                balance(status).frame(width: 198, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(Self.windowResetText(window) ?? "Reset time not reported")
+                        .font(.system(size: 15, weight: .medium))
+                    TimelineView(.everyMinute) { tick in
+                        Text(Self.freshnessText(status, now: tick.date)).font(.caption).foregroundStyle(DaddyTheme.muted)
+                    }
+                    Button(open ? "Hide details  ↑" : "Usage details  ↓") {
+                        if open { expandedProviders.remove(provider) } else { expandedProviders.insert(provider) }
+                    }.buttonStyle(.plain).foregroundStyle(DaddyTheme.mint)
+                        .accessibilityLabel("\(open ? "Hide" : "Show") \(provider) usage details")
+                }.frame(width: 203, alignment: .leading)
+            }
+            if let error = model.quotaErrors[provider] {
+                Text("Latest check failed. Showing the saved reading. \(error)").foregroundStyle(DaddyTheme.amber)
+            }
+            if open {
+                details(status)
+                readingDetails(provider)
+            }
+        }.padding(.vertical, 8)
     }
 
     private var notificationControl: some View {
@@ -149,6 +259,9 @@ struct UsageAllowanceView: View {
                 ProgressView().controlSize(.small)
                 Text("checking…").font(.caption).foregroundStyle(DaddyTheme.muted)
             }
+        } else if illustrated && !model.allowanceAlerts.visibleProviders.isEmpty {
+            Button("Check all providers") { Task { await model.refreshAllQuotas() } }
+                .buttonStyle(.plain).font(.callout.weight(.semibold))
         } else if !model.allowanceAlerts.visibleProviders.isEmpty {
             Button {
                 Task { await model.refreshAllQuotas() }
@@ -269,7 +382,7 @@ struct UsageAllowanceView: View {
             Text(status.provider == "claude" ? "Usage limit remaining" : status.provider == "grok" ? "Prepaid USD" : "Codex credits")
                 .font(.callout).foregroundStyle(DaddyTheme.muted)
             let amount = Self.creditText(status, compact: true) ?? "Not reported"
-            Text(amount).font(DaddyTheme.heading(amount.count > 14 ? 16 : 26)).monospacedDigit()
+            Text(amount).font(DaddyTheme.heading(amount.count > 14 ? 16 : illustrated ? 20 : 26)).monospacedDigit()
             if status.provider != "grok" {
                 Label(status.provider == "claude" ? "Credit expiry unavailable" : "Balance expiry unavailable", systemImage: "clock")
                     .font(.caption).foregroundStyle(DaddyTheme.muted)
@@ -636,8 +749,8 @@ struct AllowanceDatesView: View {
             }
         }
         .sheet(isPresented: $historyOpen) { CodexResetHistorySheet() }
-        .task(id: (trackingVisible || historyOpen) && scenePhase == .active) {
-            guard trackingVisible || historyOpen, scenePhase == .active else { return }
+        .task(id: historyOpen && !trackingVisible && scenePhase == .active) {
+            guard historyOpen, !trackingVisible, scenePhase == .active else { return }
             while !Task.isCancelled {
                 await model.refreshCodexResetFeedIfNeeded()
                 do { try await Task.sleep(for: .seconds(60)) }

@@ -13,7 +13,7 @@ class NativeResourceTests(unittest.TestCase):
                 "BrowserDaddy_BrowserDaddy.bundle": ["BrowserDaddyIcon.png", "BrowserDaddyScout.png", "Adult.txt", "Gambling.txt", "LICENSE.txt", "SOURCE.json"],
                 "PerformanceDaddy_PerformanceDaddy.bundle": ["PageDoodles.png", "PerformanceDaddy.png"],
                 "SaaSMakerUI_SaaSMakerUI.bundle": ["Fonts/Figtree.ttf"],
-                "daddyrad_daddyrad.bundle": ["Review.png", "FieldDoctor.svg"],
+                "daddyrad_daddyrad.bundle": ["Review.png", "FieldDoctor.svg", "Tea.svg", "Garden.svg", "Kite.svg", "Stars.svg"],
             }
             for bundle, files in expected.items():
                 for filename in files:
