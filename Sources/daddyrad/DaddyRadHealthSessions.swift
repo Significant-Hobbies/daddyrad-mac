@@ -10,7 +10,7 @@ extension AppHealthClient: DaddyRadHealthClient {}
 
 @MainActor final class DaddyRadHealthSessions {
     static let preferenceKey = "DaddyRadAppHealthNativePublicKey"
-    static let endpoint = URL(string: "https://health.sassmaker.com")!
+    static let endpoint = URL(string: "https://ingest.sassmaker.com")!
 
     private let client: (any DaddyRadHealthClient)?
     private var pending: Task<Void, Never>?
