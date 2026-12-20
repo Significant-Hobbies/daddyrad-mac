@@ -14,7 +14,7 @@ Use the installed build’s bundle domain. In-place BrowserDaddy upgrades use
 `com.significanthobbies.daddyrad`.
 
 If configured, the app sends only foreground session state to
-`https://health.sassmaker.com`. It sends no filenames, browser history,
+`https://ingest.sassmaker.com`. It sends no filenames, browser history,
 account or device identifiers, logs, or workspace contents. The SDK uses a
 temporary in-memory session ID. Website traffic and native sessions are
 separate measurements.
