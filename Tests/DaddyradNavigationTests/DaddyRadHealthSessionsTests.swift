@@ -11,9 +11,11 @@ private actor LifecycleRecorder: DaddyRadHealthClient {
 
 private actor HeartbeatTransport: AppHealthTransport {
     var bodies: [Data] = []
+    var requestURLs: [URL] = []
     private var firstBodyWaiter: CheckedContinuation<Data, Never>?
 
     func send(_ request: URLRequest) async throws -> AppHealthResponse {
+        if let url = request.url { requestURLs.append(url) }
         if let body = request.httpBody {
             bodies.append(body)
             firstBodyWaiter?.resume(returning: body)
@@ -74,6 +76,9 @@ private actor HeartbeatTransport: AppHealthTransport {
         await health.close()
         let bodies = await transport.bodies
         #expect(!bodies.isEmpty)
+        let urls = await transport.requestURLs
+        #expect(!urls.isEmpty)
+        #expect(urls.allSatisfy { $0.absoluteString == "https://ingest.sassmaker.com/v1/native" })
         for body in bodies {
             let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
             #expect(Set(payload.keys) == ["schema_version", "public_key", "batch_id", "session_id", "active", "events", "logs"])
