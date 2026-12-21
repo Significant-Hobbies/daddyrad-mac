@@ -28,7 +28,7 @@ struct CleanupSummary: Codable, Sendable {
 
     static func grouped(_ rows: [CleanupRow]) -> [Category] {
         Dictionary(grouping: rows, by: \.group).map { key, group in
-            let ready = group.filter(\.recommended).reduce(Int64(0)) { $0 + $1.bytes }
+            let ready = group.filter(\.inBatch).reduce(Int64(0)) { $0 + $1.bytes }
             let review = group.contains { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }
             return Category(id: key.rawValue, title: key.title, bytes: group.reduce(0) { $0 + $1.bytes },
                             count: group.count, readyBytes: ready, status: ready > 0 ? "ready" : review ? "review" : "protected")
@@ -51,6 +51,7 @@ struct CleanupSummary: Codable, Sendable {
     private let model: ExplorerModel
     @Published private(set) var summary = CleanupSummary()
     @Published private(set) var rows: [CleanupRow] = []
+    private(set) var rowPlanID: UUID?
     @Published private(set) var previous: [CleanupSummary.Category] = []
     @Published var notice: String?
     @Published var reviewing = false
@@ -141,6 +142,7 @@ struct CleanupSummary: Codable, Sendable {
     private func refresh() {
         guard model.isFindingStorageCulprits else { rows = []; return }
         let scanning = model.measuringCulprits || model.measuringCulpritInventory
+        rowPlanID = model.developerCleanupPlan?.id
         rows = CleanupRow.ranked(plan: model.developerCleanupPlan, outcome: model.developerCleanupOutcome,
                                  entries: model.culpritInventory?.entries ?? [])
         summary.scanning = scanning

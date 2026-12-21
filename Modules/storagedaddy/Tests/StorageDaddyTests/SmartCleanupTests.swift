@@ -19,7 +19,7 @@ struct SmartCleanupTests {
         let home = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         let root = home.appendingPathComponent(".fleet/task-evidence")
         defer { try? fm.removeItem(at: home) }
-        for path in ["task/movie.mp4", "task/code.swift", "review/photo.jpg", "recovery/test.png", "blocked/x.png", "repo/.git", "repo/a.png"] {
+        for path in ["task/movie.mp4", "task/code.swift", "Sources/Resources/icon.png", "mock/Assets.xcassets/icon.png", "native-proof/test.jpg", "review/photo.jpg", "recovery/test.png", "blocked/x.png", "repo/.git", "repo/a.png"] {
             let url = root.appendingPathComponent(path)
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(repeating: 1, count: 8192).write(to: url)
@@ -49,13 +49,35 @@ struct SmartCleanupTests {
         let summary = CleanupSummary(categories: CleanupSummary.grouped(rows))
         #expect(summary.categories.count == 1)
         #expect(summary.categories.first?.bytes == 90)
-        #expect(summary.categories.first?.readyBytes == 0)
-        #expect(summary.categories.first?.status == "review")
+        #expect(summary.categories.first?.readyBytes == 90)
+        #expect(summary.categories.first?.status == "ready")
         let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString).appendingPathComponent("summary.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         try summary.save(to: url)
         #expect(try !String(contentsOf: url, encoding: .utf8).contains("private"))
         #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
         #expect(CleanupRow.ranked(plan: plan, outcome: .init(deleted: [item.id]), entries: []).isEmpty)
+    }
+
+    @Test func combinedSelectionKeepsManualOptInsAndRejectsReplacedPlans() throws {
+        let items = ["go", "build", "node_modules", "tree", "vm", "evidence", "other", "shared-store"].enumerated().map { i, name in
+            DeveloperCleanupReview.Item(id: .init(scope: 0, node: i), path: "/" + name, allocatedBytes: 100,
+                keptReason: nil, canDeletePermanently: true, device: 1, inode: UInt64(i + 1))
+        }
+        let groups: [CleanupGroup] = [.packages, .builds, .dependencies, .fleet, .images, .evidence, .other, .packages]
+        let rows = zip(groups, items).map { group, item in
+            CleanupRow(group: group, title: item.path, id: item.path, bytes: item.allocatedBytes,
+                       item: item, recommended: item.path == "/go")
+        }
+        let batch = rows.filter(\.inBatch)
+        #expect(batch.map(\.id) == ["/go", "/build", "/node_modules"])
+        #expect(batch.filter(\.recommended).map(\.id) == ["/go"])
+        let plan = DeveloperCleanupReview(scopes: [.init(url: URL(fileURLWithPath: "/"))], items: items, startupDevice: 1)
+        #expect(CleanupRow.selectionIDs(batch, in: plan, snapshot: plan.id)?.count == 3)
+        #expect(CleanupRow.selectionIDs(batch, in: plan, snapshot: UUID()) == nil)
+        #expect(CleanupRow.selectionIDs(batch + batch, in: plan, snapshot: plan.id) == nil)
+        var changed = plan
+        changed.items.removeFirst()
+        #expect(CleanupRow.selectionIDs(batch, in: changed, snapshot: plan.id) == nil)
     }
 }

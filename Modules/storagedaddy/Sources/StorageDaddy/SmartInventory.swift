@@ -3,6 +3,16 @@ import DiskCore
 import Foundation
 
 extension LargeStorageEntry {
+    static let assetFolders: Set<String> = [
+        "sources", "source", "src", "resources", "assets", "public", "vendor", "node_modules",
+        "fixtures", "tests", "static", "native-proof", "appicon", "icons", "packages"
+    ]
+
+    static func isProjectAsset(_ name: String) -> Bool {
+        assetFolders.contains(name.lowercased()) || ["xcassets", "imageset", "appiconset", "app", "bundle"].contains(
+            (name.lowercased() as NSString).pathExtension)
+    }
+
     static let evidenceRoots = [".fleet/task-evidence", "Library/Application Support/Fleet/Agent Workspaces.noindex/evidence"]
 
     // Never infer that a whole evidence directory is disposable. Only present
@@ -32,7 +42,9 @@ extension LargeStorageEntry {
                     continue
                 }
                 if info.st_mode & S_IFMT == S_IFDIR {
-                    if FileManager.default.fileExists(atPath: url.appendingPathComponent(".git").path) { walker.skipDescendants() }
+                    if isProjectAsset(name) || FileManager.default.fileExists(atPath: url.appendingPathComponent(".git").path) {
+                        walker.skipDescendants()
+                    }
                     continue
                 }
                 guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
@@ -84,6 +96,29 @@ struct CleanupRow: Identifiable {
     var file: LargeStorageEntry?
     var recommended = false
     var reason: String?
+    // Combined review is limited to rebuildable items already approved by the
+    // native plan. Worktrees, VM images and personal files stay separate.
+    var inBatch: Bool {
+        guard let item, item.keptReason == nil, item.canDeletePermanently, item.allocatedBytes > 0 else { return false }
+        switch group {
+        case .packages: return recommended
+        case .builds, .dependencies: return true
+        default: return false
+        }
+    }
+
+    static func selectionIDs(_ rows: [Self], in plan: DeveloperCleanupReview, snapshot: UUID?) -> Set<DeveloperCleanupReview.Item.ID>? {
+        guard snapshot == plan.id, !rows.isEmpty else { return nil }
+        let current = Dictionary(uniqueKeysWithValues: plan.items.map { ($0.id, $0) })
+        var ids = Set<DeveloperCleanupReview.Item.ID>()
+        for row in rows {
+            guard let prior = row.item, let item = current[prior.id], item.path == row.id,
+                  item.device == prior.device, item.inode == prior.inode, item.allocatedBytes == row.bytes,
+                  item.keptReason == nil, item.canDeletePermanently, ids.insert(item.id).inserted else { return nil }
+        }
+        return ids
+    }
+
     var trashable: Bool { file?.ordinaryFile != nil || file?.releaseFolder != nil }
 
     static func ranked(plan: DeveloperCleanupReview?, outcome: DeveloperCleanupReview.Outcome?,

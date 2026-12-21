@@ -36,7 +36,7 @@ private extension CleanupSummary.Category {
     @State private var review: Review?
     private let details: () -> Void
     private var summary: CleanupSummary { smart.summary }
-    private var ready: Int64 { smart.rows.filter(\.recommended).reduce(0) { $0 + $1.bytes } }
+    private var ready: Int64 { smart.rows.filter(\.inBatch).reduce(0) { $0 + $1.bytes } }
     private var used: Double { 1 - Double(summary.freeBytes) / Double(max(1, summary.totalBytes)) }
     private var cached: Bool { smart.rows.isEmpty && !summary.categories.isEmpty }
     struct Review: Identifiable {
@@ -44,6 +44,7 @@ private extension CleanupSummary.Category {
         let title: String
         let rows: [CleanupRow]
         let plan: UUID?
+        let combined: Bool
     }
 
     public init(session: StorageWorkspaceSession, details: @escaping () -> Void) {
@@ -70,7 +71,7 @@ private extension CleanupSummary.Category {
             if tab == "Activity" { activity }
             else {
                 HStack {
-                    Text("What’s taking space").font(.title3.bold())
+                    Text("Space used").font(.title3.bold())
                     Spacer()
                     if summary.scanning {
                         ProgressView().controlSize(.small)
@@ -131,7 +132,7 @@ private extension CleanupSummary.Category {
                 Text(gap > 0 ? "\(space(gap)) to reach \(summary.targetPercent)% used" : "Within your \(summary.targetPercent)% target")
                     .foregroundStyle(.secondary)
             }
-            Button(ready > 0 ? "Review \(space(ready))" : "Review caches") {
+            Button(ready > 0 ? "Review \(space(ready))" : "Review cleanup") {
                 show(nil)
             }.buttonStyle(.borderedProminent).controlSize(.large)
                 .disabled(ready == 0 || !model.canEditCleanupReview || smart.maintaining)
@@ -147,7 +148,7 @@ private extension CleanupSummary.Category {
                 Text("Skipped protected folders · " + skipped.joined(separator: ", ")).lineLimit(1)
             } else if let last = summary.history.first {
                 Text("Last cleanup · " + delta(last.changeBytes))
-            } else { Text("Only idle download and Go caches are preselected.") }
+            } else { Text("Eligible sizes are estimates. Activity shows the actual disk change.") }
             Spacer()
             Button(summary.autoEnabled ? "Auto cleanup on" : "Auto cleanup off") { tab = "Activity" }
                 .buttonStyle(.link)
@@ -171,8 +172,17 @@ private extension CleanupSummary.Category {
                 Capsule().fill(category.tint).frame(width: max(2, proxy.size.width * Double(category.bytes) / Double(max(1, summary.categories.first?.bytes ?? 1))))
             }.frame(height: 6)
             Text(space(category.bytes)).font(.headline.monospacedDigit()).frame(width: 92, alignment: .trailing)
-            Text(cached ? "Cached" : category.status.capitalized)
-                .foregroundStyle(category.readyBytes > 0 && !cached ? Color.mint : .secondary).frame(width: 72)
+            VStack(alignment: .trailing, spacing: 2) {
+                if cached { Text("Cached") }
+                else if category.readyBytes > 0 {
+                    Text(space(category.readyBytes)).monospacedDigit().foregroundStyle(.mint)
+                    Text("eligible").font(.caption)
+                } else if category.id == "evidence" {
+                    let media = smart.rows.filter { $0.group == .evidence && $0.trashable }.reduce(Int64(0)) { $0 + $1.bytes }
+                    Text(media > 0 ? space(media) : "Protected")
+                    if media > 0 { Text("to Trash").font(.caption) }
+                } else { Text(category.status.capitalized) }
+            }.foregroundStyle(.secondary).frame(width: 90, alignment: .trailing)
             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
         }.padding(.vertical, 12).contentShape(Rectangle())
     }
@@ -201,10 +211,10 @@ private extension CleanupSummary.Category {
     }
 
     private func show(_ category: CleanupSummary.Category?) {
-        let rows = smart.rows.filter { row in category.map { $0.id == row.group.rawValue } ?? row.recommended }
+        let rows = smart.rows.filter { row in category.map { $0.id == row.group.rawValue } ?? row.inBatch }
         guard !rows.isEmpty else { return }
         smart.reviewing = true
-        review = Review(title: category?.title ?? "Recommended caches", rows: rows, plan: model.developerCleanupPlan?.id)
+        review = Review(title: category?.title ?? "Review cleanup", rows: rows, plan: smart.rowPlanID, combined: category == nil)
     }
 
     private func delta(_ value: Int64) -> String {
@@ -251,9 +261,39 @@ private struct CleanupSheet: View {
     @State private var query = ""
     @State private var message: String?
 
+    private var batchControls: some View {
+        HStack(spacing: 10) {
+            ForEach([CleanupGroup.packages, .builds, .dependencies], id: \.self) { group in
+                let entries = review.rows.filter { $0.group == group }
+                if !entries.isEmpty {
+                    let ids = Set(entries.map(\.id))
+                    let count = selection.intersection(ids).count
+                    Button {
+                        if count == ids.count { selection.subtract(ids) }
+                        else { selection.formUnion(ids) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Image(systemName: count == 0 ? "circle" : count == ids.count ? "checkmark.circle.fill" : "minus.circle.fill")
+                                    .foregroundStyle(count == 0 ? Color.secondary : .mint)
+                                Text(group == .dependencies ? "Dependencies" : group == .builds ? "Builds" : "Caches")
+                                    .font(.headline)
+                            }
+                            Text(space(entries.reduce(0) { $0 + $1.bytes })).font(.title3.bold())
+                            Text("\(count) of \(ids.count) selected").font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                            .background(count == 0 ? Color.white.opacity(0.055) : Color.mint.opacity(0.1),
+                                        in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     private var selected: [CleanupRow] { review.rows.filter { selection.contains($0.id) } }
     private var filtered: [CleanupRow] {
-        query.isEmpty ? review.rows : review.rows.filter { $0.id.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query) }
+        query.isEmpty ? review.rows : review.rows.filter { $0.id.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query) || ($0.reason?.localizedCaseInsensitiveContains(query) ?? false) }
     }
 
     var body: some View {
@@ -263,10 +303,24 @@ private struct CleanupSheet: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            TextField("Filter by name or path", text: $query)
+            if review.combined {
+                batchControls
+                Text("Only idle caches start selected. Add builds or dependencies if you’re ready to rebuild or reinstall them.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if review.rows.first?.group == .fleet {
+                let reasons = Dictionary(grouping: review.rows.compactMap(\.reason), by: { $0 })
+                HStack {
+                    ForEach(reasons.keys.sorted { reasons[$0]!.count > reasons[$1]!.count }.prefix(3), id: \.self) { reason in
+                        Button("\(reasons[reason]?.count ?? 0) " + reason.replacingOccurrences(of: "Kept · ", with: "")) {
+                            query = query == reason ? "" : reason
+                        }.lineLimit(1).help(reason)
+                    }
+                }
+            }
+            TextField("Filter by name, path or reason", text: $query)
             if review.rows.contains(where: { $0.item != nil || (media && $0.trashable) }) {
                 HStack {
-                    Button("Select eligible") { selection.formUnion(filtered.filter { $0.item != nil || (media && $0.trashable) }.map(\.id)) }
+                    Button(query.isEmpty ? "Select eligible" : "Select matching") { selection.formUnion(filtered.filter { $0.item != nil || (media && $0.trashable) }.map(\.id)) }
                     Button("Clear") { selection.removeAll() }
                     Spacer()
                     Text("\(selection.count) selected · \(space(selected.reduce(0) { $0 + $1.bytes }))")
@@ -304,6 +358,8 @@ private struct CleanupSheet: View {
             if let message { Text(message).foregroundStyle(.orange) }
             if !selected.isEmpty && media {
                 Text("Check the selected evidence before moving it to Trash. Restore from Trash if needed.")
+            } else if !selected.isEmpty && review.combined {
+                Text("Permanent deletion skips Trash. The total includes selections hidden by filters.").foregroundStyle(.secondary)
             } else if !selected.isEmpty {
                 Text("Permanent deletion skips Trash. Packages may need reinstalling and builds may need recompiling. Selected worktrees are removed from disk.").foregroundStyle(.secondary)
             }
@@ -321,7 +377,7 @@ private struct CleanupSheet: View {
                         .disabled(!model.canEditCleanupReview)
                 }
             }
-        }.padding(22).frame(width: 650, height: 510)
+        }.padding(22).frame(width: 650, height: review.combined ? 570 : 510)
         .onAppear { selection = Set(review.rows.filter(\.recommended).map(\.id)) }
         .sheet(item: $focused) { file in
             if file.vm != nil {
@@ -346,12 +402,11 @@ private struct CleanupSheet: View {
     }
 
     private func clean() {
-        guard let plan = model.developerCleanupPlan, plan.id == review.plan, model.canEditCleanupReview else {
+        guard let plan = model.developerCleanupPlan, model.canEditCleanupReview,
+              let ids = CleanupRow.selectionIDs(selected, in: plan, snapshot: review.plan) else {
             message = "Results changed. Reopen the group to check the latest selection."
             return
         }
-        let ids = Set(selected.compactMap { $0.item?.id })
-        guard !ids.isEmpty, ids.count == selected.count else { return }
         model.setDeveloperCleanupSelection(ids, planID: plan.id)
         model.setDeveloperCleanupDeletesPermanently(true, planID: plan.id)
         model.confirmDeveloperCleanup(planID: plan.id, ids: ids, permanently: true)
