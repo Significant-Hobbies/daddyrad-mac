@@ -7,15 +7,8 @@ import Testing
 @MainActor struct LocalCleanupDiscoveryTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["STORAGEDADDY_TIME_LOCAL_REVIEW"] == "1"), .timeLimit(.minutes(10)))
     func measureLocalReview() async throws {
-        let defaults = UserDefaults.standard
-        let saved = defaults.persistentDomain(forName: "local.fleet.storagedaddy") ?? [:]
-        let previous = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        var arguments = previous
-        arguments["excludedFolders"] = saved["excludedFolders"] ?? []
-        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
-        defer { defaults.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
         let preferences = try #require(UserDefaults(suiteName: "local.fleet.storagedaddy"))
-        let model = ExplorerModel(developerCleanupPreferences: preferences)
+        let model = ExplorerModel(developerCleanupPreferences: preferences, exclusionPreferences: preferences)
         let capacity = try #require(StartupCapacity(report: SystemInventory.collect()))
         let start = ContinuousClock.now
         model.openSpaceTarget(capacity)
