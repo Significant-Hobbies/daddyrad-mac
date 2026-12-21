@@ -23,6 +23,43 @@ final class ArchiveTests: XCTestCase {
                      transition: "link", fromVisit: nil)
     }
 
+    func testImportClosedWALArchiveWithoutSidecars() throws {
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try? FileManager.default.removeItem(at: destination)
+            }
+        }
+        let source = HistorySource(browser: "chrome", profile: "Default", path: tmp, engine: .chromium)
+        try store.merge(visits: [visit(42)], source: source)
+        let checkpoint = try store.db.query("PRAGMA wal_checkpoint(TRUNCATE)")
+        XCTAssertEqual(checkpoint.first?["busy"]?.int, 0)
+        let closed = destination.appendingPathExtension("db")
+        try FileManager.default.copyItem(at: tmp, to: closed)
+        defer { try? FileManager.default.removeItem(at: closed) }
+        let original = try Data(contentsOf: closed)
+        XCTAssertEqual(original[18], 2) // WAL format after the last connection closed.
+        for suffix in ["-wal", "-shm"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: closed.path + suffix))
+        }
+        try BrowserWorkspaceArchive.create(at: destination, importing: closed)
+        let archive = try ArchiveStore(url: destination.appendingPathComponent("browserdaddy.db"))
+        XCTAssertEqual(try archive.db.scalar("SELECT visit_id FROM visits", as: { $0.int }), 42)
+        XCTAssertEqual(try Data(contentsOf: closed), original)
+        for suffix in ["-wal", "-shm"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: closed.path + suffix))
+        }
+    }
+
+    func testImportRejectsSymbolicLinkToArchive() throws {
+        let link = tmp.appendingPathExtension("link")
+        let destination = tmp.appendingPathExtension("archive")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: tmp)
+        defer { try? FileManager.default.removeItem(at: link) }
+        XCTAssertThrowsError(try BrowserWorkspaceArchive.create(at: destination, importing: link))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     func testUnifiedArchiveIsIndependentAndRequiresNewHostConsent() throws {
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: destination) }

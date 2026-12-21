@@ -22,17 +22,56 @@ public enum BrowserWorkspaceArchive {
         let file = scratch.appendingPathComponent("browserdaddy.db")
         do {
             let destination = try ArchiveStore(url: file)
-            if let source { try importSnapshot(source, into: destination.db) }
+            if let source {
+                let snapshot = try importSource(source, in: replacement)
+                try importSnapshot(snapshot, immutable: snapshot != source, into: destination.db)
+            }
         }
         guard renamex_np(scratch.path, directory.path, UInt32(RENAME_EXCL)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
 
-    private static func importSnapshot(_ source: URL, into db: SQLiteStore) throws {
+    // Read-only SQLite can require writable sidecars even for a checkpointed,
+    // closed WAL database. Only an isolated copy may bypass SQLite locking.
+    // A live database must keep its WAL and SQLite's normal snapshot semantics.
+    private static func importSource(_ source: URL, in replacement: URL) throws -> URL {
+        func metadata(_ path: String) throws -> stat? {
+            var info = stat()
+            if lstat(path, &info) != 0 {
+                if errno == ENOENT { return nil }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            guard info.st_mode & S_IFMT == S_IFREG else { throw CocoaError(.fileReadUnsupportedScheme) }
+            return info
+        }
+        func hasSidecars() throws -> Bool {
+            var present = false
+            for suffix in ["-wal", "-shm", "-journal"] {
+                if try metadata(source.path + suffix) != nil { present = true }
+            }
+            return present
+        }
+
+        guard let before = try metadata(source.path) else { throw CocoaError(.fileReadNoSuchFile) }
+        if try hasSidecars() { return source }
+        let copy = replacement.appendingPathComponent("snapshot.db")
+        try FileManager.default.copyItem(at: source, to: copy)
+        guard try !hasSidecars(), let after = try metadata(source.path),
+              before.st_dev == after.st_dev, before.st_ino == after.st_ino,
+              before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
+              before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec,
+              try metadata(copy.path)?.st_size == before.st_size else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return copy
+    }
+
+    private static func importSnapshot(_ source: URL, immutable: Bool, into db: SQLiteStore) throws {
         try db.execute("PRAGMA trusted_schema=OFF")
         var uri = URLComponents(url: source, resolvingAgainstBaseURL: true)
         uri?.queryItems = [URLQueryItem(name: "mode", value: "ro")]
+        if immutable { uri?.queryItems?.append(URLQueryItem(name: "immutable", value: "1")) }
         guard let path = uri?.string else { throw CocoaError(.fileReadInvalidFileName) }
         try db.execute("ATTACH DATABASE ? AS original", [.text(path)])
         defer { _ = try? db.execute("DETACH DATABASE original") }
