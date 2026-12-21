@@ -1,0 +1,210 @@
+import Combine
+import DiskCore
+import Foundation
+
+struct CleanupSummary: Codable, Sendable {
+    struct Category: Codable, Identifiable {
+        let id: String
+        let title: String
+        let bytes: Int64
+        let count: Int
+        let readyBytes: Int64
+        let status: String
+    }
+    struct Receipt: Codable {
+        let date: String
+        let changeBytes: Int64
+        let items: Int
+    }
+    var version = 1
+    var updatedAt = ""
+    var scanning = false
+    var freeBytes: Int64 = 0
+    var totalBytes: Int64 = 0
+    var targetPercent = 75
+    var autoEnabled = false
+    var categories: [Category] = []
+    var history: [Receipt] = []
+
+    static func grouped(_ rows: [CleanupRow]) -> [Category] {
+        Dictionary(grouping: rows, by: \.group).map { key, group in
+            let ready = group.filter(\.recommended).reduce(Int64(0)) { $0 + $1.bytes }
+            let review = group.contains { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }
+            return Category(id: key.rawValue, title: key.title, bytes: group.reduce(0) { $0 + $1.bytes },
+                            count: group.count, readyBytes: ready, status: ready > 0 ? "ready" : review ? "review" : "protected")
+        }.sorted { $0.bytes > $1.bytes }
+    }
+
+    static let location = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/daddyrad/SmartCleanup/summary.json")
+    func save(to url: URL = location) throws {
+        let base = url.deletingLastPathComponent()
+        guard base.path == base.resolvingSymlinksInPath().path else { throw CocoaError(.fileWriteNoPermission) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: base.path)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}
+
+@MainActor final class SmartCleanup: ObservableObject {
+    private let model: ExplorerModel
+    @Published private(set) var summary = CleanupSummary()
+    @Published private(set) var rows: [CleanupRow] = []
+    @Published private(set) var previous: [CleanupSummary.Category] = []
+    @Published var notice: String?
+    @Published var reviewing = false
+    @Published private(set) var maintaining = false
+    private var observers = Set<AnyCancellable>()
+    private var lastScan = Date.distantPast
+    private var enabled: Bool { UserDefaults.standard.bool(forKey: "smartCleanupIdleCaches") }
+    private var target: Int {
+        let value = UserDefaults.standard.integer(forKey: "smartCleanupTarget")
+        return (50...95).contains(value) ? value : 75
+    }
+
+    init(model: ExplorerModel) { self.model = model }
+
+    func start() {
+        let url = CleanupSummary.location
+        if url.resolvingSymlinksInPath().path == url.path, let data = try? Data(contentsOf: url),
+           let stored = try? JSONDecoder().decode(CleanupSummary.self, from: data), stored.version == 1 {
+            summary = stored
+            previous = stored.categories
+        }
+        summary.scanning = false
+        summary.autoEnabled = enabled
+        summary.targetPercent = target
+        model.$developerCleanupPlan.map { _ in () }
+            .merge(with: model.$culpritInventory.map { _ in () }, model.$busy.map { _ in () },
+                   model.$measuringCulpritInventory.map { _ in () })
+            .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+            .sink { [weak self] in self?.refresh() }.store(in: &observers)
+        model.$developerCleanupOutcome.compactMap { $0 }.sink { [weak self] outcome in
+            guard let self, model.isFindingStorageCulprits else { return }
+            if let before = model.capacityBeforeCleanup, let after = model.spaceTargetResult {
+                record(before, after, outcome.deleted.count)
+            }
+            notice = "\(outcome.deleted.count) cleaned · \(outcome.kept.count) kept" +
+                (outcome.kept.values.first.map { " · " + $0 } ?? "")
+        }.store(in: &observers)
+        Task { [weak self] in
+            await self?.capacity()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(900))
+                guard let self else { break }
+                await self.capacity()
+                await self.maintain()
+            }
+        }
+    }
+
+    func trashMedia(_ files: [LargeStorageEntry]) async {
+        guard await ExplorerModel.waitForCleanupConfirmation(), model.canEditCleanupReview,
+              files.allSatisfy({ $0.fleetMedia && $0.ordinaryFile != nil }) else {
+            notice = "Couldn’t start. Review the current results."
+            return
+        }
+        model.freezeCleanupReview()
+        model.cancelCulpritInventory()
+        var moved = 0
+        for file in files {
+            guard !Task.isCancelled, model.canStartDeveloperCleanup else { break }
+            do { try await model.trashLargeItem(file); moved += 1 }
+            catch { continue }
+        }
+        notice = "\(moved) moved to Trash · \(files.count - moved) kept. Trash still occupies disk space."
+        lastScan = .distantPast
+    }
+
+    func configure(enabled: Bool, percent: Int) {
+        UserDefaults.standard.set(enabled, forKey: "smartCleanupIdleCaches")
+        UserDefaults.standard.set(percent, forKey: "smartCleanupTarget")
+        summary.autoEnabled = self.enabled
+        summary.targetPercent = target
+        persist()
+    }
+
+    func scan(force: Bool = false) {
+        guard !maintaining, !reviewing, model.canStartDeveloperCleanup,
+              force || !model.isFindingStorageCulprits || Date().timeIntervalSince(lastScan) > 900 else { return }
+        if !summary.categories.isEmpty && !summary.scanning { previous = summary.categories }
+        lastScan = .now
+        notice = nil
+        model.refreshExcludedFolders()
+        model.openSpaceTarget(nil)
+        summary.scanning = true
+        rows = []
+        Task { await capacity() }
+    }
+
+    private func refresh() {
+        guard model.isFindingStorageCulprits else { rows = []; return }
+        let scanning = model.measuringCulprits || model.measuringCulpritInventory
+        rows = CleanupRow.ranked(plan: model.developerCleanupPlan, outcome: model.developerCleanupOutcome,
+                                 entries: model.culpritInventory?.entries ?? [])
+        summary.scanning = scanning
+        if !rows.isEmpty || !scanning {
+            summary.categories = CleanupSummary.grouped(rows)
+            summary.updatedAt = Date().ISO8601Format()
+        }
+        persist()
+    }
+
+    private func persist() {
+        do { try summary.save() }
+        catch { notice = "Couldn’t update the local cleanup summary." }
+    }
+
+    private func capacity() async {
+        if let disk = await StorageWorkspaceSession.measureCapacity() {
+            summary.totalBytes = disk.totalBytes
+            summary.freeBytes = disk.freeBytes
+            persist()
+        }
+    }
+
+    private func record(_ before: StartupCapacity, _ after: StartupCapacity, _ count: Int) {
+        guard before.total == after.total else { notice = "Disk changed. Recovery could not be measured."; return }
+        summary.freeBytes = after.available
+        summary.totalBytes = after.total
+        summary.history.insert(.init(date: Date().ISO8601Format(), changeBytes: after.available - before.available, items: count), at: 0)
+        summary.history = Array(summary.history.prefix(30))
+        persist()
+    }
+
+    static func shouldMaintain(_ disk: StartupCapacity, enabled: Bool, target: Int, idle: Double) -> Bool {
+        enabled && (50...95).contains(target) && Double(disk.total - disk.available) / Double(disk.total) > Double(target) / 100 &&
+            SystemIdlePolicy.allows(requireIdle: true, minutes: 15, idleSeconds: idle)
+    }
+
+    // Never use persisted sizes or paths as authority. Discover fresh manager-owned
+    // caches and recheck exclusions, user activity and capacity before each tool.
+    private func maintain() async {
+        guard enabled, !reviewing, model.storageOperationBlockReason(scheduled: true) == nil, model.canStartDeveloperCleanup, !model.measuringCulpritInventory,
+              let disk = StartupCapacity(total: summary.totalBytes, available: summary.freeBytes),
+              Self.shouldMaintain(disk, enabled: enabled, target: target, idle: SystemIdlePolicy.idleSeconds) else { return }
+        let exclusions = model.currentExcludedFolders
+        maintaining = true
+        defer { maintaining = false }
+        let caches = await Task.detached(priority: .utility) {
+            try? SpaceTargetCache.discover(home: FileManager.default.homeDirectoryForCurrentUser, exclusions: exclusions, includeUV: false)
+        }.value
+        guard let caches, !reviewing, model.storageOperationBlockReason(scheduled: true) == nil, model.canStartDeveloperCleanup, !model.measuringCulpritInventory else { return }
+        model.busy = true
+        defer { model.busy = false }
+        for cache in caches.sorted(by: { $0.bytes > $1.bytes }) where [.go, .npm, .pip].contains(cache.tool) {
+            guard let before = await Task.detached(operation: { StartupCapacity.measure() }).value,
+                  Self.shouldMaintain(before, enabled: enabled, target: target, idle: SystemIdlePolicy.idleSeconds),
+                  exclusions == model.currentExcludedFolders, !reviewing else { break }
+            let cleaned = await Task.detached(priority: .utility) { () -> Bool in
+                var data = stat()
+                guard stat("/System/Volumes/Data", &data) == 0, UInt64(UInt32(bitPattern: data.st_dev)) == cache.device else { return false }
+                do { try cache.clean(); return true } catch { return false }
+            }.value
+            guard cleaned else { notice = "Skipped \(cache.displayName). Review it manually."; continue }
+            lastScan = .distantPast
+            if let after = await Task.detached(operation: { StartupCapacity.measure() }).value { record(before, after, 1) }
+        }
+    }
+}

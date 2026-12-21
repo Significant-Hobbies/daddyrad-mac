@@ -6,6 +6,7 @@ import DiskCore
 @MainActor
 public final class StorageWorkspaceSession: ObservableObject {
     let model: ExplorerModel
+    lazy var smart = SmartCleanup(model: model)
     fileprivate let settingsUpdates = AppUpdates()
     @Published public private(set) var cleanupCandidates: [StorageWorkspaceCandidate] = []
     @Published public private(set) var cleanupProgress = ""
@@ -56,6 +57,7 @@ public final class StorageWorkspaceSession: ObservableObject {
         guard !started else { return }
         started = true
         model.scanSchedule.start()
+        smart.start()
     }
 
     public var activeWorkDescription: String? { model.activeWorkDescription }

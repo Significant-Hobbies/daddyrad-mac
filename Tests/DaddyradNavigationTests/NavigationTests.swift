@@ -20,7 +20,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(Set(Workspace.agents.tools.map(\.key)), Set(ContextRoute.allCases.map(\.rawValue)))
         let tools = Workspace.allCases.flatMap(\.tools)
         XCTAssertEqual(Set(tools.map(\.id)).count, tools.count)
-        XCTAssertEqual(Workspace.storage.tools.first?.key, "cleanup")
+        XCTAssertEqual(Workspace.storage.tools.first?.key, "smart-cleanup")
         XCTAssertEqual(Workspace.performance.tools.first?.key, "culprits")
     }
 

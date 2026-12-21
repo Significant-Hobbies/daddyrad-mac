@@ -65,8 +65,7 @@ struct MacOverview: View {
                         Text("Review caches, build products and idle worktrees, with measured sizes and recovery details.")
                             .font(.callout).foregroundStyle(.secondary)
                         Button(storage.cleanupCandidates.isEmpty ? "Find storage culprits" : "Review cleanup findings", systemImage: "magnifyingglass") {
-                            sessions.nav.open(.storage, "cleanup")
-                            if storage.cleanupCandidates.isEmpty { storage.findSpaceToClean() }
+                            sessions.nav.open(.storage, "smart-cleanup")
                         }.buttonStyle(PrimaryActionStyle())
                     }.padding(.trailing, 54)
                         .overlay(alignment: .topTrailing) {

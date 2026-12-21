@@ -6,3 +6,4 @@ public typealias StorageWorkspaceCapacity = StorageDaddy.StorageWorkspaceCapacit
 public typealias StorageWorkspaceCandidate = StorageDaddy.StorageWorkspaceCandidate
 
 public typealias CodexWorkspaceExplanation = StorageDaddy.CodexWorkspaceExplanation
+public typealias SmartCleanupView = StorageDaddy.SmartCleanupView

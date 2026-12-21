@@ -15,6 +15,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
     }
 
     var ordinaryFile: ReviewedFile?
+    var fleetMedia = false
     var releaseFolder: ReviewedFile?
     var vm: LumeVMReview?
     var knownKind: StorageFindingExplanation.Kind = .unknown
@@ -38,6 +39,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
     static func inventory(home: URL, projectFolders: [String], exclusions: [String],
                           onUpdate: @MainActor @Sendable (Inventory) -> Void = { _ in }) async -> Inventory {
         await withTaskGroup(of: Inventory.self) { group in
+            group.addTask { evidence(home: home, exclusions: exclusions) }
             group.addTask {
                 let avoid = AutomaticScanPrivacy.promptAvoidancePaths(homeDirectory: home, accessStatus: FullDiskAccessProbe.status(homeDirectory: home))
                 let common = ["Downloads", "Movies", "Documents", "Desktop", "Projects", "Developer", "Code", "src", "repos"]
@@ -74,7 +76,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 result.entries += part.entries
                 result.errors += part.errors
                 result.skippedProtectedRoots += part.skippedProtectedRoots
-                let catalog = result.entries.filter { $0.ordinaryFile == nil }
+                let catalog = result.entries.filter { $0.ordinaryFile == nil && !$0.fleetMedia }
                 let covered = FolderExclusions(paths: catalog.map(\.id), resolveAliases: false)
                 result.entries.removeAll { $0.ordinaryFile != nil && covered.blocksCleanup($0.url) }
                 result.entries.sort {
@@ -88,7 +90,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
     }
 
     static func ordinaryFiles(in roots: [URL], exclusions: [String], volume: URL,
-                              minimumBytes: Int64 = 100_000_000, limitPerRoot: Int = 12_000) -> Inventory {
+                              minimumBytes: Int64 = 100_000_000, limitPerRoot: Int = 100_000) -> Inventory {
         var disk = stat()
         guard lstat(volume.path, &disk) == 0 else { return Inventory() }
         let policy = FolderExclusions(paths: exclusions + [volume.appendingPathComponent("Library").path])
@@ -131,7 +133,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 found[url.path] = Self(url: url, title: url.lastPathComponent,
                     explanation: "Personal or project file. You can restore it from Trash until you empty it.", bytes: bytes,
                     ordinaryFile: ReviewedFile(root: root, node: node))
-                if found.count > 20, let smallest = found.values.min(by: { $0.bytes < $1.bytes }) { found.removeValue(forKey: smallest.id) }
+                if found.count > 200, let smallest = found.values.min(by: { $0.bytes < $1.bytes }) { found.removeValue(forKey: smallest.id) }
             }
         }
         return Inventory(entries: found.values.sorted { $0.bytes > $1.bytes },

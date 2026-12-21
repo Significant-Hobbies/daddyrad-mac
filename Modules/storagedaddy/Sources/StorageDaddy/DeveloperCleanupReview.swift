@@ -204,9 +204,8 @@ struct DeveloperCleanupReview: Sendable {
                     "Choose separate folders. \(StorageLabels.location(root.path)) overlaps \(StorageLabels.location(canonical[conflict].path))."])
             }
         }
-        var scopes: [Scope] = []
         let linked = quickCleanup ? try GitWorktreeManager.additionalProjectRoots(for: roots, exclusions: excludedFolders, promptAvoidance: promptAvoidance) : []
-        for root in roots + linked {
+        @Sendable func inspect(_ root: URL) async throws -> Scope {
             try Task.checkCancellation()
             let path = root.standardizedFileURL.path
             let access = root.startAccessingSecurityScopedResource()
@@ -215,9 +214,26 @@ struct DeveloperCleanupReview: Sendable {
             do {
                 let plan = try await DeveloperCleanupPlan.prepare(root: root, excluding: excludedFolders,
                                                                    promptAvoidanceFolders: avoidance, home: home, quickCleanup: quickCleanup)
-                scopes.append(Scope(url: root, plan: plan, error: nil))
+                return Scope(url: root, plan: plan, error: nil)
             } catch is CancellationError { throw CancellationError() }
-            catch { scopes.append(Scope(url: root, plan: nil, error: error.localizedDescription)) }
+            catch { return Scope(url: root, plan: nil, error: error.localizedDescription) }
+        }
+        // Keep scope IDs deterministic even when independent roots finish out of order.
+        let locations = roots + linked
+        let scopes = try await withThrowingTaskGroup(of: (Int, Scope).self) { group in
+            var pending = locations.enumerated().makeIterator()
+            var results: [Int: Scope] = [:]
+            func submit() {
+                if let (index, root) = pending.next() {
+                    group.addTask { (index, try await inspect(root)) }
+                }
+            }
+            for _ in 0..<(quickCleanup ? 3 : 1) { submit() }
+            while let (index, scope) = try await group.next() {
+                results[index] = scope
+                submit()
+            }
+            return locations.indices.compactMap { results[$0] }
         }
         return projectScopes(scopes)
     }

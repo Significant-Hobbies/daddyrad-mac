@@ -90,6 +90,8 @@ private extension String {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         launched = true
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(openCleanupReview),
+            name: Notification.Name("local.fleet.daddyrad.smartCleanupReview"), object: nil)
         nativeHealth.setActive(NSApplication.shared.isActive)
         if Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
             let center = UNUserNotificationCenter.current()
@@ -120,6 +122,11 @@ private extension String {
                 if self?.requestedMain == true { self?.presentMain() }
             }
         }
+    }
+
+    @objc private func openCleanupReview(_ notification: Notification) {
+        sessions.nav.open(.storage, "smart-cleanup")
+        presentMain()
     }
 
     private func presentMain() {
@@ -284,7 +291,6 @@ struct DaddyradApp: App {
             Button("Open daddyrad") { navigate(.home) }
             Button("Find space to clean") {
                 navigate(Workspace.storage.tools[0])
-                sessions.storage.findSpaceToClean()
             }
             Menu("Performance") {
                 PerformanceWorkspaceMenu(session: sessions.performance) { route in
@@ -338,7 +344,11 @@ struct Shell: View {
         case .overview:
             MacOverview(sessions: sessions) { explain(.macHealth, $0) }
         case .storage:
-            StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
+            if nav.selected.key == "smart-cleanup" {
+                SmartCleanupView(session: sessions.storage) { nav.open(.storage, "cleanup") }
+            } else {
+                StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
+            }
         case .performance:
             PerformanceWorkspaceView(session: sessions.performance,
                 route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits,

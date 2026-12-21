@@ -1076,7 +1076,7 @@ struct FileTypeStats: Sendable {
                 }
                 try await CleanupPreflight.validate(ids: [node.id], in: scan, excludedFolders: exclusions)
             } else {
-                try CleanupActiveUse.validateCacheIsIdle(entry.url)
+                try CleanupActiveUse.validateCacheIsIdle(entry.fleetMedia ? file.root : entry.url)
             }
         }
         largeItemCheck = check
@@ -1094,6 +1094,14 @@ struct FileTypeStats: Sendable {
             guard workspace == .cleanup, isFindingStorageCulprits else { throw CocoaError(.userCancelled) }
             guard !FolderExclusions(paths: currentExcludedFolders).blocksCleanup(entry.url) else {
                 throw CleanupPreflightError.excludedFolder(entry.url.path)
+            }
+            if entry.fleetMedia {
+                var info = stat()
+                guard lstat(entry.url.path, &info) == 0, info.st_nlink == 1,
+                      Double(info.st_ctimespec.tv_sec) < Date().addingTimeInterval(-7 * 86400).timeIntervalSince1970,
+                      !FileManager.default.fileExists(atPath: file.root.appendingPathComponent(".git").path) else {
+                    throw CleanupPreflightError.changedRecord(path: entry.id)
+                }
             }
             try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
             if let destination = try moveToTrash(entry.url) { lastTrashedURLs.append(destination) }
