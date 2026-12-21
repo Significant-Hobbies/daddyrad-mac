@@ -56,7 +56,20 @@ public enum BrowserWorkspaceArchive {
         guard let before = try metadata(source.path) else { throw CocoaError(.fileReadNoSuchFile) }
         if try hasSidecars() { return source }
         let copy = replacement.appendingPathComponent("snapshot.db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let input = open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard input >= 0 else { throw CocoaError(.fileReadNoPermission) }
+        defer { close(input) }
+        var opened = stat()
+        guard fstat(input, &opened) == 0, opened.st_mode & S_IFMT == S_IFREG,
+              opened.st_dev == before.st_dev, opened.st_ino == before.st_ino else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let output = open(copy.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard output >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { close(output) }
+        guard fcopyfile(input, output, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         guard try !hasSidecars(), let after = try metadata(source.path),
               before.st_dev == after.st_dev, before.st_ino == after.st_ino,
               before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
