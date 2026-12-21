@@ -16,6 +16,13 @@ public enum FleetManagedCheckout {
         public let blockers: [String]
         public let ignoredPaths: [String]
         public let eligible: Bool
+        package var output: RetiredBuild? = nil
+
+        package func measured(_ tree: GitWorktreeCandidate) -> Self? {
+            guard tree.id == candidate.id, tree.device == candidate.device, tree.inode == candidate.inode else { return nil }
+            return Self(candidate: tree, head: head, blockers: blockers, ignoredPaths: ignoredPaths, eligible: eligible, output: output)
+        }
+
         public var status: String {
             if eligible { return "Merged · ready to remove" }
             switch blockers.first {
@@ -163,5 +170,81 @@ public enum FleetManagedCheckout {
         let response = try command(reviewed.candidate, preview: false, home: home)
         guard response.action == "delete-worktree", !FileManager.default.fileExists(atPath: reviewed.candidate.url.path)
         else { throw GitWorktreeError.command("Check the Fleet operation receipt and scan again.") }
+    }
+}
+
+extension FleetManagedCheckout {
+    /// Measure and inspect in parallel. A replaced directory cannot inherit a
+    /// preview, even if Fleet reuses its name.
+    package static func previews(_ candidates: [GitWorktreeCandidate], exclusions: [String],
+                                 progress: @Sendable (Int, Int) async -> Void) async throws -> [Preview] {
+        try await withThrowingTaskGroup(of: Preview?.self) { group in
+            var pending = candidates.makeIterator()
+            func submit() {
+                guard let tree = pending.next() else { return }
+                group.addTask {
+                    try Task.checkCancellation()
+                    guard var result = try? inspect(tree, exclusions: exclusions) else { return nil }
+                    if !result.eligible {
+                        result.output = try? await RetiredBuild.review(tree, exclusions: exclusions)
+                    }
+                    return result
+                }
+            }
+            for _ in 0..<3 { submit() }
+            var checked = 0
+            var results: [Preview] = []
+            while let result = try await group.next() {
+                try Task.checkCancellation()
+                if let result { results.append(result) }
+                submit()
+                checked += 1
+                if checked == 1 || checked.isMultiple(of: 5) || checked == candidates.count {
+                    await progress(checked, candidates.count)
+                }
+            }
+            return results
+        }
+    }
+
+    /// Only the ignored Astro output, never the checkout or a source folder.
+    /// The sole available action is reversible Trash after a second inventory.
+    package struct RetiredBuild: Sendable {
+        package let tree: GitWorktreeCandidate
+        package let scan: ScanResult
+        package var url: URL { tree.url.appendingPathComponent("dist") }
+
+        package static func review(_ tree: GitWorktreeCandidate, exclusions: [String],
+                                   home: URL = FileManager.default.homeDirectoryForCurrentUser) async throws -> Self? {
+            let root = tree.url
+            let dist = root.appendingPathComponent("dist")
+            var metadata = stat()
+            guard lstat(dist.path, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFDIR,
+                  metadata.st_uid == getuid(), dist.resolvingSymlinksInPath().path == dist.path,
+                  !FolderExclusions(paths: exclusions).blocksCleanup(root),
+                  closed(root, home: home), !hasWorkspaceLease(root, registry: registry(home: home)),
+                  lstat(root.path, &metadata) == 0, metadata.st_ino == tree.inode,
+                  UInt64(UInt32(bitPattern: metadata.st_dev)) == tree.device,
+                  CleanupGuidance.isRegenerableFolder(path: dist.path, home: home.path),
+                  lstat(dist.appendingPathComponent("client/_astro").path, &metadata) == 0,
+                  metadata.st_mode & S_IFMT == S_IFDIR,
+                  GitWorktreeManager.registeredLinks(at: root)?.contains(GitWorktreeManager.systemAliases(root.path)) == true,
+                  GitCheckoutProbe.runLocal(at: root, arguments: ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", "--", "dist"]) == "dist/\0",
+                  GitCheckoutProbe.runLocal(at: root, arguments: ["ls-files", "--cached", "-z", "--", "dist"]) == "",
+                  GitCheckoutProbe.runLocal(at: root, arguments: ["status", "--porcelain=v1", "-z", "--untracked-files=all"]) == ""
+            else { return nil }
+            let scan = try await DiskScanner.scan(root: dist, excludedFolders: exclusions)
+            guard scan.errors.isEmpty, scan.skipped == 0, let first = scan.nodes.first,
+                  first.device == tree.device, first.allocatedBytes > 0, first.isScanIncomplete != true,
+                  scan.nodes.allSatisfy({ !$0.isSymlink && $0.device == tree.device && !CleanupGuidance.isGitCheckoutMarker($0.name) })
+            else { return nil }
+            return Self(tree: tree, scan: scan)
+        }
+
+        package func revalidate(exclusions: [String]) async throws {
+            guard let fresh = try await Self.review(tree, exclusions: exclusions) else { throw GitWorktreeError.changed }
+            try CleanupPreflight.validateUnchangedTree(reviewed: scan, current: fresh.scan)
+            try CleanupActiveUse.validateCacheIsIdle(tree.url)
+        }
     }
 }

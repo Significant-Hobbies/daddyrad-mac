@@ -16,6 +16,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
 
     var ordinaryFile: ReviewedFile?
     var fleetMedia = false
+    var retiredBuild: FleetManagedCheckout.RetiredBuild?
     var releaseFolder: ReviewedFile?
     var vm: LumeVMReview?
     var knownKind: StorageFindingExplanation.Kind = .unknown

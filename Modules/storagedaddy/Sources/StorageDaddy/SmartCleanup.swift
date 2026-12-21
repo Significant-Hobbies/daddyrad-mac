@@ -83,10 +83,14 @@ struct CleanupSummary: Codable, Sendable {
             .sink { [weak self] in self?.refresh() }.store(in: &observers)
         model.$developerCleanupOutcome.compactMap { $0 }.sink { [weak self] outcome in
             guard let self, model.isFindingStorageCulprits else { return }
-            if let before = model.capacityBeforeCleanup, let after = model.spaceTargetResult {
+            var change = "Disk change unavailable"
+            if let before = model.capacityBeforeCleanup, let after = model.spaceTargetResult, before.total == after.total {
                 record(before, after, outcome.deleted.count)
+                let delta = after.available - before.available
+                let formatted = ByteCountFormatter.string(fromByteCount: delta, countStyle: .file)
+                change = (delta > 0 ? "+" : "") + formatted + " free space"
             }
-            notice = "\(outcome.deleted.count) cleaned · \(outcome.kept.count) kept" +
+            notice = "\(outcome.deleted.count) cleaned · \(outcome.kept.count) kept · \(change)" +
                 (outcome.kept.values.first.map { " · " + $0 } ?? "")
         }.store(in: &observers)
         Task { [weak self] in
@@ -126,12 +130,12 @@ struct CleanupSummary: Codable, Sendable {
         persist()
     }
 
-    func scan(force: Bool = false) {
+    func scan(force: Bool = false, keepNotice: Bool = false) {
         guard !maintaining, !reviewing, model.canStartDeveloperCleanup,
               force || !model.isFindingStorageCulprits || Date().timeIntervalSince(lastScan) > 900 else { return }
         if !summary.categories.isEmpty && !summary.scanning { previous = summary.categories }
         lastScan = .now
-        notice = nil
+        if !keepNotice { notice = nil }
         model.refreshExcludedFolders()
         model.openSpaceTarget(nil)
         summary.scanning = true

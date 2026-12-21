@@ -196,7 +196,7 @@ public actor GitWorktreeManager {
         let locations = candidates.map { $0.url.path }
         let result = try? PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/du"),
             arguments: ["-skx"] + locations, directory: FileManager.default.temporaryDirectory,
-            timeout: 45, requireCompleteOutput: true, mergeStandardError: false)
+            timeout: candidates.count > 50 ? 120 : 45, requireCompleteOutput: true, mergeStandardError: false)
         try Task.checkCancellation()
         guard let result, result.status == 0 else { return candidates }
         var sizes: [String: Int64] = [:]

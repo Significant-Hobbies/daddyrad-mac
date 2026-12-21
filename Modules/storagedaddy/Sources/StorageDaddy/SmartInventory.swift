@@ -144,8 +144,21 @@ struct CleanupRow: Identifiable {
             let covered = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
             for tree in plan.idleWorktrees where tree.allocatedBytes > 0 && FleetManagedCheckout.manages(tree.url) &&
                 !covered.blocksCleanup(tree.url) {
+                let report = plan.checkedWorktrees[tree.id]
+                var remaining = tree.allocatedBytes
+                if let build = report?.output, let root = build.scan.nodes.first, root.allocatedBytes <= remaining {
+                    remaining -= root.allocatedBytes
+                    if !plan.removedLocations.contains(build.url.path) {
+                        let entry = LargeStorageEntry(url: build.url, title: tree.url.lastPathComponent + " / dist",
+                            explanation: "Ignored Astro build output. Moving it to Trash keeps the checkout and its source files.",
+                            bytes: root.allocatedBytes, retiredBuild: build, releaseFolder: .init(root: tree.url, node: root))
+                        rows.append(Self(group: .fleet, title: entry.title, id: entry.id, bytes: entry.bytes,
+                                         file: entry, reason: entry.explanation))
+                    }
+                }
+                let fallback = plan.projectsMeasured ? "No verified removal available" : "Awaiting eligibility checks"
                 rows.append(Self(group: .fleet, title: tree.url.lastPathComponent, id: tree.id,
-                    bytes: tree.allocatedBytes, reason: plan.checkedWorktrees[tree.id]?.status ?? "Awaiting eligibility checks"))
+                    bytes: remaining, reason: report?.status ?? fallback))
             }
             let measured = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
             for held in plan.withheld where held.item.device == device && held.item.allocatedBytes > 0 &&

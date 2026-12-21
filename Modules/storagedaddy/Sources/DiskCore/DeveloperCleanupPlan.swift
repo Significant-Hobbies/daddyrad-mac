@@ -36,7 +36,7 @@ public struct DeveloperCleanupPlan: Sendable {
 
     public static func prepare(root: URL, excluding exclusions: [String] = [],
                                promptAvoidanceFolders: [String] = [],
-                               home: String = FileManager.default.homeDirectoryForCurrentUser.path, quickCleanup: Bool = false) async throws -> Self {
+                               home: String = FileManager.default.homeDirectoryForCurrentUser.path, quickCleanup: Bool = false, measureLinked: Bool = true) async throws -> Self {
         try Task.checkCancellation()
         var scope = root.resolvingSymlinksInPath().standardizedFileURL
         while !scope.path.isEmpty && scope.path != "/" {
@@ -89,7 +89,7 @@ public struct DeveloperCleanupPlan: Sendable {
         })
 
         let idle = linked.filter { openFiles?.user(of: $0.url.path) == nil && !FleetManagedCheckout.isReserved($0.url) }
-        let measuredWorktrees = try GitWorktreeManager.measure(idle)
+        let measuredWorktrees = measureLinked ? try GitWorktreeManager.measure(idle) : idle
         let npxProcesses = isNpxScope && !roots.isEmpty ? try CleanupActiveUse.npxProcessSnapshot() : nil
         var partialPackages: [Int: InstalledPackageCleanup] = [:]
         var items: [Item] = []

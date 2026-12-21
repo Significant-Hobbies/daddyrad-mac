@@ -1061,7 +1061,10 @@ struct FileTypeStats: Sendable {
         progress = "Checking " + entry.title
         let exclusions = currentExcludedFolders
         let check = Task.detached(priority: .userInitiated) {
-            if entry.releaseFolder != nil {
+            if let build = entry.retiredBuild {
+                guard entry.url.path == build.url.path, file.root.path == build.tree.id else { throw GitWorktreeError.changed }
+                try await build.revalidate(exclusions: exclusions)
+            } else if entry.releaseFolder != nil {
                 guard !FolderExclusions(paths: exclusions).blocksCleanup(entry.url) else {
                     throw CleanupPreflightError.excludedFolder(entry.url.path)
                 }
@@ -1283,15 +1286,14 @@ struct FileTypeStats: Sendable {
                 async let inventory = FleetManagedCheckout.idleRetired(home: cacheHome, roots: roots, exclusions: exclusions)
                 var data = stat()
                 let device = stat("/System/Volumes/Data", &data) == 0 ? UInt64(UInt32(bitPattern: data.st_dev)) : nil
-                let caches = try SpaceTargetCache.discover(home: cacheHome, exclusions: exclusions, includeUV: false)
-                let initial = DeveloperCleanupReview(scopes: [], items: []).reclaimable(on: device, caches: caches)
+                // The small npm index can be ready long before a multi-GB Go cache.
+                async let otherCaches = SpaceTargetCache.discover(home: cacheHome, exclusions: exclusions, only: [.go, .pip])
+                let downloads = try SpaceTargetCache.discover(home: cacheHome, exclusions: exclusions, only: [.npm])
+                let initial = DeveloperCleanupReview(scopes: [], items: []).reclaimable(on: device, caches: downloads, exclusions: exclusions)
                 if !initial.items.isEmpty {
                     await showInitialCleanupReview(initial, runID: runID)
                 }
-                await updateCulpritScanStage(.projects, runID: runID)
-                let npm = try await npmPlan
-                let early = npm.reclaimable(on: device, caches: caches, exclusions: exclusions)
-                if !npm.items.isEmpty { await showInitialCleanupReview(early, runID: runID) }
+                if !initial.items.isEmpty { await updateCulpritScanStage(.projects, runID: runID) }
                 let retired: [GitWorktreeCandidate]
                 do { retired = try await inventory }
                 catch is CancellationError { throw CancellationError() }
@@ -1300,6 +1302,21 @@ struct FileTypeStats: Sendable {
                     await reportInventoryFailure("Could not check retired worktrees. " + error.localizedDescription, runID: runID)
                 }
                 try Task.checkCancellation()
+                // Start Fleet immediately. Its per-checkout Git and lease checks are
+                // independent of package stores and project artifact enumeration.
+                async let fleetSizes = GitWorktreeManager.measure(retired)
+                async let fleetReviews = FleetManagedCheckout.previews(retired, exclusions: exclusions) { [self] checked, count in
+                    await updateCulpritScanStage(checked == count ? .projects : .worktrees(checked: checked, total: count), runID: runID)
+                }
+                let caches = try await downloads + otherCaches
+                if caches.count > downloads.count {
+                    let preview = DeveloperCleanupReview(scopes: [], items: []).reclaimable(on: device, caches: caches, exclusions: exclusions)
+                    await showInitialCleanupReview(preview, runID: runID)
+                }
+                if retired.isEmpty { await updateCulpritScanStage(.projects, runID: runID) }
+                let npm = try await npmPlan
+                let early = npm.reclaimable(on: device, caches: caches, exclusions: exclusions)
+                if !npm.items.isEmpty { await showInitialCleanupReview(early, runID: runID) }
                 if !retired.isEmpty {
                     var quickReview = early
                     quickReview.managedInventory = retired
@@ -1319,49 +1336,24 @@ struct FileTypeStats: Sendable {
                 }
                 expanded = expanded.addingGenerated(generated)
                 if !generated.isEmpty { await showInitialCleanupReview(expanded, runID: runID) }
-                let sized = try GitWorktreeManager.measure(retired)
                 let remaining = try await projectPlan
                 let projects = split ? DeveloperCleanupReview.projectScopes(npm.scopes + remaining.scopes) : remaining
                 var measured = projects.reclaimable(on: device, caches: allCaches, exclusions: exclusions).addingGenerated(generated)
                 measured.projectsMeasured = true
-                measured.managedInventory = sized
-                let candidates = measured.idleWorktrees.filter { $0.device == device && FleetManagedCheckout.manages($0.url) }
-                if !candidates.isEmpty {
-                    await showInitialCleanupReview(measured, runID: runID)
-                    await updateCulpritScanStage(.worktrees(checked: 0, total: candidates.count), runID: runID)
-                    var checkedWorktrees: [FleetManagedCheckout.Preview] = []
-                    var next = candidates.makeIterator()
-                    try await withThrowingTaskGroup(of: FleetManagedCheckout.Preview?.self) { group in
-                        func inspect(_ candidate: GitWorktreeCandidate) {
-                            group.addTask {
-                                try Task.checkCancellation()
-                                return try? FleetManagedCheckout.inspect(candidate, exclusions: exclusions)
-                            }
-                        }
-                        for _ in 0..<3 { if let candidate = next.next() { inspect(candidate) } }
-                        var checked = 0
-                        var published = 0
-                        var lastUpdate = ContinuousClock.now
-                        let progressStride = max(1, candidates.count / 100)
-                        for try await result in group {
-                            try Task.checkCancellation()
-                            checked += 1
-                            if let result { checkedWorktrees.append(result) }
-                            if checkedWorktrees.count != published && (result?.eligible == true || lastUpdate.duration(to: .now) >= .seconds(3)) {
-                                let updated = measured.addingWorktrees(checkedWorktrees)
-                                await showInitialCleanupReview(updated, runID: runID)
-                                published = checkedWorktrees.count
-                                lastUpdate = .now
-                            }
-                            if checked == 1 || checked == candidates.count || checked.isMultiple(of: progressStride) {
-                                await updateCulpritScanStage(.worktrees(checked: checked, total: candidates.count), runID: runID)
-                            }
-                            if let candidate = next.next() { inspect(candidate) }
-                        }
-                    }
-                    return measured.addingWorktrees(checkedWorktrees)
+                measured.managedInventory = retired
+                await showInitialCleanupReview(measured, runID: runID)
+                let sized = try await fleetSizes
+                if !sized.isEmpty && sized.allSatisfy({ $0.allocatedBytes == 0 }) {
+                    await reportInventoryFailure("Fleet sizes unavailable. Refresh when the disk is less busy.", runID: runID)
                 }
-                return measured
+                measured.managedInventory = sized
+                await showInitialCleanupReview(measured, runID: runID)
+                let reports = try await fleetReviews
+                let byPath = Dictionary(uniqueKeysWithValues: sized.map { ($0.id, $0) })
+                let verified = reports.compactMap { preview in
+                    byPath[preview.candidate.id].flatMap { preview.measured($0) }
+                }
+                return measured.addingWorktrees(verified)
             }
             do {
                 let plan = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }

@@ -41,6 +41,44 @@ final class GitWorktreeManagerTests: XCTestCase {
         return try XCTUnwrap(all.first { $0.url.lastPathComponent == "linked" })
     }
 
+    func testRetiredBuildRequiresCleanIgnoredRegisteredOutputAndNoLease() async throws {
+        let fixture = try fixture()
+        let home = fixture.root.resolvingSymlinksInPath()
+        let registry = FleetManagedCheckout.registry(home: home)
+        let root = registry.appendingPathComponent("retired/fixture")
+        let fm = FileManager.default
+        for name in ["manifests", "retired", "jobs"] {
+            try fm.createDirectory(at: registry.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try Data("dist/\n".utf8).write(to: fixture.main.appendingPathComponent(".gitignore"))
+        try Data("{}".utf8).write(to: fixture.main.appendingPathComponent("package.json"))
+        try git(fixture.main, ["add", ".gitignore", "package.json"])
+        try git(fixture.main, ["commit", "-qm", "add build rules"])
+        try git(fixture.main, ["worktree", "add", "--detach", root.path, "HEAD"])
+        let manifest = ["id": "fixture", "path": root.path, "state": "closed"]
+        try JSONEncoder().encode(manifest).write(to: registry.appendingPathComponent("manifests/fixture.json"))
+        let assets = root.appendingPathComponent("dist/client/_astro")
+        try fm.createDirectory(at: assets, withIntermediateDirectories: true)
+        let asset = assets.appendingPathComponent("bundle.js")
+        try Data(repeating: 7, count: 8192).write(to: asset)
+        var info = stat()
+        XCTAssertEqual(lstat(root.path, &info), 0)
+        let tree = GitWorktreeCandidate(url: root, allocatedBytes: 0, device: UInt64(info.st_dev), inode: info.st_ino)
+        let result = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [], home: home)
+        let output = try XCTUnwrap(result)
+        XCTAssertEqual(output.url.path, root.appendingPathComponent("dist").path)
+        let excluded = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [assets.path], home: home)
+        XCTAssertNil(excluded)
+        let job = registry.appendingPathComponent("jobs/alive.json")
+        try JSONEncoder().encode(["id": "fixture"]).write(to: job)
+        let leased = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [], home: home)
+        XCTAssertNil(leased)
+        try fm.removeItem(at: job)
+        try git(root, ["add", "-f", "dist/client/_astro/bundle.js"])
+        let tracked = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [], home: home)
+        XCTAssertNil(tracked)
+    }
+
     func testQuickReviewExtendsOnlyToVerifiedSiblingsAndOwnedTemporaryCheckouts() async throws {
         let fixture = try fixture()
         let fm = FileManager.default

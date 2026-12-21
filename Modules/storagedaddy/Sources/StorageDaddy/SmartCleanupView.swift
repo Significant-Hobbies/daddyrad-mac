@@ -75,7 +75,8 @@ private extension CleanupSummary.Category {
                     Spacer()
                     if summary.scanning {
                         ProgressView().controlSize(.small)
-                        Text(cached ? "Checking last scan…" : "Scanning…").foregroundStyle(.secondary)
+                        Text(cached ? "Checking last scan…" : model.culpritScanStage?.detail ?? "Checking large files…")
+                            .lineLimit(1).foregroundStyle(.secondary)
                         Button("Stop") {
                             if model.measuringCulprits { model.freezeCleanupReview() }
                             model.cancelCulpritInventory()
@@ -104,6 +105,11 @@ private extension CleanupSummary.Category {
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { smart.scan() }
+        .onChange(of: model.busy) { _, busy in
+            if !busy && model.developerCleanupOutcome != nil && !smart.maintaining && !smart.reviewing {
+                smart.scan(force: true, keepNotice: true)
+            }
+        }
         .task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(900)) } catch { return }
@@ -177,8 +183,8 @@ private extension CleanupSummary.Category {
                 else if category.readyBytes > 0 {
                     Text(space(category.readyBytes)).monospacedDigit().foregroundStyle(.mint)
                     Text("eligible").font(.caption)
-                } else if category.id == "evidence" {
-                    let media = smart.rows.filter { $0.group == .evidence && $0.trashable }.reduce(Int64(0)) { $0 + $1.bytes }
+                } else if category.id == "evidence" || (category.id == "fleet" && category.status == "review" && !smart.rows.contains { $0.group == .fleet && $0.item != nil }) {
+                    let media = smart.rows.filter { $0.group.rawValue == category.id && $0.trashable }.reduce(Int64(0)) { $0 + $1.bytes }
                     Text(media > 0 ? space(media) : "Protected")
                     if media > 0 { Text("to Trash").font(.caption) }
                 } else { Text(category.status.capitalized) }
@@ -308,7 +314,10 @@ private struct CleanupSheet: View {
                 Text("Only idle caches start selected. Add builds or dependencies if you’re ready to rebuild or reinstall them.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if review.rows.first?.group == .fleet {
-                let reasons = Dictionary(grouping: review.rows.compactMap(\.reason), by: { $0 })
+                let reasons = Dictionary(grouping: review.rows.filter { !$0.trashable }.compactMap(\.reason), by: { $0 })
+                if review.rows.contains(where: \.trashable) {
+                    Button("Show build output only") { query = query == "Ignored Astro build output" ? "" : "Ignored Astro build output" }
+                }
                 HStack {
                     ForEach(reasons.keys.sorted { reasons[$0]!.count > reasons[$1]!.count }.prefix(3), id: \.self) { reason in
                         Button("\(reasons[reason]?.count ?? 0) " + reason.replacingOccurrences(of: "Kept · ", with: "")) {

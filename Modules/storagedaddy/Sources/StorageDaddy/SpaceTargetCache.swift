@@ -25,10 +25,11 @@ struct SpaceTargetCache: Sendable {
         }
     }
 
-    static func discover(home: URL, exclusions: [String], includeUV: Bool = true) throws -> [Self] {
+    static func discover(home: URL, exclusions: [String], includeUV: Bool = true, only: Set<PackageCacheTool>? = nil) throws -> [Self] {
         var result: [Self] = []
         for (tool, paths): (PackageCacheTool, [String]) in [(.go, ["Library/Caches/go-build"]), (.npm, [".npm"]), (.pip, ["Library/Caches/pip", ".cache/pip"]), (.uv, [".cache/uv", "Library/Caches/uv"])] {
             try Task.checkCancellation()
+            if let only, !only.contains(tool) { continue }
             if tool == .uv && !includeUV { continue }
             let expected = paths
                 .map { home.appendingPathComponent($0).standardizedFileURL }

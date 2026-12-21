@@ -213,7 +213,7 @@ struct DeveloperCleanupReview: Sendable {
             let avoidance = promptAvoidance.filter { path != $0 && !path.hasPrefix($0 + "/") }
             do {
                 let plan = try await DeveloperCleanupPlan.prepare(root: root, excluding: excludedFolders,
-                                                                   promptAvoidanceFolders: avoidance, home: home, quickCleanup: quickCleanup)
+                                                                   promptAvoidanceFolders: avoidance, home: home, quickCleanup: quickCleanup, measureLinked: !quickCleanup)
                 return Scope(url: root, plan: plan, error: nil)
             } catch is CancellationError { throw CancellationError() }
             catch { return Scope(url: root, plan: nil, error: error.localizedDescription) }

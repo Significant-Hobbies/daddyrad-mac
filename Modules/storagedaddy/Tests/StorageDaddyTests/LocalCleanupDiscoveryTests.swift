@@ -45,6 +45,9 @@ import Testing
               "Fleet checks", plan.checkedWorktrees.count, "Fleet approved", plan.checkedWorktrees.values.filter { $0.eligible }.count,
               "node_modules ready", selected.filter { modules($0.path) }.count,
               "node_modules kept", plan.withheld.filter { modules($0.item.path) }.count)
+        print("Sized Fleet", plan.managedInventory.filter { $0.allocatedBytes > 0 }.count,
+              "retired outputs", plan.checkedWorktrees.values.compactMap(\.output).count,
+              "output bytes", plan.checkedWorktrees.values.compactMap(\.output).reduce(Int64(0)) { $0 + ($1.scan.nodes.first?.allocatedBytes ?? 0) })
         #expect(model.developerCleanupOutcome == nil)
     }
 }

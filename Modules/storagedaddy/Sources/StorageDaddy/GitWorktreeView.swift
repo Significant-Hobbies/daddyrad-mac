@@ -118,6 +118,7 @@ struct GitWorktreeView: View {
     @EnvironmentObject private var m: ExplorerModel
     @StateObject private var reviewModel = GitWorktreeReviewModel()
     @State private var scanned: [GitWorktreeCandidate] = []
+    @State private var measurements: [String: Int64] = [:]
     @State private var selected = Set<String>()
     @State private var confirming: [GitWorktreeCandidate]?
     @State private var outcome: GitWorktreeReviewModel.BatchResult?
@@ -171,7 +172,8 @@ struct GitWorktreeView: View {
                         .accessibilityLabel("Select " + candidate.url.lastPathComponent)
                         .help(candidate.id)
                         .disabled(m.busy)
-                        Text(DiskFormat.bytes(candidate.allocatedBytes)).monospacedDigit().font(.callout)
+                        let size = candidate.allocatedBytes > 0 ? candidate.allocatedBytes : measurements[candidate.id]
+                        Text(size.map { DiskFormat.bytes($0) } ?? "—").monospacedDigit().font(.callout)
                     }
                     .padding(.vertical, 9).padding(.horizontal, 12)
                     .contentShape(Rectangle())
@@ -204,6 +206,14 @@ struct GitWorktreeView: View {
         } message: { candidates in
             let selection = candidates.count == 1 ? candidates[0].id : "\(candidates.count) selected worktrees"
             Text("\(selection)\n\nGit checks for active use, local changes and unique commits. It permanently removes eligible checkouts and their ignored files. Branches stay in the repository.")
+        }
+        .task(id: rows.filter { $0.allocatedBytes == 0 }.map(\.id)) {
+            let pending = rows.filter { $0.allocatedBytes == 0 }
+            measurements = [:]
+            let result = await Task.detached(priority: .utility) { try? GitWorktreeManager.measure(pending) }.value
+            if !Task.isCancelled, let result {
+                measurements = Dictionary(uniqueKeysWithValues: result.filter { $0.allocatedBytes > 0 }.map { ($0.id, $0.allocatedBytes) })
+            }
         }
         .task(id: m.scan?.started) { await discover() }
     }
