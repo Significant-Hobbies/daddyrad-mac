@@ -33,6 +33,9 @@ struct DiskBreakdownTests {
         #expect(disk.groups[.source] == disk.groups[.history])
         #expect(disk.groups[.dependencies] == 2 * (disk.groups[.source] ?? 0))
         #expect(disk.groups[.workspaces, default: 0] > 0 && disk.groups[.builds, default: 0] > 0)
+        let hiddenGit = try DiskFootprint.measure(root, excluding: policy + [root + "/project/.git"],
+                                                  classify: DiskBreakdown.classify, progress: { _ in })
+        #expect(!hiddenGit.buckets.keys.contains { $0.path == root + "/project" && $0.kind == SpaceKind.source.rawValue })
         let entries = try DiskFootprint.list(root + "/project", excluding: policy)
         #expect(!entries.contains { [".ssh",".env","alias"].contains($0.name) })
         #expect(throws: (any Error).self) { try DiskFootprint.list(root + "/omit", excluding: policy) }

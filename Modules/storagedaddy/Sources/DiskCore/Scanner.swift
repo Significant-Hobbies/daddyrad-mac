@@ -1127,7 +1127,10 @@ package struct DiskFootprint: Sendable {
                 result.skipped += 1
                 continue
             }
-            let marker = entries.first { $0.name == ".git" && !$0.isSymlink }
+            let marker = entries.first {
+                $0.name == ".git" && !$0.isSymlink && !$0.isMountPoint && $0.device == expected.device &&
+                    (!blockedNames.contains($0.name) || !blocked(childPath(path, $0.name), by: policy))
+            }
             let bucket = classify(path, inherited, marker.map { $0.isDirectory ? .repository : .linked } ?? .none)
             var children: [ScanDirectory] = []
             var bytes: Int64 = 0

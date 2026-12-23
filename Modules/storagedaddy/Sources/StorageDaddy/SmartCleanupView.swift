@@ -135,12 +135,12 @@ private extension CleanupSummary.Category {
             }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { smart.scan(); survey.load(model.currentExcludedFolders) }
+        .onAppear { smart.enter(); survey.load(model.currentExcludedFolders) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshExcludedFolders()
             survey.load(model.currentExcludedFolders)
         }
-        .onChange(of: model.excludedFolders) { _, paths in survey.load(paths) }
+        .onChange(of: model.excludedFolders) { _, paths in smart.scan(); survey.load(paths) }
         .onChange(of: model.busy) { _, busy in
             if !busy && model.developerCleanupOutcome != nil && !smart.maintaining && !smart.reviewing {
                 smart.scan(force: true, keepNotice: true)

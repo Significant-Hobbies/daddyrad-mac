@@ -59,6 +59,7 @@ struct CleanupSummary: Codable, Sendable {
     private var observers = Set<AnyCancellable>()
     private var started = false
     private var lastScan = Date.distantPast
+    private var scannedExclusions: [String]?
     private var enabled: Bool { UserDefaults.standard.bool(forKey: "smartCleanupIdleCaches") }
     private var target: Int {
         let value = UserDefaults.standard.integer(forKey: "smartCleanupTarget")
@@ -166,13 +167,23 @@ struct CleanupSummary: Codable, Sendable {
         persist()
     }
 
+    func enter() {
+        // Returning from the read-only browser can reuse a plan, but its actions
+        // still require the cleanup workspace and the current exclusion policy.
+        model.workspace = .cleanup
+        model.refreshExcludedFolders()
+        scan()
+    }
+
     func scan(force: Bool = false, keepNotice: Bool = false) {
         guard !maintaining, !reviewing, model.canStartDeveloperCleanup,
-              force || !model.isFindingStorageCulprits || Date().timeIntervalSince(lastScan) > 900 else { return }
+              force || scannedExclusions != model.currentExcludedFolders || !model.isFindingStorageCulprits
+                || Date().timeIntervalSince(lastScan) > 900 else { return }
         if !summary.categories.isEmpty && !summary.scanning { previous = summary.categories }
         lastScan = .now
         if !keepNotice { notice = nil }
         model.refreshExcludedFolders()
+        scannedExclusions = model.excludedFolders
         model.openSpaceTarget(nil)
         summary.scanning = true
         rows = []

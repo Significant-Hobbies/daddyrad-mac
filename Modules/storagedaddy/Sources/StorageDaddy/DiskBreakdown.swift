@@ -131,7 +131,7 @@ struct DiskBreakdown: Sendable {
 
     func category(for row: CleanupRow) -> SpaceKind? {
         switch row.group {
-        case .fleet: .workspaces
+        case .fleet: row.file?.retiredBuild == nil ? .workspaces : .builds
         case .evidence: .ai
         default: kind(of: row.id)
         }
