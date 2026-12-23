@@ -676,6 +676,32 @@ private final class DirectoryReader: @unchecked Sendable {
         return entries
     }
 
+    // Even when a requested field is unavailable, every field reported as
+    // present must fit in this record. A bad length cannot be resynchronized.
+    private func validatePartial(_ fields: attribute_set_t, bytes: UnsafeRawBufferPointer, start: Int, end: Int) throws {
+        var fixed = start
+        let name = has(fields.commonattr, ATTR_CMN_NAME)
+        if name { fixed += MemoryLayout<attrreference_t>.size }
+        if has(fields.commonattr, ATTR_CMN_DEVID) { fixed += MemoryLayout<dev_t>.size }
+        if has(fields.commonattr, ATTR_CMN_OBJTYPE) { fixed += MemoryLayout<fsobj_type_t>.size }
+        if has(fields.commonattr, ATTR_CMN_MODTIME) { fixed += MemoryLayout<timespec>.size }
+        if has(fields.commonattr, ATTR_CMN_FILEID) { fixed += MemoryLayout<UInt64>.size }
+        if has(fields.dirattr, ATTR_DIR_MOUNTSTATUS) { fixed += MemoryLayout<UInt32>.size }
+        if has(fields.fileattr, ATTR_FILE_LINKCOUNT) { fixed += MemoryLayout<UInt32>.size }
+        if has(fields.fileattr, ATTR_FILE_DATALENGTH) { fixed += MemoryLayout<off_t>.size }
+        if has(fields.fileattr, ATTR_FILE_DATAALLOCSIZE) { fixed += MemoryLayout<off_t>.size }
+        if has(fields.forkattr, ATTR_CMNEXT_PRIVATESIZE) { fixed += MemoryLayout<off_t>.size }
+        if has(fields.forkattr, ATTR_CMNEXT_CLONEID) { fixed += MemoryLayout<UInt64>.size }
+        if has(fields.forkattr, ATTR_CMNEXT_EXT_FLAGS) { fixed += MemoryLayout<UInt64>.size }
+        guard fixed <= end else { throw ScannerFailure.malformedBulkRecord }
+        if name {
+            let ref = try read(attrreference_t.self, from: bytes, at: start, through: end)
+            let position = start + Int(ref.attr_dataoffset)
+            guard position >= fixed, ref.attr_length > 0, position <= end - Int(ref.attr_length),
+                  bytes[position + Int(ref.attr_length) - 1] == 0 else { throw ScannerFailure.malformedBulkRecord }
+        }
+    }
+
     fileprivate func parseBulkEntries(from bytes: UnsafeRawBufferPointer, count: Int, into entries: inout [EntryMetadata], allowPartial: Bool) throws {
         var offset = 0
         for index in 0 ..< count {
@@ -692,6 +718,7 @@ private final class DirectoryReader: @unchecked Sendable {
             }
 
             let returned = try read(attribute_set_t.self, from: bytes, at: returnedOffset, through: recordEnd)
+            let fieldStart = cursor + (has(returned.commonattr, ATTR_CMN_ERROR) ? MemoryLayout<UInt32>.size : 0)
             // ATTR_CMN_ERROR is packed directly after RETURNED_ATTRS only when
             // an entry reports an error. Successful records omit it.
             if has(returned.commonattr, ATTR_CMN_ERROR) {
@@ -702,6 +729,7 @@ private final class DirectoryReader: @unchecked Sendable {
                     // read-only survey can retain the other records. Cleanup and
                     // direct listings still fail closed on incomplete metadata.
                     if allowPartial {
+                        try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
                         failedRecords += 1
                         offset = recordEnd
                         continue
@@ -715,6 +743,7 @@ private final class DirectoryReader: @unchecked Sendable {
                   has(returned.commonattr, ATTR_CMN_MODTIME),
                   has(returned.commonattr, ATTR_CMN_FILEID) else {
                 guard allowPartial else { throw BulkFallback.missingMetadata }
+                try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
                 failedRecords += 1
                 offset = recordEnd
                 continue
@@ -753,6 +782,7 @@ private final class DirectoryReader: @unchecked Sendable {
                 mountPoint = status & UInt32(DIR_MNTSTATUS_MNTPOINT) != 0
             } else if directory {
                 guard allowPartial else { throw BulkFallback.missingMetadata }
+                try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
                 failedRecords += 1
                 offset = recordEnd
                 continue
@@ -791,6 +821,7 @@ private final class DirectoryReader: @unchecked Sendable {
             if !directory, !symlink,
                (!has(returned.fileattr, ATTR_FILE_DATALENGTH) || !has(returned.fileattr, ATTR_FILE_DATAALLOCSIZE)) {
                 guard allowPartial else { throw BulkFallback.missingMetadata }
+                try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
                 failedRecords += 1
                 offset = recordEnd
                 continue

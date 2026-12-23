@@ -20,6 +20,11 @@ final class ParallelScannerTests: XCTestCase {
         }
         var fields = attribute_set_t()
         let missing = record(fields, Data())
+        fields.commonattr = UInt32(ATTR_CMN_NAME)
+        let truncated = record(fields, Data())
+        XCTAssertThrowsError(try DiskScannerDiagnostics.decode(truncated, count: 1, allowPartial: true))
+        fields.commonattr = UInt32(ATTR_CMN_MODTIME)
+        XCTAssertThrowsError(try DiskScannerDiagnostics.decode(record(fields, Data()), count: 1, allowPartial: true))
         fields.commonattr = UInt32(ATTR_CMN_ERROR)
         let denied = record(fields, bytes(UInt32(EPERM)))
         fields.commonattr = UInt32(ATTR_CMN_NAME | ATTR_CMN_DEVID | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_FILEID)
