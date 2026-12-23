@@ -314,6 +314,18 @@ struct DeveloperCleanupReviewTests {
         let cache = try #require(SpaceTargetCache.discover(home: home, exclusions: []).first)
         #expect(cache.tool == .go)
         try fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
+        let refreshed = ExplorerModel(developerCleanupPreferences: nil)
+        refreshed.openSpaceTarget(nil, home: home)
+        await refreshed.waitForCurrentStorageOperation()
+        let prior = try #require(refreshed.developerCleanupPlan)
+        try #require(!refreshed.developerCleanupSelectedIDs.isEmpty)
+        refreshed.setDeveloperCleanupSelection([], planID: prior.id)
+        refreshed.openSpaceTarget(nil, home: home)
+        await refreshed.waitForCurrentStorageOperation()
+        #expect(refreshed.developerCleanupPlan?.id != prior.id)
+        #expect(refreshed.developerCleanupPlan?.recommendedItems.count == 1)
+        #expect(refreshed.developerCleanupSelectedIDs.isEmpty)
+        refreshed.cancelCulpritInventory()
         let suite = "daddyrad.tests.go-cleanup." + UUID().uuidString
         let preferences = try #require(UserDefaults(suiteName: suite))
         defer { preferences.removePersistentDomain(forName: suite) }

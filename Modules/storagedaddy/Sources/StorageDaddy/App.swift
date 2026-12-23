@@ -1207,6 +1207,9 @@ struct FileTypeStats: Sendable {
     func rememberCleanupChoices(_ paths: Set<String>, selected: Set<String>) {
         uncheckedCleanupPaths.subtract(paths)
         uncheckedCleanupPaths.formUnion(paths.subtracting(selected))
+        if isFindingStorageCulprits, let plan = developerCleanupPlan {
+            developerCleanupSelectedIDs.subtract(plan.items.filter { uncheckedCleanupPaths.contains($0.path) }.map(\.id))
+        }
     }
 
     func setDeveloperCleanupSelection(_ ids: Set<DeveloperCleanupReview.Item.ID>, planID: UUID, fromReview: Bool = true) {
@@ -1231,7 +1234,7 @@ struct FileTypeStats: Sendable {
             let selected = quickReviewSelection.map { keys in
                 plan.items.filter { $0.keptReason == nil && plan.selectionKey(for: $0).map(keys.contains) == true }
             } ?? plan.recommendedItems
-            developerCleanupSelectedIDs = Set(selected.map(\.id))
+            developerCleanupSelectedIDs = Set(selected.filter { !uncheckedCleanupPaths.contains($0.path) }.map(\.id))
             return
         }
         let ready = plan.items.filter { $0.keptReason == nil }
