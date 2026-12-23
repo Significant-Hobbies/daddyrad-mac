@@ -10,6 +10,7 @@ public struct GeneratedCacheCandidate: Sendable {
         case chrome(store: URL)
         case xcode(derivedData: URL, workspace: URL)
         case metro(project: URL)
+        case packages(store: URL, workspace: URL?)
     }
 
     public let url: URL
@@ -43,9 +44,16 @@ public struct GeneratedCacheCandidate: Sendable {
             return (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil,
                                                                   options: .skipsHiddenFiles)) ?? []
         }
+        func packages(_ store: URL, workspace: URL? = nil) {
+            let copies = store.appendingPathComponent("checkouts")
+            guard !policy.blocksCleanup(store), !isSensitivePath(store), physicalDirectory(store, owned: true),
+                  physicalDirectory(copies, owned: true) else { return }
+            locations[copies] = .packages(store: store, workspace: workspace)
+        }
         func derivedData(_ base: URL) {
             guard !policy.contains(base.path), let workspace = workspaceOfDerivedData(base),
                   !policy.contains(workspace.path) else { return }
+            packages(base.appendingPathComponent("SourcePackages"), workspace: workspace)
             for name in xcodeCaches {
                 let url = base.appendingPathComponent(name)
                 if !policy.blocksCleanup(url), physicalDirectory(url, owned: true), untrackedIfInCheckout(url) {
@@ -67,7 +75,9 @@ public struct GeneratedCacheCandidate: Sendable {
         }
         for child in children(home.appendingPathComponent("Library/Developer/XcodeBuildMCP/workspaces")) {
             try Task.checkCancellation()
-            derivedData(child.appendingPathComponent("DerivedData"))
+            let root = child.appendingPathComponent("DerivedData")
+            derivedData(root)
+            for project in children(root) { derivedData(project) }
         }
         for child in temporary.map(children) ?? [] {
             try Task.checkCancellation()
@@ -76,6 +86,8 @@ public struct GeneratedCacheCandidate: Sendable {
             derivedData(child)
             derivedData(child.appendingPathComponent("DerivedData"))
             derivedData(child.appendingPathComponent("build"))
+            packages(child)
+            packages(child.appendingPathComponent(".build"))
             // Release jobs put DerivedData beside exports, archives and signing
             // metadata. Only inventory recognized caches below the dd directory.
             let releases = child.appendingPathComponent("build")
@@ -111,6 +123,9 @@ public struct GeneratedCacheCandidate: Sendable {
                 case .chromium(let cache): title = cache.application + (url.lastPathComponent == "Cache_Data" ? " · HTTP cache" : " · JavaScript and WebAssembly code cache")
                 case .chrome: title = "Chrome signing copy"
                 case .xcode(_, let workspace): title = workspace.deletingPathExtension().lastPathComponent + " · " + url.lastPathComponent
+                case .packages(let store, let workspace):
+                    let owner = workspace?.deletingPathExtension() ?? (store.lastPathComponent == ".build" ? store.deletingLastPathComponent() : store)
+                    title = owner.lastPathComponent + " · Downloaded Swift packages"
                 case .metro(let project): title = project.lastPathComponent + " · Metro transform cache"
                 }
                 ready.append(Self(url: url, title: title, kind: kind, scan: scan, originalExclusions: excludedFolders))
@@ -143,6 +158,10 @@ public struct GeneratedCacheCandidate: Sendable {
             let fresh = try await DiskScanner.scan(root: staged, excludedFolders: exclusions)
             guard Self.approvedInventory(fresh, kind: kind, at: url) else { throw CleanupPreflightError.changedRecord(path: url.path) }
             try CleanupPreflight.validateUnchangedTree(reviewed: scan, current: fresh)
+            if case .packages(let store, _) = kind,
+               !SwiftPackageCopies.verified(staged, store: store, policy: policy) {
+                throw CleanupPreflightError.changedRecord(path: url.path)
+            }
             try CleanupActiveUse.validate(urls: Self.useScopes(url, kind) + [staged])
             try Task.checkCancellation()
         } catch {
@@ -175,6 +194,15 @@ public struct GeneratedCacheCandidate: Sendable {
                   !FleetManagedCheckout.containsReservedProject(workspace),
                   xcodeCaches.contains(where: { base.appendingPathComponent($0).path == url.path }),
                   untrackedIfInCheckout(url) else { throw CleanupPreflightError.changedRecord(path: url.path) }
+        case .packages(let store, let workspace):
+            if let workspace {
+                guard workspaceOfDerivedData(store.deletingLastPathComponent()) == workspace,
+                      !policy.contains(workspace.path), !FleetManagedCheckout.containsReservedProject(workspace)
+                else { throw CleanupPreflightError.changedRecord(path: url.path) }
+            }
+            guard url.path == store.appendingPathComponent("checkouts").path, untrackedIfInCheckout(url),
+                  SwiftPackageCopies.verified(url, store: store, policy: policy)
+            else { throw CleanupPreflightError.changedRecord(path: url.path) }
         case .metro(let owner):
             guard url.path == owner.appendingPathComponent(".metro-cache").path,
                   CleanupGuidance.isRegenerableFolder(path: url.path), untrackedIfInCheckout(url)
@@ -186,7 +214,13 @@ public struct GeneratedCacheCandidate: Sendable {
         guard let root = scan.nodes.first, root.isDirectory, !root.isSymlink, root.isScanIncomplete != true,
               scan.errors.isEmpty, scan.skipped == 0 else { return false }
         for node in scan.nodes.dropFirst() {
-            guard node.device == root.device, !CleanupGuidance.isGitCheckoutMarker(node.name) else { return false }
+            guard node.device == root.device else { return false }
+            if case .packages = kind {
+                guard !node.isSymlink, node.modified < Date().addingTimeInterval(-900) else { return false }
+                if CleanupGuidance.isGitCheckoutMarker(node.name) {
+                    guard node.isDirectory, let parent = node.parent, scan.nodes[parent].parent == 0 else { return false }
+                }
+            } else if CleanupGuidance.isGitCheckoutMarker(node.name) { return false }
             if case .xcode = kind, node.parent == 0 {
                 let allowed: Bool
                 switch url.lastPathComponent {
@@ -267,7 +301,7 @@ public struct GeneratedCacheCandidate: Sendable {
                 // directory to be ignored and ensure no files are force-tracked.
                 let relative = String(url.path.dropFirst(parent.path.count + 1))
                 guard let first = relative.split(separator: "/").first,
-                      ["build", ".metro-cache", "DerivedData"].contains(String(first)) else { return false }
+                      ["build", ".build", ".metro-cache", "DerivedData"].contains(String(first)) else { return false }
                 let root = String(first)
                 return GitCheckoutProbe.runLocal(at: parent, arguments: ["ls-files", "--others", "--ignored",
                     "--exclude-standard", "--directory", "-z", "--", root]) == root + "/\0" &&
@@ -296,6 +330,9 @@ public struct GeneratedCacheCandidate: Sendable {
         case .chromium(let cache): return cache.owners + [url]
         case .chrome: return [url]
         case .xcode(let base, let workspace): return [base, workspace.deletingLastPathComponent()]
+        case .packages(let store, let workspace):
+            if let workspace { return [store.deletingLastPathComponent(), workspace.deletingLastPathComponent()] }
+            return [store.lastPathComponent == ".build" ? store.deletingLastPathComponent() : store]
         case .metro(let owner): return [owner]
         }
     }

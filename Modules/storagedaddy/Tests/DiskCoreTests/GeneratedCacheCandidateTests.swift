@@ -3,6 +3,64 @@ import XCTest
 @testable import DiskCore
 
 final class GeneratedCacheCandidateTests: XCTestCase {
+    func testSwiftPMCopiesRequirePinnedCleanCheckoutAndRetainedMirror() async throws {
+        let fixture = try Fixture()
+        defer { fixture.dispose() }
+        let dd = fixture.scratch.appendingPathComponent("ScratchDD")
+        try fixture.derivedData(dd)
+        let store = dd.appendingPathComponent("SourcePackages")
+        let copies = store.appendingPathComponent("checkouts")
+        let checkout = copies.appendingPathComponent("demo")
+        let mirror = store.appendingPathComponent("repositories/demo-12345678")
+        let fm = FileManager.default
+        try fm.createDirectory(at: copies, withIntermediateDirectories: true)
+        let source = fixture.source
+        func git(_ path: URL, _ args: String...) throws -> String {
+            let p = Process(), output = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = ["-C", path.path, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                           "-c", "core.hooksPath=/dev/null"] + args
+            p.environment = ["PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"]
+            p.standardOutput = output
+            try p.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }
+            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        }
+        _ = try git(source, "init", "-q")
+        _ = try fixture.write("Package.swift", under: source)
+        _ = try git(source, "add", "Package.swift")
+        _ = try git(source, "commit", "-qm", "fixture")
+        let rev = try git(source, "rev-parse", "HEAD")
+        _ = try git(source, "clone", "-q", "--bare", source.path, mirror.path)
+        _ = try git(source, "clone", "-q", "--no-checkout", mirror.path, checkout.path)
+        _ = try git(checkout, "checkout", "-q", "--detach", rev)
+        let manifest = store.appendingPathComponent("workspace-state.json")
+        let json = """
+        {"object":{"dependencies":[{"subpath":"demo","packageRef":{"kind":"remoteSourceControl"},"state":{"name":"sourceControlCheckout","checkoutState":{"revision":"\(rev)"}}}]}}
+        """
+        try Data(json.utf8).write(to: manifest)
+        let old = Date().addingTimeInterval(-3600)
+        for case let url as URL in fm.enumerator(at: copies, includingPropertiesForKeys: nil)!.allObjects {
+            try fm.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        let initial = try await fixture.review()
+        let item = try XCTUnwrap(initial.first { $0.url.path == copies.path })
+        do { try await item.clean(excludedFolders: [source.path]); XCTFail("Excluded project") } catch {}
+        let local = try fixture.write("draft", under: checkout)
+        XCTAssertFalse(SwiftPackageCopies.verified(copies, store: store, policy: FolderExclusions(paths: [])))
+        do { try await item.clean(excludedFolders: []); XCTFail("Untracked work") } catch {}
+        XCTAssertTrue(fm.fileExists(atPath: local.path))
+        try fm.removeItem(at: local)
+        try fm.setAttributes([.modificationDate: old], ofItemAtPath: checkout.path)
+        let refreshed = try await fixture.review()
+        try await XCTUnwrap(refreshed.first { $0.url.path == copies.path }).clean(excludedFolders: [])
+        XCTAssertFalse(fm.fileExists(atPath: copies.path))
+        XCTAssertTrue(fm.fileExists(atPath: mirror.path))
+        XCTAssertTrue(fm.fileExists(atPath: manifest.path))
+    }
+
     func testReleaseCachesKeepArchivesAndUnrecognizedSiblings() async throws {
         let fixture = try Fixture()
         defer { fixture.dispose() }

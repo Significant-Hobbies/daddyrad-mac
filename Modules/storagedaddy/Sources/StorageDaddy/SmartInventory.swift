@@ -97,6 +97,9 @@ struct CleanupRow: Identifiable {
     var recommended = false
     var reason: String?
     var verifiedWorktree = false
+    // Checkout removal always needs the explicit worktree review.
+    var quickClean: Bool { inBatch && group != .fleet && file == nil && reason == nil }
+
     var inBatch: Bool {
         guard let item, item.keptReason == nil, item.canDeletePermanently, item.allocatedBytes > 0 else { return false }
         switch group {

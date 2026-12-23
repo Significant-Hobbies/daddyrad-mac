@@ -125,7 +125,10 @@ private extension CleanupSummary.Category {
     }
 
     private var capacity: some View {
-        HStack(spacing: 24) {
+        let selection = smart.rows.filter(\.quickClean)
+        let bytes = selection.reduce(Int64.zero) { $0 + $1.bytes }
+        let snapshot = smart.rowPlanID
+        return HStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(space(summary.freeBytes) + " free").font(.title2.bold())
@@ -136,11 +139,17 @@ private extension CleanupSummary.Category {
                     Capsule().fill(.quaternary)
                     Capsule().fill(Color.blue).frame(width: proxy.size.width * used)
                 }.frame(height: 8)
+                Text("Clean now permanently deletes idle caches, build files and reinstallable dependencies. Worktrees stay until reviewed.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 6) {
-                Button(ready > 0 ? "Review maximum · \(space(ready))" : "Review cleanup") {
-                    show(nil)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button(summary.scanning ? "Checking storage…" : bytes > 0 ? "Clean now · \(space(bytes))" : "Nothing ready", role: .destructive) {
+                    smart.cleanNow(selection, snapshot: snapshot)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(summary.scanning || bytes == 0)
+                .help("Permanently delete idle caches, build files and reinstallable dependencies. Worktrees require review.")
+                Button("Review items") { show(nil) }.buttonStyle(.link)
             }.disabled(ready == 0 || !model.canEditCleanupReview || smart.maintaining)
         }.padding(18).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
     }

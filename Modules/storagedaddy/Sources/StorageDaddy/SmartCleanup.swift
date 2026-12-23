@@ -105,6 +105,26 @@ struct CleanupSummary: Codable, Sendable {
         }
     }
 
+    func cleanNow(_ selection: [CleanupRow], snapshot: UUID?) {
+        guard model.isFindingStorageCulprits, !reviewing, !maintaining, !summary.scanning, !model.measuringCulprits,
+              !model.measuringCulpritInventory, model.canEditCleanupReview,
+              let plan = model.developerCleanupPlan, model.developerCleanupOutcome == nil,
+              selection.allSatisfy(\.quickClean),
+              let ids = CleanupRow.selectionIDs(selection, in: plan, snapshot: snapshot),
+              ids.allSatisfy({ plan.scopes[$0.scope].linked == nil && plan.scopes[$0.scope].worktree == nil })
+        else {
+            notice = "Results changed. Refresh to check what’s safe to delete."
+            return
+        }
+        model.setDeveloperCleanupSelection(ids, planID: plan.id)
+        model.setDeveloperCleanupDeletesPermanently(true, planID: plan.id)
+        guard model.confirmDeveloperCleanup(planID: plan.id, ids: ids, permanently: true) else {
+            notice = model.developerCleanupError ?? "Cleanup couldn’t start. Refresh and try again."
+            return
+        }
+        notice = nil
+    }
+
     func trashMedia(_ files: [LargeStorageEntry]) async {
         guard await ExplorerModel.waitForCleanupConfirmation(), model.canEditCleanupReview,
               files.allSatisfy({ $0.fleetMedia && $0.ordinaryFile != nil }) else {

@@ -4,6 +4,35 @@ import Testing
 @testable import StorageDaddy
 
 struct SmartCleanupTests {
+    @MainActor @Test func oneClickRejectsStaleScanThenCleansOnlyReviewedDependencies() async throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let project = home.appendingPathComponent("Projects")
+        let folder = project.appendingPathComponent("node_modules")
+        let source = project.appendingPathComponent("package.json")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: home) }
+        try Data("{}".utf8).write(to: source)
+        try Data(repeating: 1, count: 8192).write(to: folder.appendingPathComponent("index.js"))
+        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { roots, exclusions, _ in
+            try await DeveloperCleanupReview.prepare(roots: roots, excludedFolders: exclusions, promptAvoidance: [])
+        })
+        model.openSpaceTarget(nil, home: home)
+        await model.waitForCurrentStorageOperation()
+        for _ in 0..<200 where model.measuringCulpritInventory { try await Task.sleep(for: .milliseconds(25)) }
+        let plan = try #require(model.developerCleanupPlan)
+        let rows = CleanupRow.ranked(plan: plan, outcome: nil, entries: []).filter(\.quickClean)
+        try #require(rows.map(\.id) == [folder.resolvingSymlinksInPath().path])
+        let smart = SmartCleanup(model: model)
+        smart.cleanNow(rows, snapshot: UUID())
+        #expect(!model.busy && smart.notice != nil && fm.fileExists(atPath: folder.path))
+        smart.cleanNow(rows, snapshot: plan.id)
+        await model.waitForCurrentStorageOperation()
+        #expect(model.developerCleanupOutcome?.deleted.count == 1)
+        #expect(!fm.fileExists(atPath: folder.path))
+        #expect(try Data(contentsOf: source) == Data("{}".utf8))
+    }
+
     @MainActor @Test func completedHeldResultsSurviveSeparateActionsButNotNewExclusions() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -94,6 +123,8 @@ struct SmartCleanupTests {
         var verified = rows[3]
         verified.verifiedWorktree = true
         #expect(verified.inBatch)
+        #expect(!verified.quickClean)
+        #expect(rows.filter(\.quickClean).map(\.id) == ["/go", "/build", "/node_modules"])
         let batch = rows.filter(\.inBatch)
         #expect(batch.map(\.id) == ["/go", "/build", "/node_modules"])
         #expect(batch.filter(\.recommended).map(\.id) == ["/go"])
