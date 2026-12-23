@@ -79,8 +79,8 @@ enum CleanupGroup: String, CaseIterable, Codable {
         case .packages: "Package caches"
         case .builds: "Build artifacts"
         case .dependencies: "Installed dependencies"
-        case .fleet: "Fleet workspaces"
-        case .evidence: "Fleet evidence"
+        case .fleet: "Workspaces"
+        case .evidence: "AI files"
         case .images: "VM images"
         case .other: "Large files"
         }
