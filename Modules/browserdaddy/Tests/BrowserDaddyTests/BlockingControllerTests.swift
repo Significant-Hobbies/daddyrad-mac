@@ -416,6 +416,7 @@ final class BlockingControllerTests: XCTestCase {
     @MainActor
     func testStartupRedeliveryOnlyRefreshesUnchangedEnabledPolicy() throws {
         let config = NEFilterProviderConfiguration()
+        config.filterSockets = true
         config.filterDataProviderBundleIdentifier = BlockingConfiguration.extensionID
         let data = Data([1, 2])
         config.vendorConfiguration = [BlockingConfiguration.providerRulesKey: data, "deliveryRevision": "first", "extra": true]
@@ -427,6 +428,12 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertEqual(replay[BlockingConfiguration.providerRulesKey] as? Data, data)
         XCTAssertEqual(replay["extra"] as? Bool, true)
         XCTAssertNil(retry(false))
+        config.filterSockets = false
+        XCTAssertNil(retry())
+        config.filterSockets = true
+        config.filterPackets = true
+        XCTAssertNil(retry())
+        config.filterPackets = false
         config.filterDataProviderBundleIdentifier = "another.filter"
         XCTAssertNil(retry())
         config.filterDataProviderBundleIdentifier = BlockingConfiguration.extensionID

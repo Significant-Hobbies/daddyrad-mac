@@ -193,7 +193,8 @@ final class SystemBlockingPreferences: BlockingPreferences {
 
     static func redelivery(_ config: NEFilterProviderConfiguration, enabled: Bool, original: Data,
                            revision: String) -> [String: Any]? {
-        guard enabled, config.filterDataProviderBundleIdentifier == BlockingConfiguration.extensionID,
+        guard enabled, config.filterSockets, !config.filterPackets,
+              config.filterDataProviderBundleIdentifier == BlockingConfiguration.extensionID,
               var vendor = config.vendorConfiguration,
               vendor["deliveryRevision"] as? String == revision,
               vendor[BlockingConfiguration.providerRulesKey] as? Data == original else { return nil }

@@ -10,7 +10,7 @@ import SwiftUI
     public static func runFilterCheck() -> Never {
         Task { @MainActor in
             var report = ["filterBundled": BlockingController.hostIncludesFilter, "preferencesReadable": false,
-                          "filterEnabled": false, "nativeRulesVerified": false]
+                          "filterEnabled": false, "nativeRulesVerified": false, "savedRulesMatch": false]
             do {
                 let state = try await SystemBlockingPreferences().load()
                 report["preferencesReadable"] = true
