@@ -15,6 +15,7 @@ import SwiftUI
                 let state = try await SystemBlockingPreferences().load()
                 report["preferencesReadable"] = true
                 report["filterEnabled"] = state.enabled
+                report["pauseSupportVerified"] = await FilterRuntime().check()
                 let (rules, warning, incomplete) = try state.maintenanceRules(catalog: BlockingController.bundledListCatalog)
                 report["nativeRulesVerified"] = rules != nil && warning.isEmpty && !incomplete
             } catch {

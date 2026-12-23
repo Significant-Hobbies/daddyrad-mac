@@ -203,6 +203,7 @@ final class SystemBlockingPreferences: BlockingPreferences {
 @MainActor
 final class BlockingController: NSObject, ObservableObject, OSSystemExtensionRequestDelegate {
     private enum RuleDelivery { case current, pending, failed }
+    private static let runtimeStatus = "Pause support unverified · update the Mac filter"
     private static let mismatchStatus = "Saved rules differ from filter · apply protected rules"
     private var ruleDelivery = RuleDelivery.current
     @Published private(set) var nativeRulesMatch = false
@@ -223,17 +224,21 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     @Published private(set) var nativeRepairWarning = ""
     @Published private(set) var nativeRecoveryNote = ""
     var showsRuleDeliveryRetry: Bool {
-        enabled && ready && (status == Self.mismatchStatus || ruleDelivery == .failed)
+        enabled && ready && (status == Self.mismatchStatus || status == Self.runtimeStatus || ruleDelivery == .failed)
     }
+    var pauseUnconfirmed: Bool { !nativeRulesMatch || !enabled || busy }
     private var refreshGeneration: UInt64 = 0
     private let preview: Bool
     private var rulesURL: URL?
     private let preferences: any BlockingPreferences
     private let extensionAvailable: Bool?
+    private let pauseSupport: @MainActor () async -> Bool
 
     init(rulesURL suppliedURL: URL? = nil, preview suppliedPreview: Bool? = nil,
          preferences: (any BlockingPreferences)? = nil, extensionAvailable: Bool? = nil,
+         pauseSupport: (@MainActor () async -> Bool)? = nil,
          extensionActivation: ((@escaping @MainActor () -> Void) -> Void)? = nil) {
+        self.pauseSupport = pauseSupport ?? { await FilterRuntime().check() }
         self.preferences = preferences ?? SystemBlockingPreferences()
         self.extensionAvailable = extensionAvailable
         self.extensionActivation = extensionActivation
@@ -331,6 +336,15 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                 guard let payload else { return }
                 let matches = payload.matches(state.payload)
                 guard self.refreshGeneration == generation else { return }
+                if matches && configuration.pauses.values.contains(where: { $0 > Date() }) {
+                    let compatible = await pauseSupport()
+                    guard self.refreshGeneration == generation else { return }
+                    if !compatible {
+                        activationVerified = false
+                        status = Self.runtimeStatus
+                        return
+                    }
+                }
                 self.nativeRulesMatch = matches && ruleDelivery == .current
                 self.status = matches ? "Filter configured · runtime unverified" : Self.mismatchStatus
             } catch {
@@ -411,6 +425,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     private func activate() {
         guard !preview, ready, extensionBundled, !pendingApproval, !busy else { return }
         activationVerified = false
+        nativeRulesMatch = false
         busy = true
         status = "Waiting for macOS approval…"
         if let extensionActivation {

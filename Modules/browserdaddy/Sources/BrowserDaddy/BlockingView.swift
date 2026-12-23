@@ -159,7 +159,7 @@ struct BlockingView: View {
                         .disabled(controller.busy || !controller.ready)
                 }
                 if controller.extensionBundled && controller.showsRuleDeliveryRetry {
-                    Button("Apply protected rules") { controller.enable() }
+                    Button("Apply changes") { controller.enable() }
                         .disabled(controller.busy)
                 }
                 if filterNeedsRefresh {
@@ -175,7 +175,7 @@ struct BlockingView: View {
             DisclosureGroup("Filter settings") {
                 HStack(spacing: 8) {
                     if controller.extensionBundled && controller.enabled && !controller.showsRuleDeliveryRetry {
-                        Button("Apply protected rules") { controller.enable() }
+                        Button("Apply changes") { controller.enable() }
                             .disabled(controller.busy || !controller.ready)
                     }
                     if !filterNeedsRefresh {
@@ -478,7 +478,7 @@ struct RulePauseControl: View {
         TimelineView(.explicit([now] + (end.flatMap { $0 == .distantFuture ? nil : [$0] } ?? []))) { context in
             HStack(spacing: 8) {
                 if let end = controller.configuration.pauseEnd(for: rule, at: context.date) {
-                    Text(controller.showsRuleDeliveryRetry ? "Pause unconfirmed" :
+                    Text(controller.pauseUnconfirmed ? "Pause unconfirmed" :
                         (end == .distantFuture ? "Paused" : "Paused until \(end.formatted(date: .omitted, time: .shortened))"))
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                     Button("Resume") { controller.setPause(rule, until: nil) }

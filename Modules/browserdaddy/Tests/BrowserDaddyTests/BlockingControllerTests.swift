@@ -137,6 +137,30 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertTrue(reopened.configuration.scheduledSites.contains(oldSchedule))
     }
 
+    @MainActor
+    func testMatchingPreferencesDoNotConfirmPausesOnOldFilter() async throws {
+        XCTAssertFalse(FilterRuntime.supportsPauses("32"))
+        XCTAssertFalse(FilterRuntime.supportsPauses("unknown"))
+        XCTAssertTrue(FilterRuntime.supportsPauses("34"))
+        let file = try rulesFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let rules = try CommittedBlockingRules(catalog: Self.catalog)
+            .settingPause(.site(BlockingHostname("youtube.com")!), until: .distantFuture)
+        try rules.save(to: file)
+        let preferences = MemoryBlockingPreferences(state: BlockingFilterState(enabled: true, payload: try rules.providerPayload().data))
+        var build = "32"
+        let controller = BlockingController(rulesURL: file, preview: false, preferences: preferences,
+            extensionAvailable: true, pauseSupport: { FilterRuntime.supportsPauses(build) },
+            extensionActivation: { complete in build = "34"; complete() })
+        try await waitUntil { controller.ready && controller.showsRuleDeliveryRetry }
+        XCTAssertTrue(controller.pauseUnconfirmed)
+        XCTAssertEqual(preferences.applyCount, 0)
+        controller.enable()
+        try await waitUntil { controller.nativeRulesMatch && !controller.busy }
+        XCTAssertFalse(controller.pauseUnconfirmed)
+        XCTAssertEqual(preferences.applyCount, 1)
+    }
+
     func testBreaksExpireInsideFilterAndResumeOpenConnections() throws {
         let now = Date()
         let end = now.addingTimeInterval(300)
