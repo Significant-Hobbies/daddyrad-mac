@@ -80,7 +80,8 @@ struct SpaceTargetCache: Sendable {
         if let lockReason {
             throw NSError(domain: "SpaceTargetCache", code: 1, userInfo: [NSLocalizedDescriptionKey: lockReason])
         }
-        let result = try tool.pruneReviewedStore(executable: executable, directory: directory, home: home, clearUV: clear)
+        let result = try tool.pruneReviewedStore(executable: executable, directory: directory, home: home, clearUV: clear,
+                                                 reviewedIdentity: (device, inode))
         guard result.status == 0 else {
             throw NSError(domain: "SpaceTargetCache", code: Int(result.status), userInfo: [NSLocalizedDescriptionKey:
                 "uv could not complete cleanup. The cache may have changed. Scan again before retrying."])

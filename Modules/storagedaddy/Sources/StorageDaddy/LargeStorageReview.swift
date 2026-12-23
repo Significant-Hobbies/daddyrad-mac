@@ -240,19 +240,17 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 total += size * 1024
             }
             guard total >= minimumBytes else { continue }
-            var info = stat()
-            guard lstat(build.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
-                  info.st_dev == volumeInfo.st_dev, info.st_uid == getuid(), physicalPath(build) == build.path else { continue }
-            let stamp = info.st_mtimespec
-            let node = DiskNode(id: 1, parent: 0, name: build.lastPathComponent, isDirectory: true,
-                modified: Date(timeIntervalSince1970: Double(stamp.tv_sec) + Double(stamp.tv_nsec) / 1_000_000_000),
-                device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)
-            let count = backups.count.formatted()
-            let builds = backups.count == 1 ? "previous build" : "previous builds"
-            findings.append(Self(url: build, title: "Previous macOS builds · " + project.lastPathComponent,
-                explanation: "\(count) \(builds) on disk. Keep any backups you still need for rollback.",
-                bytes: total, releaseFolder: policy.blocksCleanup(build) ? nil : ReviewedFile(root: project, node: node),
-                knownKind: .releaseBuild))
+            for (backup, kib) in zip(backups, sizes) {
+                var info = stat()
+                guard kib > 0, physical(backup, type: S_IFDIR), lstat(backup.path, &info) == 0 else { continue }
+                let stamp = info.st_mtimespec
+                let node = DiskNode(id: 1, parent: 0, name: backup.lastPathComponent, isDirectory: true,
+                    modified: Date(timeIntervalSince1970: Double(stamp.tv_sec) + Double(stamp.tv_nsec) / 1_000_000_000),
+                    device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)
+                findings.append(Self(url: backup, title: project.lastPathComponent + " · " + backup.lastPathComponent,
+                    explanation: "Previous release backup. Keep it if you need to roll back.",
+                    bytes: kib * 1024, releaseFolder: ReviewedFile(root: build, node: node), knownKind: .releaseBuild))
+            }
         }
         return findings
     }
@@ -407,13 +405,15 @@ struct LargeStorageReviewSheet: View {
     }
 
     private func remove(_ entry: LargeStorageEntry) {
+        model.refreshExcludedFolders()
         guard let vm = entry.vm, !removing, model.canEditCleanupReview else { return }
         let resumeDiscovery = model.measuringCulprits
         model.freezeCleanupReview()
         model.busy = true
         model.progress = "Deleting the reviewed virtual machine…"
         removing = true
-        let exclusions = model.excludedFolders
+        let exclusions = model.currentExcludedFolders
+        let currentExclusions = model.exclusionReader()
         Task {
             var deleted = false
             var capacityAfterRemoval: StartupCapacity?
@@ -425,7 +425,7 @@ struct LargeStorageReviewSheet: View {
             do {
                 let (before, after) = try await Task.detached(priority: .userInitiated) {
                     let before = StartupCapacity.measure()
-                    try vm.remove(exclusions: exclusions)
+                    try vm.remove(exclusions: exclusions, currentExclusions: currentExclusions)
                     let after = StartupCapacity.measure()
                     return (before, after)
                 }.value

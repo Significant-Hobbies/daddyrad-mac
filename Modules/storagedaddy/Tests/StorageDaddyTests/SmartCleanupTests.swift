@@ -4,6 +4,28 @@ import Testing
 @testable import StorageDaddy
 
 struct SmartCleanupTests {
+    @MainActor @Test func completedHeldResultsSurviveSeparateActionsButNotNewExclusions() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let suite = "daddyrad.smart." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = ExplorerModel(developerCleanupPreferences: nil, exclusionPreferences: defaults)
+        model.openSpaceTarget(nil, home: home)
+        model.holdCleanupReview()
+        await model.waitForCurrentStorageOperation()
+        let pending = try #require(model.pendingReview)
+        model.freezeCleanupReview()
+        #expect(model.pendingReview?.id == pending.id)
+        let shared = try #require(UserDefaults(suiteName: suite))
+        shared.set([home.path], forKey: "excludedFolders")
+        model.releaseCleanupReview()
+        #expect(model.developerCleanupPlan == nil && model.pendingReview == nil)
+        #expect(model.excludedFolders == [home.path])
+        model.cancelCulpritInventory()
+    }
+
     @MainActor @Test func automaticCleanupRequiresAllConditions() throws {
         let disk = try #require(StartupCapacity(total: 100, available: 20))
         #expect(!SmartCleanup.shouldMaintain(disk, enabled: false, target: 75, idle: 1200))

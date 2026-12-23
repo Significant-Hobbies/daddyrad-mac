@@ -81,11 +81,19 @@ struct LumeVMReview: Identifiable, Sendable {
         return reviews.sorted { $0.bytes > $1.bytes }
     }
 
-    func remove(exclusions: [String]) throws {
+    func remove(exclusions: [String], currentExclusions: @Sendable () -> [String] = { [] }) throws {
+        func checkPolicy() throws {
+            let policy = FolderExclusions(paths: exclusions + currentExclusions())
+            guard !policy.blocksCleanup(url), !policy.blocksCleanup(Self.guardURL(for: url)) else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+        }
+        try checkPolicy()
         guard let fresh = try Self.discover(home: home, exclusions: exclusions).first(where: { $0.url.path == url.path }),
               fresh.device == device, fresh.inode == inode, fresh.contents == contents, fresh.executable == executable
         else { throw CocoaError(.fileWriteNoPermission) }
         try CleanupActiveUse.validateCacheIsIdle(url)
+        try checkPolicy()
         let guardFile = Self.guardURL(for: url)
         // Lume takes an exclusive lock on this file while deleting. Precreate the
         // empty file so its Foundation implementation needs no parent write access.
@@ -101,6 +109,7 @@ struct LumeVMReview: Identifiable, Sendable {
         defer { free(guardPath) }
         try Task.checkCancellation()
         let profile = #"(version 1)(allow default)(deny network*)(deny signal)(deny file-write*)(allow file-write* (subpath (param "VM")) (literal (param "GUARD")) (literal "/dev/null"))"#
+        try checkPolicy()
         let result = try PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/sandbox-exec"),
             arguments: ["-D", "VM=" + String(cString: vmPath), "-D", "GUARD=" + String(cString: guardPath),
                         "-p", profile, executable.path, "delete", name, "--storage", "home", "--force"], directory: home)

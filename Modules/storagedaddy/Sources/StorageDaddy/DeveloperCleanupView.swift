@@ -118,13 +118,13 @@ struct DeveloperCleanupView: View {
             UVCacheReviewSheet(entry: entry)
                 .environmentObject(model)
         }
-        .alert("Move the entire build folder to Trash?", isPresented: Binding(
+        .alert("Move this release backup to Trash?", isPresented: Binding(
             get: { folderToTrash != nil }, set: { if !$0 { folderToTrash = nil } }
         ), presenting: folderToTrash) { entry in
             Button("Move to Trash", role: .destructive) { moveToTrash(entry) }
             Button("Cancel", role: .cancel) {}
         } message: { entry in
-            Text("\(entry.url.path)\n\nThis includes the current build and every backup in the folder. You can restore it from Trash until you empty it.")
+            Text("\(entry.url.path)\n\nThe current build and other backups stay in place. You can restore it from Trash until you empty it.")
         }
         .sheet(isPresented: $showScanDetails) {
             if worktreeReview.presented {
@@ -397,8 +397,8 @@ struct DeveloperCleanupView: View {
                     Button("Review uv cache…") { uvReview = entry }
                         .disabled(!model.canEditCleanupReview)
                 } else if entry.releaseFolder != nil {
-                    Button("Trash build folder…") { folderToTrash = entry }
-                        .accessibilityLabel("Trash build folder in " + entry.url.deletingLastPathComponent().lastPathComponent)
+                    Button("Trash backup…") { folderToTrash = entry }
+                        .accessibilityLabel("Trash backup " + entry.title)
                         .disabled(!model.canEditCleanupReview)
                 } else if let vm = entry.vm {
                     Button("Review VM…") { openLargeReview(.virtualMachine(entry)) }
@@ -422,7 +422,7 @@ struct DeveloperCleanupView: View {
             do {
                 try await model.trashLargeItem(entry)
                 trashedPaths.insert(entry.id)
-                let name = entry.releaseFolder == nil ? entry.title : entry.url.deletingLastPathComponent().lastPathComponent + " build folder"
+                let name = entry.title
                 fileOutcome = "\(name) moved to Trash. Empty Trash to reclaim space."
             } catch { fileOutcome = error.localizedDescription }
         }

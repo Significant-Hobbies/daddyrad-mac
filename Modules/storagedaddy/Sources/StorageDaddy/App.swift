@@ -285,6 +285,8 @@ struct FileTypeStats: Sendable {
     private let exclusionPreferences: UserDefaults
     @Published private(set) var excludedFolders: [String] {
         didSet {
+            heldReviewID = nil
+            pendingReview = nil
             exclusionPreferences.set(excludedFolders, forKey: "excludedFolders")
             macTools?.setExcludedFolders(excludedFolders)
             if developerCleanupSelectionKeys != nil { developerCleanupSelectionKeys = [] }
@@ -314,6 +316,13 @@ struct FileTypeStats: Sendable {
     }
 
     @Published private(set) var exclusionResultsStale = false
+
+    // UserDefaults is thread-safe. Re-read the shared preference immediately
+    // before the VM tool runs, including changes made during its status query.
+    func exclusionReader() -> @Sendable () -> [String] {
+        nonisolated(unsafe) let preferences = exclusionPreferences
+        return { preferences.stringArray(forKey: "excludedFolders") ?? [] }
+    }
 
     var currentExcludedFolders: [String] { exclusionPreferences.stringArray(forKey: "excludedFolders") ?? [] }
 
@@ -1149,7 +1158,9 @@ struct FileTypeStats: Sendable {
 
     func releaseCleanupReview() {
         defer { heldReviewID = nil; pendingReview = nil }
-        guard let pendingReview, heldReviewID != nil, developerCleanupOutcome == nil else { return }
+        refreshExcludedFolders()
+        guard let pendingReview, heldReviewID != nil, developerCleanupOutcome == nil,
+              pendingReview.exclusions == currentExcludedFolders else { return }
         developerCleanupPlan = pendingReview
     }
 
@@ -1169,9 +1180,9 @@ struct FileTypeStats: Sendable {
     /// Freeze the visible review before acting on it. Late discovery cannot
     /// replace its item IDs, reset the selection or end a new cleanup operation.
     func freezeCleanupReview() {
+        guard measuringCulprits else { return }
         heldReviewID = nil
         pendingReview = nil
-        guard measuringCulprits else { return }
         task?.cancel()
         discoveryID = nil
         searchingForMoreCleanup = false
@@ -1418,6 +1429,7 @@ struct FileTypeStats: Sendable {
         guard let plan = editableDeveloperCleanupPlan(planID), !ids.isEmpty,
               ids.isSubset(of: developerCleanupSelectedIDs),
               permanently == developerCleanupDeletesPermanently else { return false }
+        guard !isFindingStorageCulprits || plan.exclusions == currentExcludedFolders else { return false }
         let exclusions = FolderExclusions(paths: excludedFolders)
         guard plan.items.filter({ ids.contains($0.id) }).allSatisfy({
             !exclusions.blocksCleanup(URL(fileURLWithPath: $0.path))
@@ -1425,6 +1437,8 @@ struct FileTypeStats: Sendable {
             developerCleanupError = "An excluded location is in this selection. Scan again to review the current locations."
             return false
         }
+        heldReviewID = nil
+        pendingReview = nil
         freezeCleanupReview()
         developerCleanupError = nil
         busy = true

@@ -24,7 +24,7 @@ struct LargeStorageReviewTests {
         #expect(!blocked)
     }
 
-    @MainActor @Test func movesTheWholeRecognizedBuildFolderAndKeepsTheProject() async throws {
+    @MainActor @Test func movesOnlyTheReviewedReleaseBackupAndKeepsCurrentBuild() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
         let project = root.appendingPathComponent("Fixture")
@@ -49,20 +49,22 @@ struct LargeStorageReviewTests {
         await model.waitForCurrentStorageOperation()
         model.cancelCulpritInventory()
 
-        let blocked = latest.appendingPathComponent(".env.local")
+        let blocked = backup.appendingPathComponent(".env.local")
         try Data([4]).write(to: blocked)
         await #expect(throws: (any Error).self) {
             try await model.trashLargeItem(entry) { _ in Issue.record("A folder containing protected data cannot move."); return nil }
         }
         try fm.removeItem(at: blocked)
+        let refreshed = try #require(LargeStorageEntry.previousReleaseBuilds(in: root, onVolume: root,
+            exclusions: [], minimumBytes: 1).first)
         let recovered = root.appendingPathComponent("Recovered build")
-        try await model.trashLargeItem(entry) { url in
+        try await model.trashLargeItem(refreshed) { url in
             try fm.moveItem(at: url, to: recovered)
             return recovered
         }
-        #expect(!fm.fileExists(atPath: build.path))
-        #expect(fm.fileExists(atPath: recovered.appendingPathComponent("release-mac/product").path))
-        #expect(fm.fileExists(atPath: recovered.appendingPathComponent("release-mac.previous-20261001T012345Z/dd/info.plist").path))
+        #expect(!fm.fileExists(atPath: backup.path))
+        #expect(fm.fileExists(atPath: currentArtifact.path))
+        #expect(fm.fileExists(atPath: recovered.appendingPathComponent("dd/info.plist").path))
         #expect(fm.fileExists(atPath: source.path))
         #expect(model.lastTrashedURLs.contains(recovered))
     }
@@ -130,20 +132,20 @@ struct LargeStorageReviewTests {
         _ = try makeBuild("release-mac.previous-20261003T012345Z", marker: nil, size: 65_536)
         try fm.createSymbolicLink(at: build.appendingPathComponent("release-mac.previous-20261004T012345Z"), withDestinationURL: oldest)
 
-        let first = try #require(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch, exclusions: [],
-                                                                     minimumBytes: 1).first)
-        #expect(first.url.resolvingSymlinksInPath() == build.resolvingSymlinksInPath())
-        #expect(first.knownKind == .releaseBuild && first.ordinaryFile == nil && first.vm == nil)
-        #expect(first.explanation.hasPrefix("2 previous builds"))
-        let remaining = try #require(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
-            exclusions: [newest.appendingPathComponent("artifact").path], minimumBytes: 1).first)
-        #expect(remaining.explanation.hasPrefix("1 previous build"))
-        #expect(first.bytes == remaining.bytes * 2)
-        #expect(remaining.releaseFolder == nil)
-        let protected = try #require(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
-            exclusions: [build.appendingPathComponent("release-mac/artifact").path], minimumBytes: 1).first)
-        #expect(protected.bytes == first.bytes)
-        #expect(protected.releaseFolder == nil)
+        let backups = LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch, exclusions: [], minimumBytes: 1)
+        #expect(Set(backups.map(\.id)) == [oldest.path, newest.path])
+        let remaining = LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
+            exclusions: [newest.appendingPathComponent("artifact").path], minimumBytes: 1)
+        #expect(remaining.map(\.id) == [oldest.path])
+        let paths = [build.appendingPathComponent("release-ios/dd/cache"), oldest.appendingPathComponent("dd/cache")]
+        let items = paths.enumerated().map { i, url in
+            DeveloperCleanupReview.Item(id: .init(scope: 0, node: i), path: url.path, allocatedBytes: 4096,
+                keptReason: nil, canDeletePermanently: true, device: 1, inode: UInt64(i + 1))
+        }
+        let plan = DeveloperCleanupReview(scopes: [.init(url: scratch)], items: items, startupDevice: 1)
+        let rows = CleanupRow.ranked(plan: plan, outcome: nil, entries: backups)
+        #expect(rows.count == 4)
+        #expect(rows.reduce(Int64(0)) { $0 + $1.bytes } == backups.reduce(Int64(4096)) { $0 + $1.bytes })
         #expect(LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch, exclusions: []).isEmpty)
     }
 

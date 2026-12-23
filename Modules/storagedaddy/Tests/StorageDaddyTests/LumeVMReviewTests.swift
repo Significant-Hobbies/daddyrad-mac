@@ -90,6 +90,9 @@ struct LumeVMReviewTests {
         try Data(repeating: 2, count: 8192).write(to: disk)
         #expect(throws: (any Error).self) { try row.remove(exclusions: []) }
         let reviewed = try #require(LumeVMReview.discover(home: home, exclusions: []).first)
+        let guardPath = root.appendingPathComponent("." + reviewed.name + ".resize.guard").path
+        #expect(throws: (any Error).self) { try reviewed.remove(exclusions: [], currentExclusions: { [guardPath] }) }
+        #expect(fm.fileExists(atPath: vm.path))
         try reviewed.remove(exclusions: [])
         #expect(!fm.fileExists(atPath: vm.path))
         #expect(fm.fileExists(atPath: sibling.path))

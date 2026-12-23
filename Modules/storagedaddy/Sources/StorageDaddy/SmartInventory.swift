@@ -186,7 +186,15 @@ struct CleanupRow: Identifiable {
             }
         }
         let covered = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
-        for file in entries where !covered.blocksCleanup(file.url) {
+        for file in entries {
+            if file.knownKind == .releaseBuild && !covered.contains(file.id) {
+                let nested = rows.filter { $0.id.hasPrefix(file.id + "/") }.reduce(Int64(0)) { $0 + $1.bytes }
+                let note = nested > 0 ? " Cache bytes are listed separately. Trash moves the entire backup." : ""
+                rows.append(Self(group: .other, title: file.title, id: file.id, bytes: max(0, file.bytes - nested),
+                                 file: file, reason: file.explanation + note))
+                continue
+            }
+            guard !covered.blocksCleanup(file.url) else { continue }
             let group: CleanupGroup = file.fleetMedia ? .evidence : file.vm != nil ? .images : file.knownKind == .uv ? .packages : .other
             rows.append(Self(group: group, title: file.title, id: file.id, bytes: file.bytes, file: file, reason: file.explanation))
         }

@@ -40,6 +40,10 @@ struct DeveloperCleanupReviewTests {
         let script = """
         #!/bin/sh
         if [ "$1 $2" = "cache dir" ]; then
+          if test -f "$PWD/swap"; then
+            /bin/mv "$PWD/.cache/uv" "$PWD/.cache/moved"
+            /bin/mkdir "$PWD/.cache/uv"
+          fi
           printf '%s\n' "$PWD/.cache/uv"
           exit 0
         fi
@@ -81,6 +85,11 @@ struct DeveloperCleanupReviewTests {
         #expect(throws: (any Error).self) { try review.pruneUV(exclusions: [unused.path], clear: true) }
         try review.pruneUV(exclusions: [], clear: true)
         #expect(fm.fileExists(atPath: cleared.path))
+        let swap = home.appendingPathComponent("swap")
+        try Data([1]).write(to: swap)
+        #expect(throws: (any Error).self) { try review.pruneUV(exclusions: [], clear: true) }
+        #expect(!fm.fileExists(atPath: cleared.path))
+        try fm.removeItem(at: swap)
         let previous = cache.deletingLastPathComponent().appendingPathComponent("previous")
         try fm.moveItem(at: cache, to: previous)
         try fm.createDirectory(at: cache, withIntermediateDirectories: false)
