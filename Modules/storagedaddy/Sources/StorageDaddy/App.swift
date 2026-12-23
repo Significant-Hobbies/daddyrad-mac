@@ -1488,7 +1488,7 @@ struct FileTypeStats: Sendable {
                     }
                 }
             }
-            progress = outcome.cancelled ? "Developer cleanup cancelled" : "Developer cleanup complete"
+            progress = !outcome.uncertain.isEmpty ? "Check worktrees for incomplete removal" : outcome.cancelled ? "Developer cleanup cancelled" : "Developer cleanup complete"
         }
         return true
     }

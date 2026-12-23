@@ -141,6 +141,7 @@ struct DeveloperCleanupReview: Sendable {
         var deleted: Set<Item.ID> = []
         var trashed: Set<Item.ID> = []
         var kept: [Item.ID: String] = [:]
+        var uncertain: Set<Item.ID> = []
         var cancelled = false
     }
 
@@ -299,7 +300,11 @@ struct DeveloperCleanupReview: Sendable {
                         try FleetManagedCheckout.remove(preview, exclusions: exclusions)
                     }
                     outcome.deleted.insert(id)
-                } catch { outcome.kept[id] = error.localizedDescription }
+                } catch {
+                    outcome.uncertain.insert(id)
+                    outcome.kept[id] = "Removal unconfirmed. Check this worktree and its Git registration. " + error.localizedDescription
+                    if error is CancellationError { outcome.cancelled = true; break }
+                }
                 processed += 1
                 continue
             }

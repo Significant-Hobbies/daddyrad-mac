@@ -573,9 +573,11 @@ struct DeveloperCleanupView: View {
         let cache = model.developerCleanupPlan.flatMap { plan in
             plan.id == planID && plan.scopes.indices.contains(item.id.scope) ? plan.scopes[item.id.scope].cache : nil
         }
-        let isWorktree = model.developerCleanupPlan.flatMap { plan in
-            plan.id == planID && plan.scopes.indices.contains(item.id.scope) ? plan.scopes[item.id.scope].worktree : nil
-        } != nil
+        let isWorktree = model.developerCleanupPlan.map { plan in
+            guard plan.id == planID, plan.scopes.indices.contains(item.id.scope) else { return false }
+            let scope = plan.scopes[item.id.scope]
+            return scope.worktree != nil || scope.linked != nil
+        } ?? false
         let name: String
         if let plan = model.developerCleanupPlan, plan.id == planID, plan.scopes.indices.contains(item.id.scope),
            let generated = plan.scopes[item.id.scope].generated { name = generated.title }
@@ -655,7 +657,7 @@ struct DeveloperCleanupView: View {
                 measuredSize(item.allocatedBytes, largest: largest)
                 if reason != nil { Text((cache != nil || item.recoveryPath != nil) && outcome != nil ? "Check result" : "Kept").foregroundStyle(Tints.yellow).font(.caption) }
                 else if let outcome {
-                    Text(outcome.deleted.contains(item.id) ? (item.recoveryPath == nil ? "Deleted" : "Packages cleaned") : outcome.trashed.contains(item.id) ? "In Trash" : "Unchanged")
+                    Text(outcome.deleted.contains(item.id) ? (item.recoveryPath == nil ? "Deleted" : "Packages cleaned") : outcome.trashed.contains(item.id) ? "In Trash" : outcome.uncertain.contains(item.id) ? "Check worktree" : "Unchanged")
                         .foregroundStyle(Tints.secondaryText).font(.caption)
                 } else {
                     Text(method).foregroundStyle(deletesPermanently ? Tints.coral : Tints.secondaryText).font(.caption)
@@ -747,7 +749,7 @@ struct DeveloperCleanupView: View {
             Text([
                 outcome.deleted.isEmpty ? nil : "\(outcome.deleted.count) deleted",
                 outcome.trashed.isEmpty ? nil : "\(outcome.trashed.count) moved to Trash",
-                outcome.kept.isEmpty ? nil : "\(outcome.kept.count) kept"
+                outcome.kept.isEmpty ? nil : "\(outcome.kept.count) skipped or incomplete"
             ].compactMap { $0 }.joined(separator: " · ")).font(.callout.weight(.medium))
             if !outcome.trashed.isEmpty {
                 Text("Review and empty Trash in Finder when you’re ready to reclaim that space.")

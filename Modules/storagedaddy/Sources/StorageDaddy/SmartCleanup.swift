@@ -90,7 +90,8 @@ struct CleanupSummary: Codable, Sendable {
                 let formatted = ByteCountFormatter.string(fromByteCount: delta, countStyle: .file)
                 change = (delta > 0 ? "+" : "") + formatted + " free space"
             }
-            notice = "\(outcome.deleted.count) cleaned · \(outcome.kept.count) kept · \(change)" +
+            let skipped = outcome.uncertain.isEmpty ? "kept" : "skipped or incomplete"
+            notice = "\(outcome.deleted.count) cleaned · \(outcome.kept.count) \(skipped) · \(change)" +
                 (outcome.kept.values.first.map { " · " + $0 } ?? "")
         }.store(in: &observers)
         Task { [weak self] in

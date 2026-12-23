@@ -225,11 +225,17 @@ public actor GitWorktreeManager {
         }
         guard idleOwned(root, S_IFDIR), idleOwned(root.appendingPathComponent(".git"), S_IFREG),
               let admin = try? gitPath(at: root, option: "--git-dir"),
+              // Unknown admin entries can contain operation state, including a rebase autostash.
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: admin.path),
+              Set(entries).isSubset(of: ["HEAD", "ORIG_HEAD", "index", "gitdir", "commondir", "logs"]),
+              let keys = readGit(at: root, arguments: ["config", "--name-only", "--list", "-z"]),
+              !keys.lowercased().split(separator: "\0").contains(where: { $0.hasPrefix("filter.") || $0.hasPrefix("submodule.") }),
               idleOwned(admin.appendingPathComponent("HEAD"), S_IFREG),
               idleOwned(admin.appendingPathComponent("index"), S_IFREG),
               readGit(at: root, arguments: ["merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main"]) == "",
               readGit(at: root, arguments: ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]) == "",
-              let flags = readGit(at: root, arguments: ["ls-files", "-v", "-z"]),
+              let flags = GitCheckoutProbe.runLocal(at: root, arguments: ["--no-lazy-fetch", "--no-replace-objects", "ls-files", "-v", "-z"],
+                                                    maximumOutputBytes: 8 * 1024 * 1024),
               flags.split(separator: "\0").allSatisfy({ $0.hasPrefix("H ") }) else { return false }
         return true
     }
@@ -246,7 +252,7 @@ public actor GitWorktreeManager {
 
     package func removeMaximum(_ review: GitWorktreeReview, exclusions: [String]) async throws {
         guard Self.idleTemporary(review.candidate, before: Date().addingTimeInterval(-86400)) else { throw GitWorktreeError.changed }
-        try await remove(reviewed: review, excludedFolders: exclusions)
+        try await remove(reviewed: review, excludedFolders: exclusions, requireIdle: true)
     }
 
     public func inspect(candidate: GitWorktreeCandidate, excludedFolders: [String] = [], idleBefore: Date? = nil) async throws -> GitWorktreeReview {
@@ -324,6 +330,10 @@ public actor GitWorktreeManager {
     }
 
     public func remove(reviewed: GitWorktreeReview, excludedFolders: [String] = []) async throws {
+        try await remove(reviewed: reviewed, excludedFolders: excludedFolders, requireIdle: false)
+    }
+
+    private func remove(reviewed: GitWorktreeReview, excludedFolders: [String], requireIdle: Bool) async throws {
         guard !FleetManagedCheckout.manages(reviewed.candidate.url) else { throw GitWorktreeError.unsafe("Use the Fleet retirement review to preserve workspace leases and receipts.") }
         guard !removing else { throw GitWorktreeError.unsafe("another worktree removal is in progress") }
         guard reviewed.canRemove, reviewed.tree != nil else { throw GitWorktreeError.unsafe(reviewed.removalBlockers.joined(separator: " ")) }
@@ -336,6 +346,14 @@ public actor GitWorktreeManager {
         guard try Self.identity(try Self.canonical(reviewed.candidate.url)) == reviewed.evidence.root,
               try Self.identity(reviewed.commonDirectory) == reviewed.evidence.common,
               try Self.identity(reviewed.gitDirectory) == reviewed.evidence.admin else { throw GitWorktreeError.changed }
+        if requireIdle {
+            guard Self.idleTemporary(reviewed.candidate, before: Date().addingTimeInterval(-86400)),
+                  Self.readGit(at: reviewed.candidate.url, arguments: ["rev-parse", "--verify", "HEAD"]).map(Self.trimLine) == reviewed.head,
+                  Self.readGit(at: reviewed.candidate.url, arguments: ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]) == "" else {
+                throw GitWorktreeError.changed
+            }
+        }
+        try Task.checkCancellation()
         try Self.removeWithGit(common: reviewed.commonDirectory, worktree: try Self.canonical(reviewed.candidate.url))
     }
 
