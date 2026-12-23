@@ -110,7 +110,9 @@ struct LargeStorageReviewTests {
 
     @Test func groupsMeasuredReleaseBackupsWithoutCountingTheCurrentBuild() throws {
         let fm = FileManager.default
-        let scratch = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let physical = try #require(realpath(fm.temporaryDirectory.path, nil))
+        defer { free(physical) }
+        let scratch = URL(fileURLWithPath: String(cString: physical)).appendingPathComponent(UUID().uuidString)
         let build = scratch.appendingPathComponent("Fixture project/build", isDirectory: true)
         defer { try? fm.removeItem(at: scratch) }
 
