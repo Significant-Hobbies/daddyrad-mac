@@ -54,6 +54,12 @@ final class GeneratedCacheCandidateTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: local.path))
         try fm.removeItem(at: local)
         try fm.setAttributes([.modificationDate: old], ofItemAtPath: checkout.path)
+        _ = try git(checkout, "tag", "local-only")
+        XCTAssertFalse(SwiftPackageCopies.verified(copies, store: store, policy: FolderExclusions(paths: [])))
+        _ = try git(checkout, "tag", "-d", "local-only")
+        for case let url as URL in fm.enumerator(at: copies, includingPropertiesForKeys: nil)!.allObjects {
+            try fm.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
         let refreshed = try await fixture.review()
         try await XCTUnwrap(refreshed.first { $0.url.path == copies.path }).clean(excludedFolders: [])
         XCTAssertFalse(fm.fileExists(atPath: copies.path))

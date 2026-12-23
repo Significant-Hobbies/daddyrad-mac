@@ -83,13 +83,33 @@ enum SwiftPackageCopies {
                   git(mirror, "cat-file", "-t", revision) == "commit\n",
                   git(checkout, "rev-parse", "--show-toplevel") == checkout.path + "\n",
                   git(checkout, "rev-parse", "HEAD") == revision + "\n",
-                  git(checkout, "for-each-ref", "refs/stash") == "",
-                  git(checkout, "rev-list", "--count", "--all", "--reflog", "--not", "--remotes") == "0\n",
+                  let retained = git(mirror, "for-each-ref", "--format=%(objectname) %(refname)", "refs/tags", "refs/heads"),
+                  let refs = git(checkout, "for-each-ref", "--format=%(objectname) %(refname)"),
+                  mirrored(refs, in: retained),
+                  git(checkout, "rev-list", "--count", "--all", "--reflog", "--not", "--remotes", "--tags", revision) == "0\n",
                   let flags = git(checkout, "ls-files", "-v", "-z"), !flags.isEmpty,
                   flags.split(separator: "\0").allSatisfy({ $0.hasPrefix("H ") }),
                   git(checkout, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--ignore-submodules=none") == ""
             else { return false }
         }
         return true
+    }
+
+    // A tag may be outside the current branch history. Require the exact
+    // object and name in the retained mirror, including for annotated tags.
+    private static func mirrored(_ refs: String, in retained: String) -> Bool {
+        let known = Set(retained.split(separator: "\n").map(String.init))
+        let objects = Set(known.map { $0.prefix(40) })
+        return !known.isEmpty && refs.split(separator: "\n").allSatisfy { line in
+            let parts = line.split(separator: " ", maxSplits: 1)
+            guard parts.count == 2, parts[0].count == 40 else { return false }
+            let name = parts[1]
+            if name == "refs/remotes/origin/HEAD" { return objects.contains(parts[0]) }
+            let prefix = "refs/remotes/origin/"
+            if name.hasPrefix(prefix) {
+                return known.contains(String(parts[0]) + " refs/heads/" + name.dropFirst(prefix.count))
+            }
+            return (name.hasPrefix("refs/tags/") || name.hasPrefix("refs/heads/")) && known.contains(String(line))
+        }
     }
 }
