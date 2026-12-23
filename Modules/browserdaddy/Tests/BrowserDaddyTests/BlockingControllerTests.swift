@@ -414,6 +414,29 @@ final class BlockingControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testStartupRedeliveryOnlyRefreshesUnchangedEnabledPolicy() throws {
+        let config = NEFilterProviderConfiguration()
+        config.filterDataProviderBundleIdentifier = BlockingConfiguration.extensionID
+        let data = Data([1, 2])
+        config.vendorConfiguration = [BlockingConfiguration.providerRulesKey: data, "deliveryRevision": "first", "extra": true]
+        func retry(_ enabled: Bool = true) -> [String: Any]? {
+            SystemBlockingPreferences.redelivery(config, enabled: enabled, original: data, revision: "first")
+        }
+        let replay = try XCTUnwrap(retry())
+        XCTAssertNotEqual(replay["deliveryRevision"] as? String, "first")
+        XCTAssertEqual(replay[BlockingConfiguration.providerRulesKey] as? Data, data)
+        XCTAssertEqual(replay["extra"] as? Bool, true)
+        XCTAssertNil(retry(false))
+        config.filterDataProviderBundleIdentifier = "another.filter"
+        XCTAssertNil(retry())
+        config.filterDataProviderBundleIdentifier = BlockingConfiguration.extensionID
+        config.vendorConfiguration = replay
+        XCTAssertNil(retry())
+        config.vendorConfiguration = [BlockingConfiguration.providerRulesKey: Data(), "deliveryRevision": "first"]
+        XCTAssertNil(retry())
+    }
+
+    @MainActor
     func testFirstApplyActivatesBeforeDeliveryThenAddReusesActivationAndPreservesNativeOnlySite() async throws {
         let file = try rulesFile()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
@@ -436,6 +459,7 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertTrue(controller.addSite("added.test"))
         try await waitUntil { preferences.applyCount == 2 && !controller.busy }
         XCTAssertEqual(activations, 1)
+        XCTAssertEqual(preferences.activationFlags, [true, false])
         XCTAssertTrue(controller.configuration.sites.contains(BlockingHostname("native-only.test")!))
         XCTAssertTrue(controller.configuration.sites.contains(BlockingHostname("added.test")!))
         XCTAssertEqual(try BlockingConfiguration.load(from: file), controller.configuration)
@@ -1012,6 +1036,7 @@ private final class MemoryBlockingPreferences: BlockingPreferences {
     var pending: CheckedContinuation<BlockingFilterState, Error>?
     var applyFailure: Error?
     var loadFailure: Error?
+    var activationFlags = [Bool]()
     var applyCount = 0
     var holdNextLoad = false
     var loadCount = 0
@@ -1029,7 +1054,8 @@ private final class MemoryBlockingPreferences: BlockingPreferences {
         return state
     }
 
-    func apply(_ payload: CommittedBlockingPayload) async throws {
+    func apply(_ payload: CommittedBlockingPayload, afterActivation: Bool) async throws {
+        activationFlags.append(afterActivation)
         beforeApply?()
         applyCount += 1
         if let applyFailure { throw applyFailure }

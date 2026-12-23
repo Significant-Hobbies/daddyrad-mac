@@ -161,7 +161,7 @@ private final class FixtureBlockingPreferences: BlockingPreferences {
         loadCount += 1
         return BlockingFilterState(enabled: false, payload: nil)
     }
-    func apply(_ payload: CommittedBlockingPayload) async throws { applyCount += 1 }
+    func apply(_ payload: CommittedBlockingPayload, afterActivation: Bool) async throws { applyCount += 1 }
 }
 
 private enum UIReviewScene: String, CaseIterable, Identifiable {
