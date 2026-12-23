@@ -227,7 +227,8 @@ public actor GitWorktreeManager {
               let admin = try? gitPath(at: root, option: "--git-dir"),
               // Unknown admin entries can contain operation state, including a rebase autostash.
               let entries = try? FileManager.default.contentsOfDirectory(atPath: admin.path),
-              Set(entries).isSubset(of: ["HEAD", "ORIG_HEAD", "index", "gitdir", "commondir", "logs"]),
+              Set(entries).isSubset(of: ["HEAD", "ORIG_HEAD", "index", "gitdir", "commondir", "logs", "refs"]),
+              !entries.contains("refs") || (try? FileManager.default.contentsOfDirectory(atPath: admin.appendingPathComponent("refs").path).isEmpty) == true,
               let keys = readGit(at: root, arguments: ["config", "--name-only", "--list", "-z"]),
               !keys.lowercased().split(separator: "\0").contains(where: { $0.hasPrefix("filter.") || $0.hasPrefix("submodule.") }),
               idleOwned(admin.appendingPathComponent("HEAD"), S_IFREG),
