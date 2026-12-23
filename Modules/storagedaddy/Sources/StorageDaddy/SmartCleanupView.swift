@@ -459,7 +459,7 @@ private struct CleanupSheet: View {
             message = "Results changed. Reopen the group to check the latest selection."
             return
         }
-        model.setDeveloperCleanupSelection(ids, planID: plan.id)
+        model.setDeveloperCleanupSelection(ids, planID: plan.id, fromReview: false)
         model.setDeveloperCleanupDeletesPermanently(true, planID: plan.id)
         guard model.confirmDeveloperCleanup(planID: plan.id, ids: ids, permanently: true) else {
             message = model.developerCleanupError ?? "Cleanup could not start. Refresh your selection."

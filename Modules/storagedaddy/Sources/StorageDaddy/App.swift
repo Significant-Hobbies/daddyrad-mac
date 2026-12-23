@@ -1202,11 +1202,23 @@ struct FileTypeStats: Sendable {
         developerCleanupDeletesPermanently = value
     }
 
-    func setDeveloperCleanupSelection(_ ids: Set<DeveloperCleanupReview.Item.ID>, planID: UUID) {
+    @Published private(set) var uncheckedCleanupPaths = Set<String>()
+
+    func rememberCleanupChoices(_ paths: Set<String>, selected: Set<String>) {
+        uncheckedCleanupPaths.subtract(paths)
+        uncheckedCleanupPaths.formUnion(paths.subtracting(selected))
+    }
+
+    func setDeveloperCleanupSelection(_ ids: Set<DeveloperCleanupReview.Item.ID>, planID: UUID, fromReview: Bool = true) {
         guard let plan = editableDeveloperCleanupPlan(planID) else { return }
         let selected = plan.items.filter { ids.contains($0.id) && $0.keptReason == nil }
         guard selected.count == ids.count else { return }
-        if isFindingStorageCulprits { quickReviewSelection = Set(selected.compactMap { plan.selectionKey(for: $0) }) }
+        if isFindingStorageCulprits {
+            if fromReview {
+                rememberCleanupChoices(Set(plan.items.map(\.path)), selected: Set(selected.map(\.path)))
+            }
+            quickReviewSelection = Set(selected.compactMap { plan.selectionKey(for: $0) })
+        }
         rememberDeveloperCleanupSelection(selected, in: plan)
     }
 

@@ -4,6 +4,12 @@ import Foundation
 /// Only detached SwiftPM copies at the exact resolved revision. The workspace
 /// state and the independent local repository containing that revision remain.
 enum SwiftPackageCopies {
+    private static let samples: Set<String> = [
+        "applypatch-msg", "commit-msg", "fsmonitor-watchman", "post-update", "pre-applypatch", "pre-commit",
+        "pre-merge-commit", "pre-push", "pre-rebase", "pre-receive", "prepare-commit-msg", "push-to-checkout",
+        "sendemail-validate", "update"
+    ]
+
     private struct State: Decodable {
         struct Dependency: Decodable {
             struct Reference: Decodable { let kind: String }
@@ -62,7 +68,7 @@ enum SwiftPackageCopies {
                 let hooks = admin.appendingPathComponent("hooks")
                 guard GeneratedCacheCandidate.physicalDirectory(hooks, owned: true),
                       let names = try? FileManager.default.contentsOfDirectory(atPath: hooks.path),
-                      names.allSatisfy({ $0.hasSuffix(".sample") }) else { return false }
+                      names.allSatisfy({ $0.hasSuffix(".sample") && samples.contains(String($0.dropLast(7))) }) else { return false }
             }
             func git(_ dir: URL, _ args: String...) -> String? {
                 GitCheckoutProbe.runLocal(at: dir, arguments: ["--no-lazy-fetch", "--no-replace-objects"] + args,
@@ -83,6 +89,7 @@ enum SwiftPackageCopies {
                   git(mirror, "cat-file", "-t", revision) == "commit\n",
                   let infoFiles = try? FileManager.default.contentsOfDirectory(atPath: mirror.appendingPathComponent("objects/info").path),
                   !infoFiles.contains("alternates"),
+                  git(mirror, "fsck", "--connectivity-only", "--no-reflogs", "--no-dangling") == "",
                   git(mirror, "fsck", "--connectivity-only", "--no-reflogs", "--no-dangling", revision) == "",
                   git(checkout, "rev-parse", "--show-toplevel") == checkout.path + "\n",
                   git(checkout, "rev-parse", "HEAD") == revision + "\n",

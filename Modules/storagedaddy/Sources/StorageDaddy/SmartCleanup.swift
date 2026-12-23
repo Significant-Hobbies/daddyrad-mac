@@ -105,13 +105,12 @@ struct CleanupSummary: Codable, Sendable {
         }
     }
 
-    @Published private(set) var unchecked = Set<String>()
+    var unchecked: Set<String> { model.uncheckedCleanupPaths }
     var quickSelection: [CleanupRow] { rows.filter { $0.quickClean && !unchecked.contains($0.id) } }
 
     func rememberChoices(_ rows: [CleanupRow], selected: Set<String>) {
         let paths = Set(rows.filter(\.quickClean).map(\.id))
-        unchecked.subtract(paths)
-        unchecked.formUnion(paths.subtracting(selected))
+        model.rememberCleanupChoices(paths, selected: selected)
     }
 
     func cleanNow(_ selection: [CleanupRow], snapshot: UUID?) {
@@ -129,7 +128,7 @@ struct CleanupSummary: Codable, Sendable {
             notice = "Results changed. Refresh to check what’s safe to delete."
             return
         }
-        model.setDeveloperCleanupSelection(ids, planID: plan.id)
+        model.setDeveloperCleanupSelection(ids, planID: plan.id, fromReview: false)
         model.setDeveloperCleanupDeletesPermanently(true, planID: plan.id)
         guard model.confirmDeveloperCleanup(planID: plan.id, ids: ids, permanently: true) else {
             notice = model.developerCleanupError ?? "Cleanup couldn’t start. Refresh and try again."
