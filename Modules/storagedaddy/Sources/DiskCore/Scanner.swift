@@ -465,11 +465,17 @@ private final class ScanCancellation: @unchecked Sendable {
     }
 }
 
+private struct ExpectedDirectory: Sendable {
+    let device: UInt64
+    let inode: UInt64
+}
+
 private struct ScanDirectory: Sendable {
     let id: Int
     let path: String
     let owner: Int?
     var insideDeveloperArtifact = false
+    var expected: ExpectedDirectory? = nil
 }
 
 private struct CompletedDirectory: Sendable {
@@ -508,7 +514,7 @@ private final class DirectoryReadPool: @unchecked Sendable {
                     let result: Result<[EntryMetadata], Error> = Result {
                         try autoreleasepool {
                             try cancellation.check()
-                            var entries = try reader.childEntries(at: job.path)
+                            var entries = try reader.childEntries(at: job.path, expected: job.expected)
                             entries.sort { $0.name < $1.name }
                             return entries
                         }
@@ -593,13 +599,14 @@ private final class DirectoryReader: @unchecked Sendable {
         self.cancellation = cancellation
     }
 
-    func childEntries(at path: String) throws -> [EntryMetadata] {
+    func childEntries(at path: String, expected: ExpectedDirectory? = nil) throws -> [EntryMetadata] {
         guard backend != .foundation else { return try foundationChildEntries(at: path) }
         do {
-            let entries = try bulkChildEntries(at: path)
+            let entries = try bulkChildEntries(at: path, expected: expected)
             backendCounters.bulkDirectories += 1
             return entries
         } catch is BulkFallback {
+            guard expected == nil else { throw CocoaError(.fileReadNoPermission) }
             // Only capability failures use Foundation. A malformed packed record
             // or a per-entry error remains observable as a skipped directory.
             backendCounters.bulkFallbacks += 1
@@ -618,14 +625,20 @@ private final class DirectoryReader: @unchecked Sendable {
     /// `getattrlistbulk` vends each entry's metadata in a packed buffer. This
     /// primary path avoids a metadata syscall per file; `lstat` is retained for
     /// the selected root and the Foundation fallback only.
-    private func bulkChildEntries(at path: String) throws -> [EntryMetadata] {
-        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+    private func bulkChildEntries(at path: String, expected: ExpectedDirectory?) throws -> [EntryMetadata] {
+        let flags = expected == nil ? O_NOFOLLOW : O_NOFOLLOW_ANY
+        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | flags)
         guard descriptor >= 0 else {
             let code = errno
             if supportsFoundationFallback(code) { throw BulkFallback.unavailable }
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         defer { close(descriptor) }
+        if let expected {
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, UInt64(info.st_dev) == expected.device,
+                  info.st_ino == expected.inode else { throw CocoaError(.fileReadNoPermission) }
+        }
 
         var attributes = attrlist()
         attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
@@ -1057,7 +1070,7 @@ package struct DiskFootprint: Sendable {
         return policy.contains(URL(fileURLWithPath: local).standardizedFileURL.path)
     }
 
-    private static func device(_ root: String, _ policy: FolderExclusions) throws -> UInt64 {
+    private static func directory(_ root: String, _ policy: FolderExclusions) throws -> ExpectedDirectory {
         let url = URL(fileURLWithPath: root)
         guard !isSensitivePath(url), !blocked(root, by: policy), let physical = realpath(root, nil) else {
             throw CocoaError(.fileReadNoPermission)
@@ -1066,27 +1079,29 @@ package struct DiskFootprint: Sendable {
         guard String(cString: physical) == root else { throw CocoaError(.fileReadNoPermission) }
         let info = try lstat(at: root)
         guard isDirectory(info) else { throw CocoaError(.fileReadNoSuchFile) }
-        return UInt64(info.st_dev)
+        return ExpectedDirectory(device: UInt64(info.st_dev), inode: info.st_ino)
     }
 
     package static func list(_ root: String, excluding paths: [String]) throws -> [Entry] {
         let policy = FolderExclusions(paths: paths)
-        let volume = try device(root, policy)
+        let expected = try directory(root, policy)
         let reader = DirectoryReader(backend: .bulk, cancellation: ScanCancellation())
-        return try reader.childEntries(at: root).compactMap { item in
+        return try reader.childEntries(at: root, expected: expected).compactMap { item in
             let path = childPath(root, item.name)
-            guard !item.isMountPoint, !item.isSymlink, item.device == volume,
+            guard !item.isMountPoint, !item.isSymlink, item.device == expected.device,
                   !isSensitiveComponent(item.name), !blocked(path, by: policy) else { return nil }
             return Entry(path: path, name: item.name, directory: item.isDirectory,
                          inode: item.inode, bytes: item.allocatedBytes, modified: item.modified)
         }
     }
 
+    package enum RepositoryMarker { case none, repository, linked }
+
     package static func measure(_ root: String, excluding paths: [String],
-                                classify: (String, Bucket, Bool) -> Bucket,
+                                classify: (String, Bucket, RepositoryMarker) -> Bucket,
                                 progress: (Int) -> Void) throws -> Self {
         let policy = FolderExclusions(paths: paths)
-        let volume = try device(root, policy)
+        let expected = try directory(root, policy)
         let blockedNames = Set(paths.flatMap { path in
             [URL(fileURLWithPath: path).lastPathComponent, URL(fileURLWithPath: path).resolvingSymlinksInPath().lastPathComponent]
         })
@@ -1094,12 +1109,12 @@ package struct DiskFootprint: Sendable {
         let pool = DirectoryReadPool(workers: 4, backend: .parallel, cancellation: cancellation)
         defer { cancellation.cancel(); pool.stop() }
         var result = Self()
-        var folders = [Folder(parent: -1, inode: try lstat(at: root).st_ino)]
+        var folders = [Folder(parent: -1, inode: expected.inode)]
         var owners = [0: Bucket("other", root)]
-        var seen = Set<AllocationIdentity>()
+        var seen: [AllocationIdentity: (owner: Bucket, bytes: Int64)] = [:]
         var pending = 1
         var last = ContinuousClock.now
-        pool.submit([ScanDirectory(id: 0, path: root, owner: nil)])
+        pool.submit([ScanDirectory(id: 0, path: root, owner: nil, expected: expected)])
         while pending > 0 {
             try Task.checkCancellation()
             let next = pool.next()
@@ -1112,11 +1127,12 @@ package struct DiskFootprint: Sendable {
                 result.skipped += 1
                 continue
             }
-            let bucket = classify(path, inherited, entries.contains { $0.name == ".git" && !$0.isSymlink })
+            let marker = entries.first { $0.name == ".git" && !$0.isSymlink }
+            let bucket = classify(path, inherited, marker.map { $0.isDirectory ? .repository : .linked } ?? .none)
             var children: [ScanDirectory] = []
             var bytes: Int64 = 0
             for item in entries {
-                guard !item.isMountPoint, item.device == volume, !isSensitiveComponent(item.name),
+                guard !item.isMountPoint, item.device == expected.device, !isSensitiveComponent(item.name),
                       !blockedNames.contains(item.name) || !blocked(childPath(path, item.name), by: policy) else {
                     folders[id].partial = true
                     result.skipped += 1
@@ -1127,15 +1143,24 @@ package struct DiskFootprint: Sendable {
                     let child = folders.count
                     folders.append(Folder(parent: id, inode: item.inode))
                     owners[child] = bucket
-                    children.append(ScanDirectory(id: child, path: childPath(path, item.name), owner: nil))
+                    children.append(ScanDirectory(id: child, path: childPath(path, item.name), owner: nil,
+                                                  expected: ExpectedDirectory(device: item.device, inode: item.inode)))
                 } else {
                     result.files += 1
-                    if let key = item.allocationIdentity, !seen.insert(key).inserted { continue }
+                    // Explorer reports each visible file. The disk breakdown charges shared
+                    // blocks once, with ownership independent of worker completion order.
+                    folders[id].bytes += item.allocatedBytes
+                    if let key = item.allocationIdentity {
+                        if let old = seen[key] {
+                            guard (bucket.kind, bucket.path) < (old.owner.kind, old.owner.path) else { continue }
+                            result.buckets[old.owner, default: 0] -= old.bytes
+                        }
+                        seen[key] = (bucket, item.allocatedBytes)
+                    }
                     bytes += item.allocatedBytes
                 }
             }
             if bytes > 0 || bucket != inherited { result.buckets[bucket, default: 0] += bytes }
-            folders[id].bytes = bytes
             pending += children.count
             pool.submit(children.reversed())
             if last.duration(to: .now) > .seconds(1) { progress(result.files); last = .now }

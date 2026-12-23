@@ -39,16 +39,53 @@ struct DiskBreakdownTests {
         #expect(throws: (any Error).self) { try DiskFootprint.list(root + "/project/alias", excluding: []) }
     }
 
+    @Test func sharedFilesCountOnceAcrossCategoriesAndRemainVisibleInBothFolders() throws {
+        let fm = FileManager.default
+        let pointer = try #require(realpath(fm.temporaryDirectory.path, nil))
+        defer { free(pointer) }
+        let root = URL(fileURLWithPath: String(cString: pointer)).appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        for name in [".build", "node_modules"] {
+            try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        let file = root.appendingPathComponent(".build/a")
+        try Data(repeating: 3, count: 8192).write(to: file)
+        try fm.linkItem(at: file, to: root.appendingPathComponent("node_modules/b"))
+        let folders = try DiskFootprint.list(root.path, excluding: [])
+        let bytes = try #require(DiskFootprint.list(file.deletingLastPathComponent().path, excluding: []).first?.bytes)
+        for _ in 0..<3 {
+            let scan = try DiskFootprint.measure(root.path, excluding: [], classify: DiskBreakdown.classify, progress: { _ in })
+            #expect(scan.buckets.values.reduce(0,+) == bytes)
+            #expect(scan.buckets.first { $0.key.kind == SpaceKind.dependencies.rawValue }?.value == bytes)
+            #expect(folders.allSatisfy { scan.sizes[$0.inode] == bytes })
+        }
+    }
+
+    @MainActor @Test func changedExclusionsDiscardStoredLocations() throws {
+        let survey = DiskSurvey { [] }
+        survey.invalidateIfNeeded([])
+        survey.folder = DiskBreakdown.root + "/private/tmp"
+        survey.result = DiskBreakdown(DiskFootprint(), capacity: try #require(StartupCapacity(total: 100, available: 30)))
+        survey.invalidateIfNeeded(["/private/tmp"])
+        #expect(survey.result == nil)
+        #expect(survey.folder == DiskBreakdown.root)
+    }
+
     @Test func projectCacheDoesNotInflateSharedCaches() throws {
         let root = DiskBreakdown.root
         let kind = DiskBreakdown.classify
         let base = DiskFootprint.Bucket("Other files", root)
-        let source = kind(root + "/Users/example/Projects/demo", base, true)
-        let build = kind(source.path + "/.build", source, false)
-        let cache = kind(root + "/Users/example/Library/Caches", base, false)
+        let source = kind(root + "/Users/example/Projects/demo", base, .repository)
+        let build = kind(source.path + "/.build", source, .none)
+        let cache = kind(root + "/Users/example/Library/Caches", base, .none)
         var scan = DiskFootprint()
         scan.buckets = [build: 100, cache: 10, source: 20]
         let disk = DiskBreakdown(scan, capacity: try #require(StartupCapacity(total: 140, available: 20)))
+        let tmp = kind(root + "/private/tmp", base, .none)
+        #expect(kind(tmp.path + "/task", tmp, .linked).kind == SpaceKind.workspaces.rawValue)
+        #expect(kind(tmp.path + "/project", tmp, .repository).kind == SpaceKind.source.rawValue)
+        let tree = CleanupRow(group: .fleet, title: "checkout", id: "/Users/example/Library/Caches/task", bytes: 1)
+        #expect(disk.category(for: tree) == .workspaces)
         #expect(disk.groups[.projects] == 120)
         #expect(disk.groups[.caches] == 10)
         #expect(disk.groups[.unknown] == 0 && disk.overlap == 10)

@@ -4,7 +4,7 @@ import SwiftUI
 /// The embedded explorer has no cleanup plan, mutation actions or staging state.
 struct DiskBrowser: View {
     @ObservedObject var survey: DiskSurvey
-    let exclusions: [String]
+    @ObservedObject var model: ExplorerModel
     @State private var entries: [DiskFootprint.Entry] = []
     @State private var message: String?
     @State private var loading = true
@@ -26,7 +26,7 @@ struct DiskBrowser: View {
             guard let chosen else { return true }
             return !FolderExclusions(paths: [path], resolveAliases: false).contains(chosen)
         }
-        return exclusions + skipped
+        return (survey.exclusions ?? model.currentExcludedFolders) + skipped
     }
     private var contents: [DiskFootprint.Entry] {
         let filtered = query.isEmpty ? entries : entries.filter { $0.name.localizedCaseInsensitiveContains(query) }
@@ -53,7 +53,8 @@ struct DiskBrowser: View {
                 Button("Choose folder…", action: choose)
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     revision = UUID()
-                    if chosen == nil { survey.load(exclusions, force: true) }
+                    model.refreshExcludedFolders()
+                    survey.load(model.currentExcludedFolders, force: chosen == nil)
                 }.labelStyle(.iconOnly)
             }
             HStack {
@@ -124,7 +125,7 @@ struct DiskBrowser: View {
                 }.padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
             }
             HStack {
-                Text("\(items.count.formatted()) items")
+                Text(items.count == 1 ? "1 item" : "\(items.count.formatted()) items")
                 Spacer()
                 if chosen != nil {
                     if measuring { ProgressView().controlSize(.small); Text("Measuring selected folder…") }
@@ -133,18 +134,23 @@ struct DiskBrowser: View {
                     ProgressView().controlSize(.small)
                     Text("Measuring folders · \(survey.count.formatted()) files")
                     Button("Stop") { survey.stop() }.buttonStyle(.link)
-                } else { Text(survey.error ?? "≥ partial size · — unmeasured · Links and protected locations omitted") }
+                } else { Text(survey.error ?? "≥ partial · — unmeasured · Shared files can count in multiple folders") }
             }.font(.callout).foregroundStyle(.secondary)
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             if !folder.hasPrefix(root + "/") && folder != root { navigate(root) }
-            survey.load(exclusions)
+            refreshPolicy()
         }
-        .onChange(of: exclusions) { _, paths in
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshPolicy() }
+        .onChange(of: model.excludedFolders) { _, _ in refreshPolicy() }
+        .onChange(of: (survey.exclusions ?? []) + survey.avoided) { _, _ in
             chosen = nil
             selected = nil
-            survey.load(paths)
+            entries = []
+            separate = nil
+            query = ""
+            revision = UUID()
         }
         .task(id: Listing(folder: chosen ?? "", revision: revision, paths: avoid)) {
             separate = nil
@@ -156,7 +162,7 @@ struct DiskBrowser: View {
                 try DiskFootprint.measure(chosen, excluding: paths, classify: { _, parent, _ in parent }, progress: { _ in })
             }
             let result = await withTaskCancellationHandler { await worker.result } onCancel: { worker.cancel() }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, paths == avoid, model.currentExcludedFolders == survey.exclusions else { return }
             switch result {
             case .success(let value): separate = value
             case .failure(let error): measurementError = error.localizedDescription
@@ -164,6 +170,11 @@ struct DiskBrowser: View {
             measuring = false
         }
         .task(id: Listing(folder: folder, revision: revision, paths: avoid)) { await readFolder() }
+    }
+
+    private func refreshPolicy() {
+        model.refreshExcludedFolders()
+        survey.load(model.currentExcludedFolders)
     }
 
     private struct Listing: Equatable { let folder: String; let revision: UUID; let paths: [String] }
@@ -177,7 +188,7 @@ struct DiskBrowser: View {
         let result = await Task.detached(priority: .userInitiated) {
             Result { try DiskFootprint.list(target, excluding: paths) }
         }.value
-        guard !Task.isCancelled, folder == target else { return }
+        guard !Task.isCancelled, folder == target, paths == avoid, model.currentExcludedFolders == survey.exclusions else { return }
         switch result {
         case .success(let values): entries = values
         case .failure(let error): message = error.localizedDescription

@@ -136,6 +136,10 @@ private extension CleanupSummary.Category {
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { smart.scan(); survey.load(model.currentExcludedFolders) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshExcludedFolders()
+            survey.load(model.currentExcludedFolders)
+        }
         .onChange(of: model.excludedFolders) { _, paths in survey.load(paths) }
         .onChange(of: model.busy) { _, busy in
             if !busy && model.developerCleanupOutcome != nil && !smart.maintaining && !smart.reviewing {
@@ -300,7 +304,7 @@ private struct CleanupSheet: View {
     @State private var selection = Set<String>()
     @State private var trash: LargeStorageEntry?
     @State private var focused: LargeStorageEntry?
-    private var media: Bool { review.rows.first?.group == .evidence }
+    private var media: Bool { review.rows.allSatisfy { $0.group == .evidence } }
     @State private var query = ""
     @State private var message: String?
 

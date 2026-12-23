@@ -7,7 +7,7 @@ import DiskCore
 public final class StorageWorkspaceSession: ObservableObject {
     let model: ExplorerModel
     lazy var smart = SmartCleanup(model: model)
-    let survey = DiskSurvey()
+    lazy var survey = DiskSurvey { [weak model] in model?.currentExcludedFolders ?? [] }
     fileprivate let settingsUpdates = AppUpdates()
     @Published public private(set) var cleanupCandidates: [StorageWorkspaceCandidate] = []
     @Published public private(set) var cleanupProgress = ""
@@ -30,6 +30,9 @@ public final class StorageWorkspaceSession: ObservableObject {
             if let previous = standalone.object(forKey: key) { defaults.set(previous, forKey: key) }
         }
         model = ExplorerModel(developerCleanupPreferences: defaults, exclusionPreferences: standalone, agentDirectory: agentDirectory)
+        model.$excludedFolders.removeDuplicates().sink { [weak self] paths in
+            self?.survey.invalidateIfNeeded(paths)
+        }.store(in: &observers)
         model.$progress.combineLatest(model.$culpritSearchHome)
             .map { $1 == nil ? "" : $0 }.removeDuplicates().assign(to: &$cleanupProgress)
         model.$busy.combineLatest(model.$culpritSearchHome)
@@ -111,7 +114,9 @@ public final class StorageWorkspaceSession: ObservableObject {
             }
         case "quick-cleanup": model.openQuickCleanup()
         case "worktrees", "git-worktrees", "developer", "developer-insights": model.workspace = .developer
-        case "explore", "disk-explorer-file-search": model.openStorage(.explore)
+        case "explore": model.workspace = .explore
+        case "scan-results": break
+        case "disk-explorer-file-search": model.openStorage(.explore)
         case "files", "find-files": model.workspace = .findFiles
         case "duplicates": model.workspace = .duplicates
         case "applications": model.workspace = .applications
@@ -179,8 +184,8 @@ public struct StorageWorkspaceView: View {
 
     public var body: some View {
         Group {
-            if route == "explore" || route == "disk-explorer-file-search" {
-                DiskBrowser(survey: session.survey, exclusions: model.excludedFolders)
+            if route == "explore" {
+                DiskBrowser(survey: session.survey, model: model)
             } else if route == "settings" {
                 StorageSettingsView(updates: session.settingsUpdates, embedded: true)
             } else {
@@ -199,7 +204,7 @@ public struct StorageWorkspaceView: View {
             case .dashboard: "dashboard"
             case .cleanup: "cleanup"
             case .developer: "developer"
-            case .explore: "explore"
+            case .explore: "scan-results"
             case .findFiles: "files"
             case .applications: "applications"
             case .duplicates: "duplicates"

@@ -76,7 +76,7 @@ struct DiskSpaceTable: View {
 
     var body: some View {
         let attributed = Dictionary(grouping: rows.filter { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }) {
-            disk.kind(of: $0.id)
+            disk.category(for: $0)
         }
         ScrollView {
             LazyVStack(spacing: 0) {
@@ -137,7 +137,7 @@ struct DiskSpaceTable: View {
             if matches.isEmpty {
                 Text("—").foregroundStyle(.tertiary).frame(width: compact ? 68 : 118, alignment: .trailing)
             } else {
-                Button { review(kind.rawValue, matches) } label: {
+                reviewButton(kind, matches) {
                     Text(amount > 0 ? space(amount) : "Review")
                         .foregroundStyle(amount > 0 ? Color.mint : Color.secondary).monospacedDigit()
                         .frame(width: compact ? 68 : 118, alignment: .trailing).contentShape(Rectangle())
@@ -176,10 +176,27 @@ struct DiskSpaceTable: View {
                 }
             }
             if visible.count > limit { Button("Show more locations") { limit += 30 }.buttonStyle(.link) }
-            if !matches.isEmpty { Button("Review \(matches.count) items") { review(kind.rawValue, matches) }.buttonStyle(.link) }
+            if !matches.isEmpty {
+                reviewButton(kind, matches) { Text("Review \(matches.count) items") }.buttonStyle(.link)
+            }
         }.font(.callout).frame(maxWidth: .infinity, alignment: .leading)
          .padding(.horizontal, 14).padding(.vertical, 11)
          .background(kind.color.opacity(0.06), in: RoundedRectangle(cornerRadius: 9)).padding(.bottom, 10)
+    }
+
+    @ViewBuilder private func reviewButton<Label: View>(_ kind: SpaceKind, _ matches: [CleanupRow],
+                                                          @ViewBuilder label: () -> Label) -> some View {
+        let groups = Dictionary(grouping: matches, by: \.group)
+        if groups.count > 1 {
+            Menu {
+                ForEach(CleanupGroup.allCases.filter { groups[$0] != nil }, id: \.self) { group in
+                    let subset = groups[group] ?? []
+                    Button(group.title + " (" + String(subset.count) + ")") { review(group.title, subset) }
+                }
+            } label: { label() }.menuStyle(.borderlessButton).fixedSize()
+        } else {
+            Button { review(kind.rawValue, matches) } label: { label() }
+        }
     }
 
     private var tiles: some View {

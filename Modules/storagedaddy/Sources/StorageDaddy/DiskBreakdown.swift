@@ -93,7 +93,7 @@ struct DiskBreakdown: Sendable {
     }
 
     // A directory owns only bytes not assigned to a more specific descendant.
-    static func classify(_ raw: String, _ inherited: Bucket, _ repo: Bool) -> Bucket {
+    static func classify(_ raw: String, _ inherited: Bucket, _ repo: DiskFootprint.RepositoryMarker) -> Bucket {
         let kind = SpaceKind(rawValue: inherited.kind) ?? .other
         switch kind {
         case .apps, .dependencies, .builds, .history, .ai: return inherited
@@ -105,26 +105,36 @@ struct DiskBreakdown: Sendable {
         if path == "/" { return group(.other) }
         if path == "/Applications" || path.hasSuffix("/Applications") && path.hasPrefix("/Users/") && path.split(separator: "/").count == 3 { return group(.apps) }
         if path.hasSuffix("/.fleet/task-evidence") || path.hasSuffix("/Agent Workspaces.noindex/evidence") { return group(.ai) }
+        if repo == .linked { return group(.workspaces) }
+        if repo == .repository { return group(kind == .workspaces ? .workspaces : .source) }
         if name == "node_modules" { return group(.dependencies) }
         if name == ".git" && kind.parent == .projects { return group(.history) }
         if [".next", ".metro-cache", ".build", ".turbo", "DerivedData"].contains(name) ||
             (kind.parent == .projects && ["build", "dist", ".cache", "target"].contains(name)) { return group(.builds) }
         if name == "worktrees" || name == ".worktrees" || path.hasSuffix("/Agent Workspaces.noindex/retired") { return group(.workspaces) }
-        if kind == .workspaces { return repo ? group(.workspaces) : inherited }
-        if kind == .source { return repo ? group(.source) : inherited }
+        if kind == .workspaces { return inherited }
+        if kind == .source { return inherited }
         if path.hasSuffix("/Library/Caches") || name == ".cache" || name == ".npm" ||
             path == "/private/tmp" || path == "/private/var/folders" || path == "/private/var/tmp" { return group(.caches) }
         if kind == .caches { return inherited }
         if path.hasSuffix("/Library/Developer") || path == "/opt/homebrew" || path == "/usr/local" ||
             [".codex", ".claude", ".fleet", ".cargo", ".rustup", ".gradle", ".nvm", ".lume", "Agent Workspaces.noindex"].contains(name) { return group(.tools) }
         if kind == .tools { return inherited }
-        if repo || ["Projects", "Code", "repos", "src", "Developer"].contains(name) && path.hasPrefix("/Users/") { return group(.source) }
+        if ["Projects", "Code", "repos", "src", "Developer"].contains(name) && path.hasPrefix("/Users/") { return group(.source) }
         if kind == .personal { return inherited }
         if ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Movies"].contains(name) && path.hasPrefix("/Users/") { return group(.personal) }
         if path == "/System" || path == "/private/var/vm" { return group(.system) }
         if kind == .system { return inherited }
         if path.split(separator: "/", maxSplits: 5).count <= 4 { return group(.other) }
         return inherited
+    }
+
+    func category(for row: CleanupRow) -> SpaceKind? {
+        switch row.group {
+        case .fleet: .workspaces
+        case .evidence: .ai
+        default: kind(of: row.id)
+        }
     }
 
     func kind(of path: String) -> SpaceKind? {
@@ -144,23 +154,37 @@ struct DiskBreakdown: Sendable {
     @Published var error: String?
     @Published var folder = DiskBreakdown.root
     @Published var avoided = [String]()
-    private var exclusions: [String]?
+    @Published private(set) var exclusions: [String]?
+    private let currentPaths: () -> [String]
+
+    init(currentPaths: @escaping () -> [String]) {
+        self.currentPaths = currentPaths
+    }
+
     private var worker: Task<Void, Never>?
     private var run = UUID()
 
+    func invalidateIfNeeded(_ paths: [String]) {
+        let avoid = AutomaticScanPrivacy.promptAvoidancePaths(accessStatus: FullDiskAccessProbe.status())
+        guard paths != exclusions || avoid != avoided else { return }
+        stop()
+        result = nil
+        error = nil
+        count = 0
+        if exclusions != nil { folder = DiskBreakdown.root }
+        exclusions = paths
+        avoided = avoid
+    }
+
     func load(_ paths: [String], force: Bool = false) {
-        if paths != exclusions {
-            result = nil
-            if exclusions != nil { folder = DiskBreakdown.root }
-            exclusions = paths
-        } else if !force && (scanning || (result?.measured.timeIntervalSinceNow ?? -1000) > -900) { return }
+        invalidateIfNeeded(paths)
+        if !force && (scanning || (result?.measured.timeIntervalSinceNow ?? -1000) > -900) { return }
         stop()
         scanning = true
         count = 0
         error = nil
         let id = run
-        let avoid = AutomaticScanPrivacy.promptAvoidancePaths(accessStatus: FullDiskAccessProbe.status())
-        avoided = avoid
+        let avoid = avoided
         worker = Task.detached(priority: .utility) { [weak self] in
             do {
                 let scan = try DiskFootprint.measure(DiskBreakdown.root, excluding: paths + avoid,
@@ -185,7 +209,9 @@ struct DiskBreakdown: Sendable {
 
     private func finish(_ id: UUID, _ value: DiskBreakdown?, _ failure: String?) {
         guard id == run else { return }
-        if let value { result = value }
+        invalidateIfNeeded(currentPaths())
+        guard id == run else { return }
+        result = value
         error = failure
         scanning = false
     }

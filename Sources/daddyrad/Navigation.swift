@@ -102,6 +102,8 @@ struct Destination: Identifiable, Hashable {
         switch (workspace, key) {
         case (.storage, "processes"): open(.performance, "processes")
         case (.storage, "dashboard"): open(.home)
+        case (.storage, "scan-results"):
+            open(Destination(workspace: .storage, key: key, title: "Scan results"))
         case (.storage, "worktrees"), (.storage, "git-worktrees"): open(.storage, "smart-cleanup")
         default:
             if let item = workspace.tools.first(where: { $0.key == key }) { open(item) }
