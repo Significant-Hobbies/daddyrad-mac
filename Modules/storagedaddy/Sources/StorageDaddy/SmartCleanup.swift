@@ -59,20 +59,28 @@ struct CleanupSummary: Codable, Sendable {
     private var observers = Set<AnyCancellable>()
     private var started = false
     private var lastScan = Date.distantPast
-    private(set) var needsExclusionRefresh = false
+    private let home: URL
+    @Published private(set) var needsExclusionRefresh = false
     private var enabled: Bool { UserDefaults.standard.bool(forKey: "smartCleanupIdleCaches") }
     private var target: Int {
         let value = UserDefaults.standard.integer(forKey: "smartCleanupTarget")
         return (50...95).contains(value) ? value : 75
     }
 
-    init(model: ExplorerModel) {
+    init(model: ExplorerModel, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.model = model
+        self.home = home
         // A → B → A also clears the plan, even when the model starts its own
         // discovery or a review temporarily prevents starting another one.
         model.$excludedFolders.removeDuplicates().dropFirst().sink { [weak self] _ in
             self?.needsExclusionRefresh = true
         }.store(in: &observers)
+    }
+
+    func endReview() {
+        model.releaseCleanupReview()
+        reviewing = false
+        resumeAfterExclusionChange()
     }
 
     func resumeAfterExclusionChange() {
@@ -197,7 +205,7 @@ struct CleanupSummary: Codable, Sendable {
         model.refreshExcludedFolders()
         guard model.canStartDeveloperCleanup else { return }
         needsExclusionRefresh = false
-        model.openSpaceTarget(nil)
+        model.openSpaceTarget(nil, home: home)
         summary.scanning = true
         rows = []
         Task { await capacity() }

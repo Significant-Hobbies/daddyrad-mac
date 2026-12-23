@@ -4,6 +4,32 @@ import Testing
 @testable import StorageDaddy
 
 struct SmartCleanupTests {
+    @MainActor @Test func dismissingReviewRetriesCoalescedExclusions() async throws {
+        let home = URL(fileURLWithPath: "/private/tmp").appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let suite = "daddyrad.smart." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = ExplorerModel(developerCleanupPreferences: nil, exclusionPreferences: defaults)
+        let smart = SmartCleanup(model: model, home: home)
+        smart.enter()
+        await model.waitForCurrentStorageOperation()
+        let first = model.culpritScanRunID
+        model.holdCleanupReview()
+        smart.reviewing = true
+        for paths in [[home.path], []] {
+            defaults.set(paths, forKey: "excludedFolders")
+            model.refreshExcludedFolders()
+        }
+        smart.resumeAfterExclusionChange()
+        #expect(model.culpritScanRunID == first && smart.needsExclusionRefresh)
+        smart.endReview()
+        #expect(model.culpritScanRunID != first && !smart.needsExclusionRefresh)
+        await model.waitForCurrentStorageOperation()
+        model.cancelCulpritInventory()
+    }
+
     @MainActor @Test func oneClickRespectsDeselectionAndCleansOnlyVerifiedCaches() async throws {
         let fm = FileManager.default
         let home = URL(fileURLWithPath: "/private/tmp").appendingPathComponent(UUID().uuidString)
