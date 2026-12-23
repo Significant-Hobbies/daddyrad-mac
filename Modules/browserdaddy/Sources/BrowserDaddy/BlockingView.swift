@@ -118,9 +118,8 @@ struct BlockingView: View {
                 VStack(spacing: 16) {
                     ForEach(scheduleGroups) { group in
                         BlockingScheduleCard(group: group, editingEnabled: controller.ready && !controller.busy,
-                                             filterEnabled: controller.enabled) {
-                            editor = .schedule($0)
-                        }
+                                             filterEnabled: controller.enabled, edit: { editor = .schedule($0) },
+                                             controller: controller)
                     }
                 }
             }
@@ -168,7 +167,9 @@ struct BlockingView: View {
                 }
             }
             DisclosureGroup("Check protection", isExpanded: $showProtectionCheck) {
-                protectionCheckBand.padding(.top, 10)
+                TimelineView(.explicit(breakUpdates)) { _ in
+                    protectionCheckBand.padding(.top, 10)
+                }
             }
             .font(.callout)
             DisclosureGroup("Filter settings") {
@@ -214,7 +215,7 @@ struct BlockingView: View {
 
     private var alwaysBlocked: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SMSectionHeader("Always blocked", size: 20)
+            SMSectionHeader("Website rules", size: 20)
             let saved = controller.configuration.sites
             let custom = saved.subtracting(CommittedBlockingRules.protectedSites).sorted { $0.value < $1.value }
             if !controller.ready {
@@ -227,21 +228,22 @@ struct BlockingView: View {
                 }
                 ForEach(custom, id: \.self) { host in
                     websiteRow(host.value, icon: "globe") {
+                        RulePauseControl(controller: controller, rule: .site(host), name: host.value, removable: true)
                         Button("Edit website") { editor = .website(host) }
                             .disabled(controller.busy)
                             .accessibilityLabel("Edit website \(host.value)")
                     }
                 }
-                DisclosureGroup("Built-in protection") {
+                Group {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("These baseline rules are managed by daddyrad.")
+                        Text("Built-in protection · Pause individual domains or entire lists. Other matching rules still apply.")
                             .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
                             .padding(.top, 8)
                         ForEach(BlockingCategory.allCases.filter { controller.configuration.categories.contains($0) }, id: \.self) { category in
-                            builtInRow(category.title)
+                            builtInRow(category.title, rule: .category(category))
                         }
                         ForEach(saved.intersection(CommittedBlockingRules.protectedSites).sorted { $0.value < $1.value }, id: \.self) { host in
-                            builtInRow(host.value)
+                            builtInRow(host.value, rule: .site(host))
                         }
                     }
                 }
@@ -250,9 +252,9 @@ struct BlockingView: View {
         }
     }
 
-    private func builtInRow(_ title: String) -> some View {
-        websiteRow(title, icon: "lock") {
-            Text("Built-in").font(.caption).foregroundStyle(BrowserTheme.secondaryInk)
+    private func builtInRow(_ title: String, rule: BlockingRule) -> some View {
+        websiteRow(title, icon: "shield") {
+            RulePauseControl(controller: controller, rule: rule, name: title, removable: false)
         }
     }
 
@@ -311,6 +313,10 @@ struct BlockingView: View {
                     Text("Your rules block example.com. The allowed control will be inconclusive.")
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }
+                if hasPausedSample {
+                    Text("Resume paused sample sites to check protection.")
+                        .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                }
                 HStack {
                     Button("Check protection") {
                         protectionCheck.start(configuration: controller.configuration, eligible: canCheckProtection)
@@ -327,14 +333,25 @@ struct BlockingView: View {
         }
     }
 
+    private var breakUpdates: [Date] {
+        let now = Date()
+        return [now] + controller.configuration.pauses.values.filter { $0 > now && $0 != .distantFuture }.sorted()
+    }
+
+    private var hasPausedSample: Bool {
+        ProtectionCheckTarget.allCases.contains {
+            $0.isProtected && !controller.configuration.blocks(hostname: $0.rawValue, outgoing: true)
+        }
+    }
+
     private var canCheckProtection: Bool {
-        controller.ready && !controller.busy && controller.enabled && controller.extensionBundled
+        !hasPausedSample && controller.ready && !controller.busy && controller.enabled && controller.extensionBundled
     }
 
     @ViewBuilder private var protectionCheckResult: some View {
         switch protectionCheck.state {
         case .idle:
-            if !canCheckProtection {
+            if !canCheckProtection && !hasPausedSample {
                 Text("Enable the bundled protected filter before checking.")
                     .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
             }
@@ -442,5 +459,48 @@ private struct BlockingWebsiteSheet: View {
         if submission.resolve(saved: saved, busy: controller.busy, error: controller.error, replacing: original) {
             dismiss()
         }
+    }
+}
+
+struct RulePauseControl: View {
+    @ObservedObject var controller: BlockingController
+    let rule: BlockingRule
+    let name: String
+    let removable: Bool
+    @State private var confirmingRemoval = false
+
+    var body: some View {
+        let now = Date()
+        let end = controller.configuration.pauseEnd(for: rule, at: now)
+        TimelineView(.explicit([now] + (end.flatMap { $0 == .distantFuture ? nil : [$0] } ?? []))) { context in
+            HStack(spacing: 8) {
+                if let end = controller.configuration.pauseEnd(for: rule, at: context.date) {
+                    Text(end == .distantFuture ? "Paused" : "Paused until \(end.formatted(date: .omitted, time: .shortened))")
+                        .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                    Button("Resume") { controller.setPause(rule, until: nil) }
+                        .accessibilityLabel("Resume blocking for \(name)")
+                } else {
+                    Menu("Pause") {
+                        ForEach([5, 15, 30, 60], id: \.self) { minutes in
+                            Button("\(minutes) minutes") {
+                                controller.setPause(rule, until: Date().addingTimeInterval(Double(minutes * 60)))
+                            }
+                        }
+                        Divider()
+                        Button("Until I resume") { controller.setPause(rule, until: .distantFuture) }
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("Pause blocking for \(name)")
+                }
+                if removable {
+                    Button("Remove", systemImage: "trash") { confirmingRemoval = true }
+                        .labelStyle(.iconOnly).accessibilityLabel("Remove rule for \(name)")
+                        .confirmationDialog("Remove this rule for \(name)?", isPresented: $confirmingRemoval) {
+                            Button("Remove rule", role: .destructive) { controller.removeRule(rule) }
+                        }
+                }
+            }
+        }
+        .disabled(controller.busy || !controller.ready)
     }
 }
