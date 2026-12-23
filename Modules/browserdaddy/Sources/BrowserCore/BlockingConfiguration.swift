@@ -308,7 +308,9 @@ public struct CommittedBlockingRules: Sendable, Equatable {
         var result = configuration
         guard result.scheduledSites.remove(original) != nil else { throw BlockingEditError.missingRule }
         guard original != replacement, !result.scheduledSites.contains(replacement) else { throw BlockingEditError.duplicateRule }
-        result.pauses.removeValue(forKey: .schedule(original))
+        if let end = result.pauses.removeValue(forKey: .schedule(original)), original.hostname == replacement.hostname {
+            result.pauses[.schedule(replacement)] = end
+        }
         result.replacedSchedules = (result.replacedSchedules ?? []).union([original])
         return try Self(configuration: result).addingScheduledSite(replacement)
     }
@@ -346,7 +348,7 @@ public struct CommittedBlockingRules: Sendable, Equatable {
             sources: Dictionary(uniqueKeysWithValues: BlockingCategory.allCases.map {
                 ($0, .bundled(sha256: BlockingListCatalog.rawDigests[$0]!))
             }), strictUnknownDestinations: false, scheduledSites: configuration.scheduledSites, pauses: configuration.pauses)
-        return try CommittedBlockingPayload(data: JSONEncoder().encode(value))
+        return try CommittedBlockingPayload(data: JSONEncoder().encode(value.withoutExpiredPauses(at: Date())))
     }
 
     public func save(to url: URL) throws {
@@ -393,7 +395,8 @@ public struct CommittedBlockingPayload: Sendable {
         guard let applied,
               let actual = try? JSONDecoder().decode(BlockingProviderConfiguration.self, from: applied),
               let expected = try? JSONDecoder().decode(BlockingProviderConfiguration.self, from: data) else { return false }
-        return actual == expected
+        let now = Date()
+        return actual.withoutExpiredPauses(at: now) == expected.withoutExpiredPauses(at: now)
     }
 }
 
@@ -466,7 +469,24 @@ private struct BlockingProviderConfiguration: Codable, Equatable {
     let sources: [BlockingCategory: BlockingListSource]
     let strictUnknownDestinations: Bool
     let scheduledSites: Set<ScheduledSiteBlock>
-    let pauses: [BlockingRule: Date]
+    private(set) var pauses: [BlockingRule: Date]
+
+    func withoutExpiredPauses(at now: Date) -> Self {
+        var value = self
+        value.pauses = pauses.filter { $0.value > now }
+        return value
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(version, forKey: .version)
+        try values.encode(sites, forKey: .sites)
+        try values.encode(categories, forKey: .categories)
+        try values.encode(sources, forKey: .sources)
+        try values.encode(strictUnknownDestinations, forKey: .strictUnknownDestinations)
+        try values.encode(scheduledSites, forKey: .scheduledSites)
+        if !pauses.isEmpty { try values.encode(pauses, forKey: .pauses) }
+    }
 
     init(version: Int, sites: Set<BlockingHostname>, categories: Set<BlockingCategory>,
          sources: [BlockingCategory: BlockingListSource], strictUnknownDestinations: Bool,

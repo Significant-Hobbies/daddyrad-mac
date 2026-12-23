@@ -167,8 +167,8 @@ struct BlockingView: View {
                 }
             }
             DisclosureGroup("Check protection", isExpanded: $showProtectionCheck) {
-                TimelineView(.explicit(breakUpdates)) { _ in
-                    protectionCheckBand.padding(.top, 10)
+                TimelineView(.everyMinute) { _ in
+                    TimelineView(.explicit(breakUpdates)) { _ in protectionCheckBand.padding(.top, 10) }
                 }
             }
             .font(.callout)
@@ -339,19 +339,22 @@ struct BlockingView: View {
     }
 
     private var hasPausedSample: Bool {
-        ProtectionCheckTarget.allCases.contains {
+        controller.ready && ProtectionCheckTarget.allCases.contains {
             $0.isProtected && !controller.configuration.blocks(hostname: $0.rawValue, outgoing: true)
         }
     }
 
     private var canCheckProtection: Bool {
-        !hasPausedSample && controller.ready && !controller.busy && controller.enabled && controller.extensionBundled
+        controller.nativeRulesMatch && !hasPausedSample && controller.ready && !controller.busy && controller.enabled && controller.extensionBundled
     }
 
     @ViewBuilder private var protectionCheckResult: some View {
         switch protectionCheck.state {
         case .idle:
-            if !canCheckProtection && !hasPausedSample {
+            if controller.enabled && !controller.nativeRulesMatch {
+                Text("Check protection is unavailable until macOS confirms the saved rules.")
+                    .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+            } else if !canCheckProtection && !hasPausedSample {
                 Text("Enable the bundled protected filter before checking.")
                     .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
             }
@@ -475,7 +478,7 @@ struct RulePauseControl: View {
         TimelineView(.explicit([now] + (end.flatMap { $0 == .distantFuture ? nil : [$0] } ?? []))) { context in
             HStack(spacing: 8) {
                 if let end = controller.configuration.pauseEnd(for: rule, at: context.date) {
-                    Text(controller.showsRuleDeliveryRetry ? "Pause not applied" :
+                    Text(controller.showsRuleDeliveryRetry ? "Pause unconfirmed" :
                         (end == .distantFuture ? "Paused" : "Paused until \(end.formatted(date: .omitted, time: .shortened))"))
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                     Button("Resume") { controller.setPause(rule, until: nil) }

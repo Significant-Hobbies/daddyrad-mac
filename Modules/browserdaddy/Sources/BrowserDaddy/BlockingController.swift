@@ -205,6 +205,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     private enum RuleDelivery { case current, pending, failed }
     private static let mismatchStatus = "Saved rules differ from filter · apply protected rules"
     private var ruleDelivery = RuleDelivery.current
+    @Published private(set) var nativeRulesMatch = false
     static let shared = BlockingController()
     @Published private(set) var ready = false
     private var pendingApproval = false
@@ -307,6 +308,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     var extensionBundled: Bool { extensionAvailable ?? Self.hostIncludesFilter }
 
     func refresh() {
+        nativeRulesMatch = false
         if !ready { loadRules(); return }
         refreshGeneration &+= 1
         let generation = refreshGeneration
@@ -329,6 +331,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                 guard let payload else { return }
                 let matches = payload.matches(state.payload)
                 guard self.refreshGeneration == generation else { return }
+                self.nativeRulesMatch = matches && ruleDelivery == .current
                 self.status = matches ? "Filter configured · runtime unverified" : Self.mismatchStatus
             } catch {
                 guard refreshGeneration == generation else { return }

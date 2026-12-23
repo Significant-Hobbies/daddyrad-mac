@@ -138,7 +138,7 @@ final class BlockingControllerTests: XCTestCase {
     }
 
     func testBreaksExpireInsideFilterAndResumeOpenConnections() throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = Date()
         let end = now.addingTimeInterval(300)
         let host = BlockingHostname("youtube.com")!
         let baseline = try CommittedBlockingRules(catalog: Self.catalog)
@@ -167,7 +167,7 @@ final class BlockingControllerTests: XCTestCase {
     func testCustomBreaksRespectOverlapsAndRemovalSurvivesStaleNativeRules() throws {
         let host = BlockingHostname("custom.test")!
         let schedule = ScheduledSiteBlock(hostname: host, weekdays: Set(1...7), startMinute: 0, endMinute: 1439)!
-        let now = Date(timeIntervalSince1970: 3600)
+        let now = Date(timeIntervalSince1970: 86400 * (floor(Date().timeIntervalSince1970 / 86400) + 1) + 3600)
         let zone = TimeZone(secondsFromGMT: 0)!
         let baseline = try CommittedBlockingRules(catalog: Self.catalog).addingSite(host).addingScheduledSite(schedule)
         let partial = try baseline.settingPause(.site(host), until: .distantFuture)
@@ -176,6 +176,11 @@ final class BlockingControllerTests: XCTestCase {
         let policy = try BlockingPolicy(data: paused.providerPayload().data, catalog: Self.catalog)
         XCTAssertFalse(policy.blocks(hostname: host.value, outgoing: true, at: now, timeZone: zone))
         XCTAssertTrue(policy.blocks(hostname: host.value, outgoing: true, at: now.addingTimeInterval(60), timeZone: zone))
+        let changed = ScheduledSiteBlock(hostname: host, weekdays: Set(1...7), startMinute: 30, endMinute: 1439)!
+        let edited = try paused.replacingScheduledSite(schedule, with: changed)
+        XCTAssertEqual(edited.configuration.pauseEnd(for: .schedule(changed), at: now), now.addingTimeInterval(60))
+        let expired = try baseline.settingPause(.site(host), until: .distantPast).providerPayload()
+        XCTAssertNil((try JSONSerialization.jsonObject(with: expired.data) as? [String: Any])?["pauses"])
         let removed = try paused.removingRule(.site(host)).removingRule(.schedule(schedule))
         let restored = try CommittedBlockingRules(local: BlockingConfiguration.decode(removed.configuration.localData()),
             preserving: [baseline.configuration], catalog: Self.catalog)
@@ -433,6 +438,7 @@ final class BlockingControllerTests: XCTestCase {
             XCTAssertTrue(controller.error.contains(message), controller.error)
             for _ in 0..<100 { await Task.yield() }
             XCTAssertEqual(attempts, 1)
+            XCTAssertFalse(controller.nativeRulesMatch)
             XCTAssertEqual(preferences.applyCount, failActivation ? 0 : 1)
             XCTAssertTrue(try BlockingConfiguration.load(from: file).sites.contains(BlockingHostname("retained.test")!))
         }
