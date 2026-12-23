@@ -475,7 +475,8 @@ struct RulePauseControl: View {
         TimelineView(.explicit([now] + (end.flatMap { $0 == .distantFuture ? nil : [$0] } ?? []))) { context in
             HStack(spacing: 8) {
                 if let end = controller.configuration.pauseEnd(for: rule, at: context.date) {
-                    Text(end == .distantFuture ? "Paused" : "Paused until \(end.formatted(date: .omitted, time: .shortened))")
+                    Text(controller.showsRuleDeliveryRetry ? "Pause not applied" :
+                        (end == .distantFuture ? "Paused" : "Paused until \(end.formatted(date: .omitted, time: .shortened))"))
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                     Button("Resume") { controller.setPause(rule, until: nil) }
                         .accessibilityLabel("Resume blocking for \(name)")
