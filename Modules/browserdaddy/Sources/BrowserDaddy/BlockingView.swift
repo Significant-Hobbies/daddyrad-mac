@@ -479,7 +479,7 @@ struct RulePauseControl: View {
             HStack(spacing: 8) {
                 if let end = controller.configuration.pauseEnd(for: rule, at: context.date) {
                     Text(controller.pauseUnconfirmed ? "Pause unconfirmed" :
-                        (end == .distantFuture ? "Paused" : "Paused until \(end.formatted(date: .omitted, time: .shortened))"))
+                        (end == .distantFuture ? "Pause saved" : "Pause saved until \(end.formatted(date: .omitted, time: .shortened))"))
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                     Button("Resume") { controller.setPause(rule, until: nil) }
                         .accessibilityLabel("Resume blocking for \(name)")

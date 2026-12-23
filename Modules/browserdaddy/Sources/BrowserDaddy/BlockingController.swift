@@ -317,7 +317,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
         if !ready { loadRules(); return }
         refreshGeneration &+= 1
         let generation = refreshGeneration
-        guard !(busy && !ready) else { return }
+        guard !busy else { return }
         guard !pendingApproval else { status = "Approve BrowserDaddy in System Settings → Login Items & Extensions"; return }
         guard !preview else { status = "Preview · filter inactive"; return }
         guard extensionBundled else { status = "Filter not installed in this build"; return }
@@ -424,6 +424,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
 
     private func activate() {
         guard !preview, ready, extensionBundled, !pendingApproval, !busy else { return }
+        refreshGeneration &+= 1
         activationVerified = false
         nativeRulesMatch = false
         busy = true

@@ -161,6 +161,29 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertEqual(preferences.applyCount, 1)
     }
 
+    @MainActor
+    func testEarlierPauseCheckCannotOverwriteActivation() async throws {
+        for supported in [false, true] {
+            let file = try rulesFile()
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            let rules = try CommittedBlockingRules(catalog: Self.catalog)
+                .settingPause(.category(.adult), until: .distantFuture)
+            try rules.save(to: file)
+            let preferences = MemoryBlockingPreferences(state: BlockingFilterState(enabled: true, payload: try rules.providerPayload().data))
+            var pending: CheckedContinuation<Bool, Never>?
+            let controller = BlockingController(rulesURL: file, preview: false, preferences: preferences,
+                extensionAvailable: true, pauseSupport: { await withCheckedContinuation { pending = $0 } },
+                extensionActivation: { _ in })
+            try await waitUntil { pending != nil }
+            controller.enable()
+            pending?.resume(returning: supported)
+            for _ in 0..<100 { await Task.yield() }
+            XCTAssertTrue(controller.busy)
+            XCTAssertFalse(controller.nativeRulesMatch)
+            XCTAssertTrue(controller.status.hasPrefix("Waiting for macOS approval"))
+        }
+    }
+
     func testBreaksExpireInsideFilterAndResumeOpenConnections() throws {
         let now = Date()
         let end = now.addingTimeInterval(300)
