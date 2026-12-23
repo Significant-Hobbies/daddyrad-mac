@@ -1015,3 +1015,141 @@ package func isSensitiveComponent(_ name: String) -> Bool {
     }
     return false
 }
+
+/// Streaming startup inventory. Retain folder totals, never millions of file records.
+/// Individual files are listed on demand from the same metadata reader.
+package struct DiskFootprint: Sendable {
+    package struct Entry: Identifiable, Sendable {
+        package let path: String
+        package let name: String
+        package let directory: Bool
+        package let inode: UInt64
+        package let bytes: Int64
+        package let modified: Date
+        package var id: String { path }
+    }
+
+    package struct Bucket: Hashable, Sendable {
+        package let kind: String
+        package let path: String
+        package init(_ kind: String, _ path: String) { self.kind = kind; self.path = path }
+    }
+
+    package var buckets: [Bucket: Int64] = [:]
+    package var sizes: [UInt64: Int64] = [:]
+    package var skipped = 0
+    package var files = 0
+    package init() {}
+
+    private struct Folder {
+        let parent: Int
+        let inode: UInt64
+        var bytes: Int64 = 0
+        var partial = false
+    }
+
+    // Foundation shortens /private/var aliases when normalizing exclusions.
+    // Compare both representations, including below the APFS Data mount.
+    private static func blocked(_ path: String, by policy: FolderExclusions) -> Bool {
+        if policy.contains(path) { return true }
+        let data = "/System/Volumes/Data"
+        let local = path.hasPrefix(data + "/") ? String(path.dropFirst(data.count)) : path
+        return policy.contains(URL(fileURLWithPath: local).standardizedFileURL.path)
+    }
+
+    private static func device(_ root: String, _ policy: FolderExclusions) throws -> UInt64 {
+        let url = URL(fileURLWithPath: root)
+        guard !isSensitivePath(url), !blocked(root, by: policy), let physical = realpath(root, nil) else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        defer { free(physical) }
+        guard String(cString: physical) == root else { throw CocoaError(.fileReadNoPermission) }
+        let info = try lstat(at: root)
+        guard isDirectory(info) else { throw CocoaError(.fileReadNoSuchFile) }
+        return UInt64(info.st_dev)
+    }
+
+    package static func list(_ root: String, excluding paths: [String]) throws -> [Entry] {
+        let policy = FolderExclusions(paths: paths)
+        let volume = try device(root, policy)
+        let reader = DirectoryReader(backend: .bulk, cancellation: ScanCancellation())
+        return try reader.childEntries(at: root).compactMap { item in
+            let path = childPath(root, item.name)
+            guard !item.isMountPoint, !item.isSymlink, item.device == volume,
+                  !isSensitiveComponent(item.name), !blocked(path, by: policy) else { return nil }
+            return Entry(path: path, name: item.name, directory: item.isDirectory,
+                         inode: item.inode, bytes: item.allocatedBytes, modified: item.modified)
+        }
+    }
+
+    package static func measure(_ root: String, excluding paths: [String],
+                                classify: (String, Bucket, Bool) -> Bucket,
+                                progress: (Int) -> Void) throws -> Self {
+        let policy = FolderExclusions(paths: paths)
+        let volume = try device(root, policy)
+        let blockedNames = Set(paths.flatMap { path in
+            [URL(fileURLWithPath: path).lastPathComponent, URL(fileURLWithPath: path).resolvingSymlinksInPath().lastPathComponent]
+        })
+        let cancellation = ScanCancellation()
+        let pool = DirectoryReadPool(workers: 4, backend: .parallel, cancellation: cancellation)
+        defer { cancellation.cancel(); pool.stop() }
+        var result = Self()
+        var folders = [Folder(parent: -1, inode: try lstat(at: root).st_ino)]
+        var owners = [0: Bucket("other", root)]
+        var seen = Set<AllocationIdentity>()
+        var pending = 1
+        var last = ContinuousClock.now
+        pool.submit([ScanDirectory(id: 0, path: root, owner: nil)])
+        while pending > 0 {
+            try Task.checkCancellation()
+            let next = pool.next()
+            let (id, path) = (next.directory.id, next.directory.path)
+            let inherited = owners.removeValue(forKey: id)!
+            pending -= 1
+            guard let entries = try? next.result.get() else {
+                if id == 0 { throw CocoaError(.fileReadNoPermission) }
+                folders[id].partial = true
+                result.skipped += 1
+                continue
+            }
+            let bucket = classify(path, inherited, entries.contains { $0.name == ".git" && !$0.isSymlink })
+            var children: [ScanDirectory] = []
+            var bytes: Int64 = 0
+            for item in entries {
+                guard !item.isMountPoint, item.device == volume, !isSensitiveComponent(item.name),
+                      !blockedNames.contains(item.name) || !blocked(childPath(path, item.name), by: policy) else {
+                    folders[id].partial = true
+                    result.skipped += 1
+                    continue
+                }
+                if item.isSymlink { continue }
+                if item.isDirectory {
+                    let child = folders.count
+                    folders.append(Folder(parent: id, inode: item.inode))
+                    owners[child] = bucket
+                    children.append(ScanDirectory(id: child, path: childPath(path, item.name), owner: nil))
+                } else {
+                    result.files += 1
+                    if let key = item.allocationIdentity, !seen.insert(key).inserted { continue }
+                    bytes += item.allocatedBytes
+                }
+            }
+            if bytes > 0 || bucket != inherited { result.buckets[bucket, default: 0] += bytes }
+            folders[id].bytes = bytes
+            pending += children.count
+            pool.submit(children.reversed())
+            if last.duration(to: .now) > .seconds(1) { progress(result.files); last = .now }
+        }
+        for i in folders.indices.reversed() {
+            let folder = folders[i]
+            if folder.parent >= 0 {
+                folders[folder.parent].bytes += folder.bytes
+                if folder.partial { folders[folder.parent].partial = true }
+            }
+            result.sizes[folder.inode] = folder.bytes
+            if folder.partial { result.partial.insert(folder.inode) }
+        }
+        return result
+    }
+    package var partial: Set<UInt64> = []
+}

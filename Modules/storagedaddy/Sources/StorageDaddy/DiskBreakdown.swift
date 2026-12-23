@@ -1,0 +1,192 @@
+import DiskCore
+import Foundation
+import Combine
+
+enum SpaceKind: String, CaseIterable, Sendable {
+    case system = "macOS & System"
+    case apps = "Applications"
+    case caches = "Caches & temporary files"
+    case tools = "Developer tools & environments"
+    case projects = "Projects"
+    case personal = "Personal files"
+    case other = "Other files"
+    case unknown = "Unclassified space"
+    case dependencies = "Node modules"
+    case workspaces = "Workspaces"
+    case builds = "Project caches & builds"
+    case history = "Git history"
+    case source = "Source & project files"
+    case ai = "AI files"
+
+    var parent: Self {
+        switch self {
+        case .dependencies, .workspaces, .builds, .history, .source: .projects
+        case .ai: .tools
+        default: self
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .system: "macOS, recovery, virtual memory and other system volumes. Managed by macOS."
+        case .apps: "Installed application bundles. App support files live outside these bundles."
+        case .caches: "Downloads, temporary data and shared caches. Only verified idle items are selected."
+        case .tools: "Developer tools, SDKs, simulators and agent data. Some contain working environments."
+        case .projects: "Code, workspaces, installed libraries and generated output. Expand to see where the space goes."
+        case .personal: "Documents, media and downloads. Keep unless you recognize the files."
+        case .other: "Measured files outside the recognized groups, including application support data."
+        case .unknown: "Used space outside the measured files, including protected folders and filesystem overhead. This is an estimate."
+        case .dependencies: "JavaScript libraries installed for projects. Check for local edits before reinstalling."
+        case .workspaces: "Working copies, including Git worktrees. Review changes before removing a checkout."
+        case .builds: "Compiled output and project-local caches. Removing them can slow the next build."
+        case .history: "Repository history and local Git metadata. May include unpushed commits."
+        case .source: "Project source, assets and configuration outside recognized dependency and build folders."
+        case .ai: "Agent screenshots, recordings and task files. Check the associated work before removal."
+        }
+    }
+}
+
+struct DiskBreakdown: Sendable {
+    typealias Bucket = DiskFootprint.Bucket
+    static let root = "/System/Volumes/Data"
+    let footprint: DiskFootprint
+    let owners: [String: SpaceKind]
+    let volumes: [StartupAPFSAccounting.Volume]
+    let total: Int64
+    let free: Int64
+    let groups: [SpaceKind: Int64]
+    let locations: [SpaceKind: [(path: String, bytes: Int64)]]
+    let overlap: Int64
+    let measured = Date()
+
+    init(_ scan: DiskFootprint, capacity: StartupCapacity, volumes: [StartupAPFSAccounting.Volume] = []) {
+        footprint = scan
+        owners = Dictionary(scan.buckets.keys.map { ($0.path, SpaceKind(rawValue: $0.kind) ?? .other) }, uniquingKeysWith: { a, _ in a })
+        total = capacity.total
+        free = capacity.available
+        self.volumes = volumes
+        var locations: [SpaceKind: [(path: String, bytes: Int64)]] = [:]
+        var totals: [SpaceKind: Int64] = [:]
+        for (bucket, bytes) in scan.buckets where bytes > 0 {
+            let kind = SpaceKind(rawValue: bucket.kind) ?? .other
+            totals[kind, default: 0] += bytes
+            if kind.parent != kind { totals[kind.parent, default: 0] += bytes }
+            locations[kind, default: []].append((bucket.path, bytes))
+        }
+        for volume in volumes {
+            let system = Self.isSystem(volume)
+            totals[system ? .system : .other, default: 0] += volume.bytes
+        }
+        let accounted = totals.filter { $0.key.parent == $0.key }.values.reduce(0, +)
+        totals[.unknown] = max(0, capacity.used - accounted)
+        overlap = max(0, accounted - capacity.used)
+        groups = totals
+        self.locations = locations.mapValues { $0.sorted { $0.bytes > $1.bytes } }
+    }
+
+    static func isSystem(_ volume: StartupAPFSAccounting.Volume) -> Bool {
+        volume.roles.contains { ["System", "Preboot", "Recovery", "VM", "Update", "xART", "Hardware", "iSCPreboot"].contains($0) }
+    }
+
+    static func displayPath(_ path: String) -> String {
+        path == root ? "/" : path.hasPrefix(root + "/") ? String(path.dropFirst(root.count)) : path
+    }
+
+    // A directory owns only bytes not assigned to a more specific descendant.
+    static func classify(_ raw: String, _ inherited: Bucket, _ repo: Bool) -> Bucket {
+        let kind = SpaceKind(rawValue: inherited.kind) ?? .other
+        switch kind {
+        case .apps, .dependencies, .builds, .history, .ai: return inherited
+        default: break
+        }
+        let path = displayPath(raw)
+        func group(_ k: SpaceKind) -> Bucket { Bucket(k.rawValue, raw) }
+        let name = String(path[path.index(after: path.lastIndex(of: "/")!)...])
+        if path == "/" { return group(.other) }
+        if path == "/Applications" || path.hasSuffix("/Applications") && path.hasPrefix("/Users/") && path.split(separator: "/").count == 3 { return group(.apps) }
+        if path.hasSuffix("/.fleet/task-evidence") || path.hasSuffix("/Agent Workspaces.noindex/evidence") { return group(.ai) }
+        if name == "node_modules" { return group(.dependencies) }
+        if name == ".git" && kind.parent == .projects { return group(.history) }
+        if [".next", ".metro-cache", ".build", ".turbo", "DerivedData"].contains(name) ||
+            (kind.parent == .projects && ["build", "dist", ".cache", "target"].contains(name)) { return group(.builds) }
+        if name == "worktrees" || name == ".worktrees" || path.hasSuffix("/Agent Workspaces.noindex/retired") { return group(.workspaces) }
+        if kind == .workspaces { return repo ? group(.workspaces) : inherited }
+        if kind == .source { return repo ? group(.source) : inherited }
+        if path.hasSuffix("/Library/Caches") || name == ".cache" || name == ".npm" ||
+            path == "/private/tmp" || path == "/private/var/folders" || path == "/private/var/tmp" { return group(.caches) }
+        if kind == .caches { return inherited }
+        if path.hasSuffix("/Library/Developer") || path == "/opt/homebrew" || path == "/usr/local" ||
+            [".codex", ".claude", ".fleet", ".cargo", ".rustup", ".gradle", ".nvm", ".lume", "Agent Workspaces.noindex"].contains(name) { return group(.tools) }
+        if kind == .tools { return inherited }
+        if repo || ["Projects", "Code", "repos", "src", "Developer"].contains(name) && path.hasPrefix("/Users/") { return group(.source) }
+        if kind == .personal { return inherited }
+        if ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Movies"].contains(name) && path.hasPrefix("/Users/") { return group(.personal) }
+        if path == "/System" || path == "/private/var/vm" { return group(.system) }
+        if kind == .system { return inherited }
+        if path.split(separator: "/", maxSplits: 5).count <= 4 { return group(.other) }
+        return inherited
+    }
+
+    func kind(of path: String) -> SpaceKind? {
+        var current = path.hasPrefix(Self.root + "/") ? path : Self.root + path
+        while current.count > Self.root.count {
+            if let kind = owners[current] { return kind }
+            current = (current as NSString).deletingLastPathComponent
+        }
+        return nil
+    }
+}
+
+@MainActor final class DiskSurvey: ObservableObject {
+    @Published var result: DiskBreakdown?
+    @Published var scanning = false
+    @Published var count = 0
+    @Published var error: String?
+    @Published var folder = DiskBreakdown.root
+    @Published var avoided = [String]()
+    private var exclusions: [String]?
+    private var worker: Task<Void, Never>?
+    private var run = UUID()
+
+    func load(_ paths: [String], force: Bool = false) {
+        if paths != exclusions {
+            result = nil
+            if exclusions != nil { folder = DiskBreakdown.root }
+            exclusions = paths
+        } else if !force && (scanning || (result?.measured.timeIntervalSinceNow ?? -1000) > -900) { return }
+        stop()
+        scanning = true
+        count = 0
+        error = nil
+        let id = run
+        let avoid = AutomaticScanPrivacy.promptAvoidancePaths(accessStatus: FullDiskAccessProbe.status())
+        avoided = avoid
+        worker = Task.detached(priority: .utility) { [weak self] in
+            do {
+                let scan = try DiskFootprint.measure(DiskBreakdown.root, excluding: paths + avoid,
+                                                     classify: DiskBreakdown.classify) { [weak self] n in
+                    Task { @MainActor in if self?.run == id { self?.count = n } }
+                }
+                try Task.checkCancellation()
+                guard let volume = SystemInventory.startupVolume() else { throw CocoaError(.fileReadUnknown) }
+                let pool = StartupAPFSAccounting.collect(startup: volume)
+                guard let disk = StartupCapacity(volumes: [volume], accounting: pool) else { throw CocoaError(.fileReadUnknown) }
+                let measured = DiskBreakdown(scan, capacity: disk, volumes: pool?.otherVolumes ?? [])
+                await self?.finish(id, measured, nil)
+            } catch { await self?.finish(id, nil, error.localizedDescription) }
+        }
+    }
+
+    func stop() {
+        run = UUID()
+        worker?.cancel()
+        scanning = false
+    }
+
+    private func finish(_ id: UUID, _ value: DiskBreakdown?, _ failure: String?) {
+        guard id == run else { return }
+        if let value { result = value }
+        error = failure
+        scanning = false
+    }
+}

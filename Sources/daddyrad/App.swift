@@ -345,7 +345,7 @@ struct Shell: View {
             MacOverview(sessions: sessions) { explain(.macHealth, $0) }
         case .storage:
             if nav.selected.key == "smart-cleanup" {
-                SmartCleanupView(session: sessions.storage) { nav.open(.storage, "cleanup") }
+                SmartCleanupView(session: sessions.storage, openFolder: { nav.open(.storage, "explore") }) { nav.open(.storage, "cleanup") }
             } else {
                 StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
             }

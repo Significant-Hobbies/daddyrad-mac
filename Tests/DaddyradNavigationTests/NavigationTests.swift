@@ -21,6 +21,8 @@ final class NavigationTests: XCTestCase {
         let tools = Workspace.allCases.flatMap(\.tools)
         XCTAssertEqual(Set(tools.map(\.id)).count, tools.count)
         XCTAssertEqual(Workspace.storage.tools.first?.key, "smart-cleanup")
+        XCTAssertEqual(Workspace.storage.shortcuts, ["smart-cleanup", "explore"])
+        XCTAssertFalse(Workspace.storage.tools.contains { $0.key == "worktrees" })
         XCTAssertEqual(Workspace.performance.tools.first?.key, "culprits")
     }
 

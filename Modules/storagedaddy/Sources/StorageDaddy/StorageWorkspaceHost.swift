@@ -7,6 +7,7 @@ import DiskCore
 public final class StorageWorkspaceSession: ObservableObject {
     let model: ExplorerModel
     lazy var smart = SmartCleanup(model: model)
+    let survey = DiskSurvey()
     fileprivate let settingsUpdates = AppUpdates()
     @Published public private(set) var cleanupCandidates: [StorageWorkspaceCandidate] = []
     @Published public private(set) var cleanupProgress = ""
@@ -178,7 +179,9 @@ public struct StorageWorkspaceView: View {
 
     public var body: some View {
         Group {
-            if route == "settings" {
+            if route == "explore" || route == "disk-explorer-file-search" {
+                DiskBrowser(survey: session.survey, exclusions: model.excludedFolders)
+            } else if route == "settings" {
                 StorageSettingsView(updates: session.settingsUpdates, embedded: true)
             } else {
                 ExplorerView(runsLaunchActions: false, embedded: true,

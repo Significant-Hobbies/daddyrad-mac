@@ -1,0 +1,205 @@
+import DiskCore
+import SwiftUI
+
+extension SpaceKind {
+    var color: Color {
+        switch self {
+        case .system: .gray
+        case .apps: .blue
+        case .caches, .builds: .mint
+        case .tools: .orange
+        case .projects, .source: .indigo
+        case .personal: .pink
+        case .dependencies: .teal
+        case .workspaces, .ai: .purple
+        case .history: .yellow
+        case .other: .cyan
+        case .unknown: Color.secondary.opacity(0.55)
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .system: "apple.logo"
+        case .apps: "square.grid.2x2.fill"
+        case .caches, .builds: "shippingbox.fill"
+        case .tools: "hammer.fill"
+        case .projects, .source: "folder.fill"
+        case .dependencies: "cube.box.fill"
+        case .workspaces: "arrow.triangle.branch"
+        case .history: "clock.arrow.circlepath"
+        case .ai: "sparkles"
+        case .personal: "person.crop.circle.fill"
+        case .other: "doc.on.doc.fill"
+        case .unknown: "questionmark.circle"
+        }
+    }
+}
+
+extension DiskBreakdown {
+    var ordered: [SpaceKind] {
+        SpaceKind.allCases.filter { $0 == $0.parent && groups[$0, default: 0] > 0 }.sorted {
+            if $0 == .unknown || $1 == .unknown { return $1 == .unknown && $0 != .unknown }
+            return groups[$0, default: 0] > groups[$1, default: 0]
+        }
+    }
+}
+
+struct DiskMeter: View {
+    let disk: DiskBreakdown
+    var body: some View {
+        GeometryReader { proxy in
+            let scale = proxy.size.width / Double(max(1, disk.total + disk.overlap))
+            HStack(spacing: 0) {
+                ForEach(disk.ordered, id: \.self) { kind in
+                    kind.color.frame(width: scale * Double(disk.groups[kind] ?? 0))
+                        .help(kind.rawValue + " · " + space(disk.groups[kind] ?? 0))
+                }
+                Color.secondary.opacity(0.13)
+            }.clipShape(Capsule())
+        }.frame(height: 12)
+    }
+}
+
+struct DiskSpaceTable: View {
+    let disk: DiskBreakdown
+    let rows: [CleanupRow]
+    let unchecked: Set<String>
+    let map: Bool
+    let explore: (String) -> Void
+    let review: (String, [CleanupRow]) -> Void
+    @State var expanded: Set<SpaceKind> = [.projects]
+    @State private var query = ""
+    @State private var filtering: SpaceKind?
+    @State private var limit = 10
+
+    var body: some View {
+        let attributed = Dictionary(grouping: rows.filter { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }) {
+            disk.kind(of: $0.id)
+        }
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if map { tiles.frame(height: 225).padding(.bottom, 16) }
+                HStack {
+                    Text("Category")
+                    Spacer()
+                    Text("Occupied").frame(width: 96, alignment: .trailing)
+                    Text("Selected").frame(width: 118, alignment: .trailing)
+                }.font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 8)
+                ForEach(disk.ordered, id: \.self) { kind in
+                    let matches = attributed.filter { $0.key?.parent == kind }.flatMap(\.value)
+                    line(kind, matches)
+                    if expanded.contains(kind) {
+                        detail(kind, matches)
+                        ForEach(SpaceKind.allCases.filter { $0 != kind && $0.parent == kind && disk.groups[$0, default: 0] > 0 }, id: \.self) { child in
+                            let subset = attributed[child] ?? []
+                            line(child, subset).padding(.leading, 25)
+                            if expanded.contains(child) { detail(child, subset).padding(.leading, 25) }
+                        }
+                    }
+                    Divider()
+                }
+                Text(disk.overlap > 0 ?
+                     "File allocations exceed disk use by " + space(disk.overlap) + ". Shared blocks or changes during the scan prevent exact totals." :
+                     "Allocated sizes are estimates. Shared blocks can reduce recovery. Protected folders and skipped items can leave space unclassified.")
+                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+            }
+        }
+    }
+
+    private func toggle(_ kind: SpaceKind) {
+        query = ""
+        limit = 10
+        if expanded.contains(kind) { expanded.remove(kind) } else { expanded.insert(kind) }
+    }
+
+    private func line(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
+        let bytes = disk.groups[kind, default: 0]
+        let amount = matches.filter { $0.quickClean && !unchecked.contains($0.id) }.reduce(Int64.zero) { $0 + $1.bytes }
+        let fraction = Double(bytes) / Double(max(1, kind.parent == kind ? disk.total - disk.free : disk.groups[kind.parent, default: 0]))
+        return HStack(spacing: 8) {
+            Button { toggle(kind) } label: {
+                HStack(spacing: 11) {
+                    Image(systemName: expanded.contains(kind) ? "chevron.down" : "chevron.right").font(.caption.bold())
+                        .foregroundStyle(.secondary).frame(width: 10)
+                    Image(systemName: kind.symbol).foregroundStyle(kind.color).frame(width: 30, height: 30)
+                        .background(kind.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                    Text(kind.rawValue).font(.body.weight(.medium)).lineLimit(2)
+                        .frame(minWidth: 100, idealWidth: 215, maxWidth: 215, alignment: .leading)
+                    GeometryReader { proxy in
+                        Capsule().fill(.quaternary)
+                        Capsule().fill(kind.color).frame(width: min(proxy.size.width, max(2, proxy.size.width * fraction)))
+                    }.frame(height: 6)
+                    Text(space(bytes)).monospacedDigit().frame(width: 96, alignment: .trailing)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help(kind.explanation)
+            if matches.isEmpty {
+                Text("—").foregroundStyle(.tertiary).frame(width: 118, alignment: .trailing)
+            } else {
+                Button { review(kind.rawValue, matches) } label: {
+                    Text(amount > 0 ? space(amount) : "Review")
+                        .foregroundStyle(amount > 0 ? Color.mint : Color.secondary).monospacedDigit()
+                        .frame(width: 118, alignment: .trailing).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Review " + kind.rawValue)
+            }
+        }.padding(.vertical, 10)
+    }
+
+    @ViewBuilder private func detail(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
+        let locations = disk.locations[kind] ?? []
+        VStack(alignment: .leading, spacing: 9) {
+            Text(kind.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if kind == .system || kind == .other {
+                ForEach(disk.volumes.filter { DiskBreakdown.isSystem($0) == (kind == .system) }, id: \.device) { volume in
+                    HStack { Text(volume.name); Spacer(); Text(space(volume.bytes)).monospacedDigit() }
+                }
+            }
+            if locations.count > 10 {
+                TextField("Filter locations", text: Binding(get: { filtering == kind ? query : "" }, set: { filtering = kind; query = $0 })).textFieldStyle(.roundedBorder)
+            }
+            let visible = query.isEmpty || filtering != kind ? locations : locations.filter { $0.path.localizedCaseInsensitiveContains(query) }
+            ForEach(visible.prefix(limit), id: \.path) { location in
+                HStack {
+                    Button { explore(location.path) } label: {
+                        HStack {
+                            Image(systemName: "folder").foregroundStyle(kind.color)
+                            Text(DiskBreakdown.displayPath(location.path)).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(space(location.bytes)).monospacedDigit()
+                            Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).help("Open in Disk Explorer · " + location.path)
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: location.path)]) } label: {
+                        Image(systemName: "magnifyingglass")
+                    }.buttonStyle(.borderless).help("Reveal in Finder")
+                }
+            }
+            if visible.count > limit { Button("Show more locations") { limit += 30 }.buttonStyle(.link) }
+            if !matches.isEmpty { Button("Review \(matches.count) items") { review(kind.rawValue, matches) }.buttonStyle(.link) }
+        }.font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+         .padding(.horizontal, 14).padding(.vertical, 11)
+         .background(kind.color.opacity(0.06), in: RoundedRectangle(cornerRadius: 9)).padding(.bottom, 10)
+    }
+
+    private var tiles: some View {
+        GeometryReader { proxy in
+            let kinds = disk.ordered
+            let rects = SquarifiedMap.layout(weights: kinds.map { Double(disk.groups[$0] ?? 0) }, in: CGRect(origin: .zero, size: proxy.size))
+            ForEach(rects.indices, id: \.self) { index in
+                let rect = rects[index]
+                let kind = kinds[index]
+                Button { toggle(kind) } label: {
+                    RoundedRectangle(cornerRadius: 8).fill(kind.color.opacity(0.75))
+                        .overlay(alignment: .topLeading) {
+                            if rect.width > 70 && rect.height > 42 {
+                                VStack(alignment: .leading) {
+                                    Text(kind.rawValue).font(.callout.bold()).lineLimit(2)
+                                    Text(space(disk.groups[kind] ?? 0)).font(.caption)
+                                }.padding(7).foregroundStyle(.white)
+                            }
+                        }.clipped().frame(width: max(0,rect.width-3), height: max(0,rect.height-3))
+                }.buttonStyle(.plain).position(x: rect.midX, y: rect.midY).help(kind.rawValue)
+            }
+        }
+    }
+}

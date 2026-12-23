@@ -1,6 +1,6 @@
 import SwiftUI
 
-private func space(_ value: Int64) -> String {
+func space(_ value: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
 }
 
@@ -32,7 +32,9 @@ private extension CleanupSummary.Category {
 @MainActor public struct SmartCleanupView: View {
     @ObservedObject private var smart: SmartCleanup
     @ObservedObject private var model: ExplorerModel
-    @State private var tab = "List"
+    @ObservedObject private var survey: DiskSurvey
+    private let openFolder: () -> Void
+    @State private var tab = "Disk"
     @State private var review: Review?
     private let details: () -> Void
     private var summary: CleanupSummary { smart.summary }
@@ -47,7 +49,9 @@ private extension CleanupSummary.Category {
         let combined: Bool
     }
 
-    public init(session: StorageWorkspaceSession, details: @escaping () -> Void) {
+    public init(session: StorageWorkspaceSession, openFolder: @escaping () -> Void = {}, details: @escaping () -> Void) {
+        _survey = ObservedObject(wrappedValue: session.survey)
+        self.openFolder = openFolder
         _smart = ObservedObject(wrappedValue: session.smart)
         _model = ObservedObject(wrappedValue: session.model)
         self.details = details
@@ -59,9 +63,9 @@ private extension CleanupSummary.Category {
                 Text("Smart Cleanup").font(.largeTitle.bold())
                 Spacer()
                 Picker("View", selection: $tab) {
-                    ForEach(["List", "Map", "Activity"], id: \.self) { Text($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 218)
-                Button("Refresh", systemImage: "arrow.clockwise") { smart.scan(force: true) }
+                    ForEach(["Disk", "Map", "Review", "Activity"], id: \.self) { Text($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 292)
+                Button("Refresh", systemImage: "arrow.clockwise") { smart.scan(force: true); survey.load(model.currentExcludedFolders, force: true) }
                     .labelStyle(.iconOnly).disabled(!model.canStartDeveloperCleanup || smart.maintaining)
             }
             capacity
@@ -71,13 +75,13 @@ private extension CleanupSummary.Category {
             if tab == "Activity" { activity }
             else {
                 HStack {
-                    Text("Space used").font(.title3.bold())
+                    Text(tab == "Review" ? "Cleanup candidates" : "Storage breakdown").font(.title3.bold())
                     Spacer()
                     if summary.scanning {
                         ProgressView().controlSize(.small)
                         Text(cached ? "Checking last scan…" : model.culpritScanStage?.detail ?? "Checking large files…")
                             .lineLimit(1).foregroundStyle(.secondary)
-                        Button("Stop") {
+                        Button("Stop checks") {
                             if model.measuringCulprits { model.freezeCleanupReview() }
                             model.cancelCulpritInventory()
                         }
@@ -85,35 +89,57 @@ private extension CleanupSummary.Category {
                     else if cached { Text("Last scan · Refresh to review").foregroundStyle(.secondary) }
                     else { Button("Detailed review", action: details) }
                 }
-                if summary.categories.isEmpty {
+                if tab != "Review" {
+                    if survey.scanning || survey.error != nil || survey.result == nil {
+                        HStack {
+                            if survey.scanning {
+                                ProgressView().controlSize(.small)
+                                Text("Measuring disk · " + survey.count.formatted() + " files")
+                                Button("Stop disk scan") { survey.stop() }.buttonStyle(.link)
+                            } else {
+                                Text(survey.error ?? "Disk scan paused")
+                                Button("Scan disk") { survey.load(model.currentExcludedFolders, force: true) }
+                            }
+                        }.font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let disk = survey.result {
+                        DiskSpaceTable(disk: disk, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map") { path in
+                            survey.folder = path
+                            openFolder()
+                        } review: { title, rows in
+                            guard !smart.maintaining, !smart.reviewing else { return }
+                            model.holdCleanupReview()
+                            smart.reviewing = true
+                            review = Review(title: title, rows: rows, plan: smart.rowPlanID, combined: false)
+                        }
+                    } else if summary.categories.isEmpty {
+                        Spacer()
+                    } else {
+                        Text("Cleanup candidates so far").foregroundStyle(.secondary)
+                        candidateList
+                    }
+                } else if summary.categories.isEmpty {
                     ContentUnavailableView(summary.scanning ? "Measuring storage" : "No results yet",
                         systemImage: "internaldrive", description: Text(summary.scanning ? "Results appear as they’re measured." : "Refresh or open Detailed review to check your folders."))
                 } else {
-                    ScrollView {
-                        if tab == "Map" { map.frame(height: 245) }
-                        LazyVStack(spacing: 0) {
-                            ForEach(summary.categories) { category in
-                                Button { show(category) } label: { row(category) }
-                                    .buttonStyle(.plain).disabled(cached || smart.maintaining)
-                                Divider()
-                            }
-                        }
-                    }
+                    candidateList
                 }
                 footer
             }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { smart.scan() }
+        .onAppear { smart.scan(); survey.load(model.currentExcludedFolders) }
+        .onChange(of: model.excludedFolders) { _, paths in survey.load(paths) }
         .onChange(of: model.busy) { _, busy in
             if !busy && model.developerCleanupOutcome != nil && !smart.maintaining && !smart.reviewing {
                 smart.scan(force: true, keepNotice: true)
+                survey.load(model.currentExcludedFolders, force: true)
             }
         }
         .task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(900)) } catch { return }
-                if !smart.reviewing && !model.measuringCulpritInventory { smart.scan() }
+                if !smart.reviewing && !model.measuringCulpritInventory { smart.scan(); survey.load(model.currentExcludedFolders) }
             }
         }
         .sheet(item: $review, onDismiss: { model.releaseCleanupReview(); smart.reviewing = false }) { snapshot in
@@ -131,14 +157,12 @@ private extension CleanupSummary.Category {
         return HStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(space(summary.freeBytes) + " free").font(.title2.bold())
+                    Text(space(max(0, summary.totalBytes - summary.freeBytes)) + " used").font(.title2.bold())
                     Spacer()
-                    Text(used.formatted(.percent.precision(.fractionLength(0))) + " used").foregroundStyle(.secondary)
+                    Text(space(summary.freeBytes) + " free of " + space(summary.totalBytes)).foregroundStyle(.secondary)
                 }
-                GeometryReader { proxy in
-                    Capsule().fill(.quaternary)
-                    Capsule().fill(Color.blue).frame(width: proxy.size.width * used)
-                }.frame(height: 8)
+                if let disk = survey.result { DiskMeter(disk: disk) }
+                else { ProgressView(value: min(1, max(0, used))) }
                 Text("Clean now permanently deletes verified idle caches and build files. Review dependencies and worktrees separately.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -202,25 +226,14 @@ private extension CleanupSummary.Category {
         }.padding(.vertical, 12).contentShape(Rectangle())
     }
 
-    private var map: some View {
-        GeometryReader { proxy in
-            let categories = summary.categories
-            let tiles = SquarifiedMap.layout(weights: categories.map { Double($0.bytes) }, in: CGRect(origin: .zero, size: proxy.size))
-            ForEach(tiles.indices, id: \.self) { i in
-                let tile = tiles[i]
-                let category = categories[i]
-                Button { show(category) } label: {
-                    RoundedRectangle(cornerRadius: 9).fill(category.tint.opacity(0.78))
-                        .overlay {
-                            if tile.width > 76 && tile.height > 48 {
-                                VStack {
-                                    Text(category.title).lineLimit(2)
-                                    Text(space(category.bytes)).bold()
-                                }.foregroundStyle(.black).padding(5)
-                            }
-                        }.frame(width: max(0, tile.width - 4), height: max(0, tile.height - 4)).clipped()
-                }.buttonStyle(.plain).position(x: tile.midX, y: tile.midY)
-                    .help(category.title + " · " + space(category.bytes)).disabled(cached || smart.maintaining)
+    private var candidateList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(summary.categories) { category in
+                    Button { show(category) } label: { row(category) }
+                        .buttonStyle(.plain).disabled(cached || smart.maintaining)
+                    Divider()
+                }
             }
         }
     }

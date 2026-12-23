@@ -30,7 +30,7 @@ enum Workspace: String, CaseIterable, Identifiable {
     var shortcuts: Set<String> {
         switch self {
         case .overview: ["overview"]
-        case .storage: ["smart-cleanup", "worktrees", "explore"]
+        case .storage: ["smart-cleanup", "explore"]
         case .performance: ["culprits", "diagnose", "processes"]
         case .network: ["wifi"]
         case .agents: ["usage", "skills", "memory", "projects"]
@@ -44,8 +44,8 @@ enum Workspace: String, CaseIterable, Identifiable {
         case .overview:
             entries = [("overview", "Mac overview")]
         case .storage:
-            entries = [("smart-cleanup", "Smart Cleanup"), ("cleanup", "Detailed review"), ("worktrees", "Git worktrees"), ("developer", "Developer insights"),
-                       ("explore", "Disk explorer"), ("files", "Find files"), ("duplicates", "Duplicates"), ("applications", "Applications"),
+            entries = [("smart-cleanup", "Smart Cleanup"), ("cleanup", "Detailed review"), ("developer", "Developer insights"),
+                       ("explore", "Disk Explorer"), ("files", "Find files"), ("duplicates", "Duplicates"), ("applications", "Applications"),
                        ("ai-sessions", "AI sessions & archives"), ("history", "Scan history & growth"), ("easy-move", "Easy Move & recovery"),
                        ("projects", "Projects"), ("app-data", "Application data"), ("mac-controls", "Mac controls"),
                        ("drive-monitoring", "Drive monitoring"), ("agent-access", "Agent access"),
@@ -102,6 +102,7 @@ struct Destination: Identifiable, Hashable {
         switch (workspace, key) {
         case (.storage, "processes"): open(.performance, "processes")
         case (.storage, "dashboard"): open(.home)
+        case (.storage, "worktrees"), (.storage, "git-worktrees"): open(.storage, "smart-cleanup")
         default:
             if let item = workspace.tools.first(where: { $0.key == key }) { open(item) }
         }
