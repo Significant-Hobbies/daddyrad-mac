@@ -13,7 +13,9 @@ extension SpaceKind {
         case .dependencies: .teal
         case .workspaces, .ai: .purple
         case .history: .yellow
-        case .other: .cyan
+        case .support: .cyan
+        case .trash: .red
+        case .other: .brown
         case .unknown: Color.secondary.opacity(0.55)
         }
     }
@@ -30,6 +32,8 @@ extension SpaceKind {
         case .history: "clock.arrow.circlepath"
         case .ai: "sparkles"
         case .personal: "person.crop.circle.fill"
+        case .support: "externaldrive.fill"
+        case .trash: "trash.fill"
         case .other: "doc.on.doc.fill"
         case .unknown: "questionmark.circle"
         }
@@ -63,6 +67,7 @@ struct DiskMeter: View {
 
 struct DiskSpaceTable: View {
     let disk: DiskBreakdown
+    @ObservedObject var survey: DiskSurvey
     let compact: Bool
     let rows: [CleanupRow]
     let unchecked: Set<String>
@@ -73,6 +78,7 @@ struct DiskSpaceTable: View {
     @State private var query = ""
     @State private var filtering: SpaceKind?
     @State private var limit = 10
+    @State private var showingCoverage = false
 
     var body: some View {
         let attributed = Dictionary(grouping: rows.filter { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }) {
@@ -80,6 +86,9 @@ struct DiskSpaceTable: View {
         }
         ScrollView {
             LazyVStack(spacing: 0) {
+                if !expanded.contains(.unknown) && (disk.groups[.unknown, default: 0] > 0 || !survey.avoided.isEmpty || survey.includesPersonal) {
+                    coverage.padding(.bottom, 12)
+                }
                 if map { tiles.frame(height: 225).padding(.bottom, 16) }
                 HStack {
                     Text("Category")
@@ -108,10 +117,59 @@ struct DiskSpaceTable: View {
         }
     }
 
+    private var coverage: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button { showingCoverage.toggle() } label: {
+                    Label("Scan coverage", systemImage: showingCoverage ? "chevron.down" : "chevron.right")
+                }.buttonStyle(.plain)
+                Spacer()
+                Text(space(disk.groups[.unknown, default: 0]) + " unclassified").monospacedDigit()
+            }.font(.callout.weight(.medium))
+            if !survey.avoided.isEmpty {
+                Text("Skipped " + survey.avoided.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") + ". macOS may ask for access.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Include personal folders") { survey.setPersonalMeasurement(true) }
+                    .help("Include these folders in disk measurements. macOS may ask for permission. Cleanup rules stay the same.")
+            }
+            if showingCoverage {
+                let scan = disk.footprint
+                let volumes = disk.volumes.reduce(Int64.zero) { $0 + $1.bytes }
+                Text("Measured files · " + space(disk.fileBytes) + "   Other volumes · " + space(volumes))
+                if disk.poolAdjustment != 0 {
+                    Text("APFS pool adjustment · " + (disk.poolAdjustment < 0 ? "−" : "+") + space(abs(disk.poolAdjustment)))
+                        .help("The difference between container usage and the sum of volume allocations. Already included in disk usage.")
+                }
+                Text("\(scan.files.formatted()) files measured · \(scan.unreadableCount.formatted()) folders unreadable · \(scan.excludedCount) excluded · \(scan.sensitiveCount.formatted()) sensitive entries skipped · \(scan.mountCount) other mounts")
+                if !scan.unreadable.isEmpty {
+                    Text("Examples of folders the scan couldn’t read").fontWeight(.medium)
+                    ForEach(scan.unreadable.sorted { $0.count < $1.count }.prefix(6), id: \.self) { path in
+                        Text(DiskBreakdown.displayPath(path)).lineLimit(1).truncationMode(.middle).help(path)
+                    }
+                }
+                Text(SpaceKind.unknown.explanation)
+                if survey.includesPersonal {
+                    Button("Stop including personal folders when access is limited") { survey.setPersonalMeasurement(false) }
+                }
+                if scan.unreadableCount > 0 || !survey.avoided.isEmpty {
+                    Button("Open Full Disk Access settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }.buttonStyle(.link)
+                }
+            }
+        }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .padding(12).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+    }
+
     private func toggle(_ kind: SpaceKind) {
         query = ""
         limit = 10
-        if expanded.contains(kind) { expanded.remove(kind) } else { expanded.insert(kind) }
+        if expanded.contains(kind) { expanded.remove(kind) } else {
+            expanded.insert(kind)
+            if kind == .unknown { showingCoverage = true }
+        }
     }
 
     private func line(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
@@ -149,7 +207,11 @@ struct DiskSpaceTable: View {
     @ViewBuilder private func detail(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
         let locations = disk.locations[kind] ?? []
         VStack(alignment: .leading, spacing: 9) {
-            Text(kind.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if kind == .unknown {
+                coverage
+            } else {
+                Text(kind.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if kind == .system || kind == .other {
                 ForEach(disk.volumes.filter { DiskBreakdown.isSystem($0) == (kind == .system) }, id: \.device) { volume in
                     HStack { Text(volume.name); Spacer(); Text(space(volume.bytes)).monospacedDigit() }

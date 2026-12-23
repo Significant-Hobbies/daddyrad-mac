@@ -28,6 +28,9 @@ struct DiskBreakdownTests {
         let projects = try #require(disk.groups[.projects])
         #expect(scan.files == 7)
         #expect(scan.skipped == 3)
+        #expect(scan.sensitiveCount == 2 && scan.excludedCount == 1)
+        #expect(scan.unreadable.isEmpty && scan.unreadableCount == 0)
+        #expect(disk.fileBytes == projects)
         #expect(scan.buckets.values.reduce(0,+) == projects)
         #expect(disk.groups[.unknown] == 500_000 - projects)
         #expect(disk.groups[.source] == disk.groups[.history])
@@ -84,6 +87,13 @@ struct DiskBreakdownTests {
         var scan = DiskFootprint()
         scan.buckets = [build: 100, cache: 10, source: 20]
         let disk = DiskBreakdown(scan, capacity: try #require(StartupCapacity(total: 140, available: 20)))
+        let library = root + "/Users/example/Library"
+        let containers = kind(library + "/Group Containers", base, .none)
+        let app = kind(containers.path + "/Demo", containers, .none)
+        #expect(app.kind == SpaceKind.support.rawValue && app.path != containers.path)
+        #expect(kind(app.path + "/Storage", app, .none) == app)
+        let trash = kind(root + "/Users/example/.Trash", base, .none)
+        #expect(kind(trash.path + "/node_modules", trash, .none).kind == SpaceKind.trash.rawValue)
         let tmp = kind(root + "/private/tmp", base, .none)
         #expect(kind(tmp.path + "/task", tmp, .linked).kind == SpaceKind.workspaces.rawValue)
         #expect(kind(tmp.path + "/project", tmp, .repository).kind == SpaceKind.source.rawValue)

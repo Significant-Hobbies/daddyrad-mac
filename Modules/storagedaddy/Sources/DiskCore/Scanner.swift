@@ -1050,7 +1050,12 @@ package struct DiskFootprint: Sendable {
 
     package var buckets: [Bucket: Int64] = [:]
     package var sizes: [UInt64: Int64] = [:]
-    package var skipped = 0
+    package var skipped: Int { excludedCount + sensitiveCount + mountCount + unreadableCount }
+    package var excludedCount = 0
+    package var sensitiveCount = 0
+    package var mountCount = 0
+    package var unreadableCount = 0
+    package var unreadable: [String] = []
     package var files = 0
     package init() {}
 
@@ -1124,7 +1129,11 @@ package struct DiskFootprint: Sendable {
             guard let entries = try? next.result.get() else {
                 if id == 0 { throw CocoaError(.fileReadNoPermission) }
                 folders[id].partial = true
-                result.skipped += 1
+                result.unreadableCount += 1
+                // Prefer shallow examples. Never retain excluded or sensitive names.
+                if result.unreadable.count < 64 || (result.unreadable.count < 256 && path.split(separator: "/").count <= 7) {
+                    result.unreadable.append(path)
+                }
                 continue
             }
             let marker = entries.first {
@@ -1135,10 +1144,16 @@ package struct DiskFootprint: Sendable {
             var children: [ScanDirectory] = []
             var bytes: Int64 = 0
             for item in entries {
-                guard !item.isMountPoint, item.device == expected.device, !isSensitiveComponent(item.name),
-                      !blockedNames.contains(item.name) || !blocked(childPath(path, item.name), by: policy) else {
+                let skipped = result.skipped
+                if item.isMountPoint || item.device != expected.device {
+                    result.mountCount += 1
+                } else if isSensitiveComponent(item.name) {
+                    result.sensitiveCount += 1
+                } else if blockedNames.contains(item.name) && blocked(childPath(path, item.name), by: policy) {
+                    result.excludedCount += 1
+                }
+                if skipped != result.skipped {
                     folders[id].partial = true
-                    result.skipped += 1
                     continue
                 }
                 if item.isSymlink { continue }

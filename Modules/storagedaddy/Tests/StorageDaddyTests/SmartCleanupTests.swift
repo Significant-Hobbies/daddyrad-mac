@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import DiskCore
 import Testing
@@ -15,6 +16,9 @@ struct SmartCleanupTests {
         let smart = SmartCleanup(model: model, home: home)
         smart.enter()
         await model.waitForCurrentStorageOperation()
+        var notifications: [Bool] = []
+        let observation = smart.$needsExclusionRefresh.removeDuplicates().sink { notifications.append($0) }
+        defer { observation.cancel() }
         let first = model.culpritScanRunID
         model.holdCleanupReview()
         smart.reviewing = true
@@ -26,6 +30,7 @@ struct SmartCleanupTests {
         #expect(model.culpritScanRunID == first && smart.needsExclusionRefresh)
         smart.endReview()
         #expect(model.culpritScanRunID != first && !smart.needsExclusionRefresh)
+        #expect(notifications == [false, true, false])
         await model.waitForCurrentStorageOperation()
         model.cancelCulpritInventory()
     }

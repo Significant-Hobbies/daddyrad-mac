@@ -110,7 +110,7 @@ private extension CleanupSummary.Category {
                         }.font(.callout).foregroundStyle(.secondary)
                     }
                     if let disk = survey.result {
-                        DiskSpaceTable(disk: disk, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map") { path in
+                        DiskSpaceTable(disk: disk, survey: survey, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map") { path in
                             survey.folder = path
                             openFolder()
                         } review: { title, rows in

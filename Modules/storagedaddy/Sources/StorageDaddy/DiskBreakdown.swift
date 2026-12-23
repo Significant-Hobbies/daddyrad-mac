@@ -9,6 +9,8 @@ enum SpaceKind: String, CaseIterable, Sendable {
     case tools = "Developer tools & environments"
     case projects = "Projects"
     case personal = "Personal files"
+    case support = "App data & containers"
+    case trash = "Trash"
     case other = "Other files"
     case unknown = "Unclassified space"
     case dependencies = "Node modules"
@@ -34,8 +36,10 @@ enum SpaceKind: String, CaseIterable, Sendable {
         case .tools: "Developer tools, SDKs, simulators and agent data. Some contain working environments."
         case .projects: "Code, workspaces, installed libraries and generated output. Expand to see where the space goes."
         case .personal: "Documents, media and downloads. Keep unless you recognize the files."
-        case .other: "Measured files outside the recognized groups, including application support data."
-        case .unknown: "Used space outside the measured files, including protected folders and filesystem overhead. This is an estimate."
+        case .support: "Local app databases, browser profiles and sandboxed app files. These can contain your work."
+        case .trash: "Deleted files still stored on this Mac. Review them in Finder."
+        case .other: "Measured files outside the recognized groups. Expand to see their locations."
+        case .unknown: "The gap between disk usage and measured allocations. Unreadable folders, APFS metadata and snapshots can contribute. This is not a deletion estimate."
         case .dependencies: "JavaScript libraries installed for projects. Check for local edits before reinstalling."
         case .workspaces: "Working copies, including Git worktrees. Review changes before removing a checkout."
         case .builds: "Compiled output and project-local caches. Removing them can slow the next build."
@@ -57,10 +61,14 @@ struct DiskBreakdown: Sendable {
     let groups: [SpaceKind: Int64]
     let locations: [SpaceKind: [(path: String, bytes: Int64)]]
     let overlap: Int64
+    let fileBytes: Int64
+    let poolAdjustment: Int64
     let measured = Date()
 
-    init(_ scan: DiskFootprint, capacity: StartupCapacity, volumes: [StartupAPFSAccounting.Volume] = []) {
+    init(_ scan: DiskFootprint, capacity: StartupCapacity, volumes: [StartupAPFSAccounting.Volume] = [], poolAdjustment: Int64 = 0) {
         footprint = scan
+        self.poolAdjustment = poolAdjustment
+        fileBytes = scan.buckets.values.reduce(0,+)
         owners = Dictionary(scan.buckets.keys.map { ($0.path, SpaceKind(rawValue: $0.kind) ?? .other) }, uniquingKeysWith: { a, _ in a })
         total = capacity.total
         free = capacity.available
@@ -96,13 +104,14 @@ struct DiskBreakdown: Sendable {
     static func classify(_ raw: String, _ inherited: Bucket, _ repo: DiskFootprint.RepositoryMarker) -> Bucket {
         let kind = SpaceKind(rawValue: inherited.kind) ?? .other
         switch kind {
-        case .apps, .dependencies, .builds, .history, .ai: return inherited
+        case .apps, .dependencies, .builds, .history, .ai, .trash: return inherited
         default: break
         }
         let path = displayPath(raw)
         func group(_ k: SpaceKind) -> Bucket { Bucket(k.rawValue, raw) }
         let name = String(path[path.index(after: path.lastIndex(of: "/")!)...])
         if path == "/" { return group(.other) }
+        if name == ".Trash" && path.hasPrefix("/Users/") && path.split(separator: "/").count == 3 { return group(.trash) }
         if path == "/Applications" || path.hasSuffix("/Applications") && path.hasPrefix("/Users/") && path.split(separator: "/").count == 3 { return group(.apps) }
         if path.hasSuffix("/.fleet/task-evidence") || path.hasSuffix("/Agent Workspaces.noindex/evidence") { return group(.ai) }
         if repo == .linked { return group(.workspaces) }
@@ -120,6 +129,13 @@ struct DiskBreakdown: Sendable {
         if path.hasSuffix("/Library/Developer") || path == "/opt/homebrew" || path == "/usr/local" ||
             [".codex", ".claude", ".fleet", ".cargo", ".rustup", ".gradle", ".nvm", ".lume", "Agent Workspaces.noindex"].contains(name) { return group(.tools) }
         if kind == .tools { return inherited }
+        if path.hasSuffix("/Library/Application Support") || path.hasSuffix("/Library/Containers") ||
+           path.hasSuffix("/Library/Group Containers") { return group(.support) }
+        if kind == .support {
+            return inherited.path.hasSuffix("/Library/Application Support") ||
+                inherited.path.hasSuffix("/Library/Containers") ||
+                inherited.path.hasSuffix("/Library/Group Containers") ? group(.support) : inherited
+        }
         if ["Projects", "Code", "repos", "src", "Developer"].contains(name) && path.hasPrefix("/Users/") { return group(.source) }
         if kind == .personal { return inherited }
         if ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Movies"].contains(name) && path.hasPrefix("/Users/") { return group(.personal) }
@@ -156,6 +172,14 @@ struct DiskBreakdown: Sendable {
     @Published var avoided = [String]()
     @Published private(set) var exclusions: [String]?
     private let currentPaths: () -> [String]
+    private var access: FullDiskAccessStatus?
+    @Published private(set) var includesPersonal = UserDefaults.standard.bool(forKey: "measurePersonalFolders")
+
+    func setPersonalMeasurement(_ enabled: Bool) {
+        includesPersonal = enabled
+        UserDefaults.standard.set(enabled, forKey: "measurePersonalFolders")
+        load(currentPaths(), force: true)
+    }
 
     init(currentPaths: @escaping () -> [String]) {
         self.currentPaths = currentPaths
@@ -165,8 +189,10 @@ struct DiskBreakdown: Sendable {
     private var run = UUID()
 
     func invalidateIfNeeded(_ paths: [String]) {
-        let avoid = AutomaticScanPrivacy.promptAvoidancePaths(accessStatus: FullDiskAccessProbe.status())
-        guard paths != exclusions || avoid != avoided else { return }
+        let status = FullDiskAccessProbe.status()
+        let avoid = includesPersonal ? [] : AutomaticScanPrivacy.promptAvoidancePaths(accessStatus: status)
+        guard paths != exclusions || avoid != avoided || status != access else { return }
+        access = status
         stop()
         result = nil
         error = nil
@@ -195,7 +221,7 @@ struct DiskBreakdown: Sendable {
                 guard let volume = SystemInventory.startupVolume() else { throw CocoaError(.fileReadUnknown) }
                 let pool = StartupAPFSAccounting.collect(startup: volume)
                 guard let disk = StartupCapacity(volumes: [volume], accounting: pool) else { throw CocoaError(.fileReadUnknown) }
-                let measured = DiskBreakdown(scan, capacity: disk, volumes: pool?.otherVolumes ?? [])
+                let measured = DiskBreakdown(scan, capacity: disk, volumes: pool?.otherVolumes ?? [], poolAdjustment: pool?.poolAdjustment ?? 0)
                 await self?.finish(id, measured, nil)
             } catch { await self?.finish(id, nil, error.localizedDescription) }
         }
