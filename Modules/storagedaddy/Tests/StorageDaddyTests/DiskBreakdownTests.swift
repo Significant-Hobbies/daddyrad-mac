@@ -30,7 +30,7 @@ struct DiskBreakdownTests {
         #expect(scan.skipped == 3)
         #expect(scan.sensitiveCount == 2 && scan.excludedCount == 1)
         #expect(scan.unreadable.isEmpty && scan.unreadableCount == 0)
-        #expect(disk.fileBytes == projects)
+        #expect(disk.fileBytes == projects && disk.poolAdjustment == nil)
         #expect(scan.buckets.values.reduce(0,+) == projects)
         #expect(disk.groups[.unknown] == 500_000 - projects)
         #expect(disk.groups[.source] == disk.groups[.history])
@@ -72,7 +72,11 @@ struct DiskBreakdownTests {
         survey.invalidateIfNeeded([])
         survey.folder = DiskBreakdown.root + "/private/tmp"
         survey.result = DiskBreakdown(DiskFootprint(), capacity: try #require(StartupCapacity(total: 100, available: 30)))
+        let policy = survey.policyID
         survey.invalidateIfNeeded(["/private/tmp"])
+        #expect(policy != survey.policyID)
+        survey.avoided = ["/private/tmp/Desktop", "/private/Downloads"]
+        #expect(survey.optionalFolders == ["/private/Downloads"])
         #expect(survey.result == nil)
         #expect(survey.folder == DiskBreakdown.root)
     }

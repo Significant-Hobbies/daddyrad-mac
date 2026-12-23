@@ -62,10 +62,10 @@ struct DiskBreakdown: Sendable {
     let locations: [SpaceKind: [(path: String, bytes: Int64)]]
     let overlap: Int64
     let fileBytes: Int64
-    let poolAdjustment: Int64
+    let poolAdjustment: Int64?
     let measured = Date()
 
-    init(_ scan: DiskFootprint, capacity: StartupCapacity, volumes: [StartupAPFSAccounting.Volume] = [], poolAdjustment: Int64 = 0) {
+    init(_ scan: DiskFootprint, capacity: StartupCapacity, volumes: [StartupAPFSAccounting.Volume] = [], poolAdjustment: Int64? = nil) {
         footprint = scan
         self.poolAdjustment = poolAdjustment
         fileBytes = scan.buckets.values.reduce(0,+)
@@ -172,7 +172,16 @@ struct DiskBreakdown: Sendable {
     @Published var avoided = [String]()
     @Published private(set) var exclusions: [String]?
     private let currentPaths: () -> [String]
+    @Published private(set) var policyID = UUID()
     private var access: FullDiskAccessStatus?
+
+    var optionalFolders: [String] {
+        let paths = exclusions ?? []
+        let policy = FolderExclusions(paths: paths)
+        return avoided.filter { folder in
+            !policy.contains(folder) && !paths.contains { folder == $0 || folder.hasPrefix($0 + "/") }
+        }
+    }
     @Published private(set) var includesPersonal = UserDefaults.standard.bool(forKey: "measurePersonalFolders")
 
     func setPersonalMeasurement(_ enabled: Bool) {
@@ -193,6 +202,7 @@ struct DiskBreakdown: Sendable {
         let avoid = includesPersonal ? [] : AutomaticScanPrivacy.promptAvoidancePaths(accessStatus: status)
         guard paths != exclusions || avoid != avoided || status != access else { return }
         access = status
+        policyID = UUID()
         stop()
         result = nil
         error = nil
@@ -221,7 +231,7 @@ struct DiskBreakdown: Sendable {
                 guard let volume = SystemInventory.startupVolume() else { throw CocoaError(.fileReadUnknown) }
                 let pool = StartupAPFSAccounting.collect(startup: volume)
                 guard let disk = StartupCapacity(volumes: [volume], accounting: pool) else { throw CocoaError(.fileReadUnknown) }
-                let measured = DiskBreakdown(scan, capacity: disk, volumes: pool?.otherVolumes ?? [], poolAdjustment: pool?.poolAdjustment ?? 0)
+                let measured = DiskBreakdown(scan, capacity: disk, volumes: pool?.otherVolumes ?? [], poolAdjustment: pool?.poolAdjustment)
                 await self?.finish(id, measured, nil)
             } catch { await self?.finish(id, nil, error.localizedDescription) }
         }

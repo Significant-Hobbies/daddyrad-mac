@@ -144,7 +144,7 @@ struct DiskBrowser: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshPolicy() }
         .onChange(of: model.excludedFolders) { _, _ in refreshPolicy() }
-        .onChange(of: (survey.exclusions ?? []) + survey.avoided) { _, _ in
+        .onChange(of: survey.policyID) { _, _ in
             chosen = nil
             selected = nil
             entries = []

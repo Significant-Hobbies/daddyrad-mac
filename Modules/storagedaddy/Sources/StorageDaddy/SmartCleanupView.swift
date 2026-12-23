@@ -120,8 +120,10 @@ private extension CleanupSummary.Category {
                             review = Review(title: title, rows: rows, plan: smart.rowPlanID, combined: false)
                         }
                     } else if summary.categories.isEmpty {
+                        if survey.includesPersonal { stopPersonalMeasurement }
                         Spacer()
                     } else {
+                        if survey.includesPersonal { stopPersonalMeasurement }
                         Text("Cleanup candidates so far").foregroundStyle(.secondary)
                         candidateList
                     }
@@ -169,6 +171,11 @@ private extension CleanupSummary.Category {
                 show(nil)
             }.id(snapshot.id)
         }
+    }
+
+    private var stopPersonalMeasurement: some View {
+        Button("Stop including personal folders when access is limited") { survey.setPersonalMeasurement(false) }
+            .buttonStyle(.link).font(.caption)
     }
 
     private func capacity(compact: Bool) -> some View {

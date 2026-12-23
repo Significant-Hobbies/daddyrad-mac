@@ -86,7 +86,7 @@ struct DiskSpaceTable: View {
         }
         ScrollView {
             LazyVStack(spacing: 0) {
-                if !expanded.contains(.unknown) && (disk.groups[.unknown, default: 0] > 0 || !survey.avoided.isEmpty || survey.includesPersonal) {
+                if !expanded.contains(.unknown) || disk.groups[.unknown, default: 0] == 0 {
                     coverage.padding(.bottom, 12)
                 }
                 if map { tiles.frame(height: 225).padding(.bottom, 16) }
@@ -126,8 +126,9 @@ struct DiskSpaceTable: View {
                 Spacer()
                 Text(space(disk.groups[.unknown, default: 0]) + " unclassified").monospacedDigit()
             }.font(.callout.weight(.medium))
-            if !survey.avoided.isEmpty {
-                Text("Skipped " + survey.avoided.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") + ". macOS may ask for access.")
+            let optional = survey.optionalFolders
+            if !optional.isEmpty {
+                Text("Skipped " + optional.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") + ". macOS may ask for access.")
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Include personal folders") { survey.setPersonalMeasurement(true) }
                     .help("Include these folders in disk measurements. macOS may ask for permission. Cleanup rules stay the same.")
@@ -135,9 +136,9 @@ struct DiskSpaceTable: View {
             if showingCoverage {
                 let scan = disk.footprint
                 let volumes = disk.volumes.reduce(Int64.zero) { $0 + $1.bytes }
-                Text("Measured files · " + space(disk.fileBytes) + "   Other volumes · " + space(volumes))
-                if disk.poolAdjustment != 0 {
-                    Text("APFS pool adjustment · " + (disk.poolAdjustment < 0 ? "−" : "+") + space(abs(disk.poolAdjustment)))
+                Text("Measured files · " + space(disk.fileBytes) + "   Other volumes · " + (disk.poolAdjustment == nil ? "Unavailable" : space(volumes)))
+                if let adjustment = disk.poolAdjustment, adjustment != 0 {
+                    Text("APFS pool adjustment · " + (adjustment < 0 ? "−" : "+") + space(abs(adjustment)))
                         .help("The difference between container usage and the sum of volume allocations. Already included in disk usage.")
                 }
                 Text("\(scan.files.formatted()) files measured · \(scan.unreadableCount.formatted()) folders unreadable · \(scan.excludedCount) excluded · \(scan.sensitiveCount.formatted()) sensitive entries skipped · \(scan.mountCount) other mounts")
@@ -151,7 +152,7 @@ struct DiskSpaceTable: View {
                 if survey.includesPersonal {
                     Button("Stop including personal folders when access is limited") { survey.setPersonalMeasurement(false) }
                 }
-                if scan.unreadableCount > 0 || !survey.avoided.isEmpty {
+                if scan.unreadableCount > 0 || !optional.isEmpty {
                     Button("Open Full Disk Access settings") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
                             NSWorkspace.shared.open(url)
