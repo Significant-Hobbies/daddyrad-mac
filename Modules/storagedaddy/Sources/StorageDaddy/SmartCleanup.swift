@@ -57,6 +57,7 @@ struct CleanupSummary: Codable, Sendable {
     @Published var reviewing = false
     @Published private(set) var maintaining = false
     private var observers = Set<AnyCancellable>()
+    private var started = false
     private var lastScan = Date.distantPast
     private var enabled: Bool { UserDefaults.standard.bool(forKey: "smartCleanupIdleCaches") }
     private var target: Int {
@@ -67,6 +68,8 @@ struct CleanupSummary: Codable, Sendable {
     init(model: ExplorerModel) { self.model = model }
 
     func start() {
+        guard !started else { return }
+        started = true
         let url = CleanupSummary.location
         if url.resolvingSymlinksInPath().path == url.path, let data = try? Data(contentsOf: url),
            let stored = try? JSONDecoder().decode(CleanupSummary.self, from: data), stored.version == 1 {
@@ -191,6 +194,8 @@ struct CleanupSummary: Codable, Sendable {
     }
 
     private func persist() {
+        // Only the session that loaded the saved receipts may replace them.
+        guard started else { return }
         do { try summary.save() }
         catch { notice = "Couldn’t update the local cleanup summary." }
     }

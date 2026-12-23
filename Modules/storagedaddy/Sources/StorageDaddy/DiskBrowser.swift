@@ -41,8 +41,12 @@ struct DiskBrowser: View {
     }
 
     var body: some View {
+        GeometryReader { bounds in content(compact: bounds.size.width < 620) }
+    }
+
+    private func content(compact: Bool) -> some View {
         let items = contents
-        VStack(alignment: .leading, spacing: 15) {
+        return VStack(alignment: .leading, spacing: 15) {
             HStack {
                 Text("Disk Explorer").font(.largeTitle.bold())
                 Spacer()
@@ -83,7 +87,7 @@ struct DiskBrowser: View {
                 HStack {
                     Text("Name")
                     Spacer()
-                    Text("Modified").frame(width: 126, alignment: .trailing)
+                    if !compact { Text("Modified").frame(width: 126, alignment: .trailing) }
                     Text("On disk").frame(width: 108, alignment: .trailing)
                 }.font(.caption).foregroundStyle(.secondary).padding(.trailing, 36)
                 ScrollView {
@@ -96,9 +100,9 @@ struct DiskBrowser: View {
                                             .foregroundStyle(entry.directory ? Color.blue : .secondary).frame(width: 24)
                                         Text(entry.name).lineLimit(1).truncationMode(.middle)
                                         Spacer()
-                                        Text(entry.modified, format: .dateTime.day().month().year()).foregroundStyle(.secondary)
+                                        if !compact { Text(entry.modified, format: .dateTime.day().month().year()).foregroundStyle(.secondary) }
                                         let partial = footprint?.partial.contains(entry.inode) == true
-                                        Text(size(entry).map { (partial ? "≥ " : "") + space($0) } ?? "—")
+                                        Text(size(entry).map { partial && $0 == 0 ? "—" : (partial ? "≥ " : "") + space($0) } ?? "—")
                                             .monospacedDigit().frame(width: 108, alignment: .trailing)
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(.plain)

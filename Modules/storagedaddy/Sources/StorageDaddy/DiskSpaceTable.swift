@@ -63,6 +63,7 @@ struct DiskMeter: View {
 
 struct DiskSpaceTable: View {
     let disk: DiskBreakdown
+    let compact: Bool
     let rows: [CleanupRow]
     let unchecked: Set<String>
     let map: Bool
@@ -83,8 +84,8 @@ struct DiskSpaceTable: View {
                 HStack {
                     Text("Category")
                     Spacer()
-                    Text("Occupied").frame(width: 96, alignment: .trailing)
-                    Text("Selected").frame(width: 118, alignment: .trailing)
+                    Text("Occupied").frame(width: compact ? 72 : 96, alignment: .trailing)
+                    Text("Selected").frame(width: compact ? 68 : 118, alignment: .trailing)
                 }.font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 8)
                 ForEach(disk.ordered, id: \.self) { kind in
                     let matches = attributed.filter { $0.key?.parent == kind }.flatMap(\.value)
@@ -119,30 +120,30 @@ struct DiskSpaceTable: View {
         let fraction = Double(bytes) / Double(max(1, kind.parent == kind ? disk.total - disk.free : disk.groups[kind.parent, default: 0]))
         return HStack(spacing: 8) {
             Button { toggle(kind) } label: {
-                HStack(spacing: 11) {
+                HStack(spacing: compact ? 4 : 11) {
                     Image(systemName: expanded.contains(kind) ? "chevron.down" : "chevron.right").font(.caption.bold())
                         .foregroundStyle(.secondary).frame(width: 10)
-                    Image(systemName: kind.symbol).foregroundStyle(kind.color).frame(width: 30, height: 30)
-                        .background(kind.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                    if !compact { Image(systemName: kind.symbol).foregroundStyle(kind.color).frame(width: 30, height: 30)
+                        .background(kind.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8)) }
                     Text(kind.rawValue).font(.body.weight(.medium)).lineLimit(2)
                         .frame(minWidth: 100, idealWidth: 215, maxWidth: 215, alignment: .leading)
-                    GeometryReader { proxy in
+                    if !compact { GeometryReader { proxy in
                         Capsule().fill(.quaternary)
                         Capsule().fill(kind.color).frame(width: min(proxy.size.width, max(2, proxy.size.width * fraction)))
-                    }.frame(height: 6)
-                    Text(space(bytes)).monospacedDigit().frame(width: 96, alignment: .trailing)
+                    }.frame(height: 6) } else { Spacer(minLength: 0) }
+                    Text(space(bytes)).monospacedDigit().frame(width: compact ? 72 : 96, alignment: .trailing)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).help(kind.explanation)
             if matches.isEmpty {
-                Text("—").foregroundStyle(.tertiary).frame(width: 118, alignment: .trailing)
+                Text("—").foregroundStyle(.tertiary).frame(width: compact ? 68 : 118, alignment: .trailing)
             } else {
                 Button { review(kind.rawValue, matches) } label: {
                     Text(amount > 0 ? space(amount) : "Review")
                         .foregroundStyle(amount > 0 ? Color.mint : Color.secondary).monospacedDigit()
-                        .frame(width: 118, alignment: .trailing).contentShape(Rectangle())
+                        .frame(width: compact ? 68 : 118, alignment: .trailing).contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Review " + kind.rawValue)
             }
-        }.padding(.vertical, 10)
+        }.font(compact ? .callout : .body).padding(.vertical, compact ? 7 : 10)
     }
 
     @ViewBuilder private func detail(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {

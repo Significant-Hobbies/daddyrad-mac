@@ -58,17 +58,24 @@ private extension CleanupSummary.Category {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
+        GeometryReader { bounds in content(compact: bounds.size.width < 620) }
+    }
+
+    private func content(compact: Bool) -> some View {
+        let header = compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 16) {
+            header {
                 Text("Smart Cleanup").font(.largeTitle.bold())
-                Spacer()
+                if !compact { Spacer() }
+                HStack {
                 Picker("View", selection: $tab) {
                     ForEach(["Disk", "Map", "Review", "Activity"], id: \.self) { Text($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 292)
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 292)
                 Button("Refresh", systemImage: "arrow.clockwise") { smart.scan(force: true); survey.load(model.currentExcludedFolders, force: true) }
                     .labelStyle(.iconOnly).disabled(!model.canStartDeveloperCleanup || smart.maintaining)
+                }
             }
-            capacity
+            capacity(compact: compact)
             if let notice = smart.notice ?? model.developerCleanupError {
                 Text(notice).foregroundStyle(.secondary).lineLimit(2).help(notice)
             }
@@ -103,7 +110,7 @@ private extension CleanupSummary.Category {
                         }.font(.callout).foregroundStyle(.secondary)
                     }
                     if let disk = survey.result {
-                        DiskSpaceTable(disk: disk, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map") { path in
+                        DiskSpaceTable(disk: disk, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map") { path in
                             survey.folder = path
                             openFolder()
                         } review: { title, rows in
@@ -150,23 +157,28 @@ private extension CleanupSummary.Category {
         }
     }
 
-    private var capacity: some View {
+    private func capacity(compact: Bool) -> some View {
         let selection = smart.quickSelection
         let bytes = selection.reduce(Int64.zero) { $0 + $1.bytes }
         let snapshot = smart.rowPlanID
-        return HStack(spacing: 24) {
+        let layout = compact ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 24))
+        let info = compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        let actions = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
+        let total = survey.result?.total ?? summary.totalBytes
+        let free = survey.result?.free ?? summary.freeBytes
+        return layout {
             VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(space(max(0, summary.totalBytes - summary.freeBytes)) + " used").font(.title2.bold())
-                    Spacer()
-                    Text(space(summary.freeBytes) + " free of " + space(summary.totalBytes)).foregroundStyle(.secondary)
+                info {
+                    Text(total > 0 ? space(max(0, total - free)) + " used" : "Measuring capacity…").font(.title2.bold())
+                    if !compact { Spacer() }
+                    Text(total > 0 ? space(free) + " free of " + space(total) : "").foregroundStyle(.secondary)
                 }
                 if let disk = survey.result { DiskMeter(disk: disk) }
                 else { ProgressView(value: min(1, max(0, used))) }
                 Text("Clean now permanently deletes verified idle caches and build files. Review dependencies and worktrees separately.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            VStack(spacing: 6) {
+            actions {
                 Button(summary.scanning ? "Checking storage…" : bytes > 0 ? "Clean now · \(space(bytes))" : "Nothing ready", role: .destructive) {
                     smart.cleanNow(selection, snapshot: snapshot)
                 }
