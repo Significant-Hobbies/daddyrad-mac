@@ -62,6 +62,13 @@ import Testing
     #expect(session.model.excludedFolders.contains("/fixture/protected"))
     session.model.busy = false
     #expect(session.model.excludedFolders == ["/fixture/later"])
+    session.smart.reviewing = true
+    source.set(["/fixture/protected", "/fixture/new-exclusion"], forKey: "excludedFolders")
+    session.model.refreshExcludedFolders()
+    session.smart.resumeAfterExclusionChange()
+    #expect(session.smart.needsExclusionRefresh)
+    #expect(!session.model.busy)
+    session.smart.reviewing = false
     #expect(!session.model.agentAccess.enabled)
     #expect(!session.model.agentAccess.listening)
     #expect(!session.model.busy)

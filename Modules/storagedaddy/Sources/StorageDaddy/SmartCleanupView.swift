@@ -140,8 +140,15 @@ private extension CleanupSummary.Category {
             model.refreshExcludedFolders()
             survey.load(model.currentExcludedFolders)
         }
-        .onChange(of: model.excludedFolders) { _, paths in smart.scan(); survey.load(paths) }
+        .onChange(of: model.excludedFolders) { _, paths in
+            survey.load(paths)
+            smart.resumeAfterExclusionChange()
+        }
+        .onChange(of: smart.maintaining) { _, active in
+            if !active { smart.resumeAfterExclusionChange() }
+        }
         .onChange(of: model.busy) { _, busy in
+            if !busy { smart.resumeAfterExclusionChange() }
             if !busy && model.developerCleanupOutcome != nil && !smart.maintaining && !smart.reviewing {
                 smart.scan(force: true, keepNotice: true)
                 survey.load(model.currentExcludedFolders, force: true)
@@ -153,7 +160,11 @@ private extension CleanupSummary.Category {
                 if !smart.reviewing && !model.measuringCulpritInventory { smart.scan(); survey.load(model.currentExcludedFolders) }
             }
         }
-        .sheet(item: $review, onDismiss: { model.releaseCleanupReview(); smart.reviewing = false }) { snapshot in
+        .sheet(item: $review, onDismiss: {
+            model.releaseCleanupReview()
+            smart.reviewing = false
+            smart.resumeAfterExclusionChange()
+        }) { snapshot in
             CleanupSheet(review: snapshot, model: model, smart: smart, details: details) {
                 model.releaseCleanupReview()
                 show(nil)

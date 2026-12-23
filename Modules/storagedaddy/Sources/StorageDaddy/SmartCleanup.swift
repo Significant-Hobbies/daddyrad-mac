@@ -59,14 +59,26 @@ struct CleanupSummary: Codable, Sendable {
     private var observers = Set<AnyCancellable>()
     private var started = false
     private var lastScan = Date.distantPast
-    private var scannedExclusions: [String]?
+    private(set) var needsExclusionRefresh = false
     private var enabled: Bool { UserDefaults.standard.bool(forKey: "smartCleanupIdleCaches") }
     private var target: Int {
         let value = UserDefaults.standard.integer(forKey: "smartCleanupTarget")
         return (50...95).contains(value) ? value : 75
     }
 
-    init(model: ExplorerModel) { self.model = model }
+    init(model: ExplorerModel) {
+        self.model = model
+        // A → B → A also clears the plan, even when the model starts its own
+        // discovery or a review temporarily prevents starting another one.
+        model.$excludedFolders.removeDuplicates().dropFirst().sink { [weak self] _ in
+            self?.needsExclusionRefresh = true
+        }.store(in: &observers)
+    }
+
+    func resumeAfterExclusionChange() {
+        guard needsExclusionRefresh, model.workspace == .cleanup else { return }
+        scan()
+    }
 
     func start() {
         guard !started else { return }
@@ -177,13 +189,14 @@ struct CleanupSummary: Codable, Sendable {
 
     func scan(force: Bool = false, keepNotice: Bool = false) {
         guard !maintaining, !reviewing, model.canStartDeveloperCleanup,
-              force || scannedExclusions != model.currentExcludedFolders || !model.isFindingStorageCulprits
+              force || needsExclusionRefresh || !model.isFindingStorageCulprits
                 || Date().timeIntervalSince(lastScan) > 900 else { return }
         if !summary.categories.isEmpty && !summary.scanning { previous = summary.categories }
         lastScan = .now
         if !keepNotice { notice = nil }
         model.refreshExcludedFolders()
-        scannedExclusions = model.excludedFolders
+        guard model.canStartDeveloperCleanup else { return }
+        needsExclusionRefresh = false
         model.openSpaceTarget(nil)
         summary.scanning = true
         rows = []
