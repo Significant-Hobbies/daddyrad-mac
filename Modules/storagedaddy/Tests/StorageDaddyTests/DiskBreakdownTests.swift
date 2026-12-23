@@ -81,6 +81,27 @@ struct DiskBreakdownTests {
         #expect(survey.folder == DiskBreakdown.root)
     }
 
+    @Test func missingSpaceStaysSeparateFromDeniedCountsAndAPFS() throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let group = home + "/Library/Group Containers"
+        let privateFolder = group + "/com.example.Private"
+        let area = DiskFootprint.area(privateFolder, home: home)
+        #expect(area == "~/Library/Group Containers")
+        #expect(DiskFootprint.area(DiskBreakdown.root + privateFolder, home: home) == area)
+        #expect(DiskFootprint.area(home + "2/Library/Mail", home: home) == "Other users & shared files")
+        var scan = DiskFootprint()
+        scan.buckets = [.init(SpaceKind.support.rawValue, DiskBreakdown.root + group + "/Demo"): 320]
+        scan.deniedByArea = [area: 3, "/private/var": 8]
+        scan.unreadableCount = 12
+        let capacity = try #require(StartupCapacity(total: 1000, available: 200))
+        let disk = DiskBreakdown(scan, capacity: capacity, poolAdjustment: 10, snapshotCount: 0)
+        #expect(disk.dataVolumeBytes == 790)
+        #expect(disk.groups[.unknown] == 470 && disk.groups[.system] == 10)
+        #expect(disk.areaBytes[area] == 320)
+        #expect(disk.deniedAreas == ["/private/var", area] && scan.accessDenied == 11)
+        #expect(disk.snapshotCount == 0)
+    }
+
     @Test func projectCacheDoesNotInflateSharedCaches() throws {
         let root = DiskBreakdown.root
         let kind = DiskBreakdown.classify

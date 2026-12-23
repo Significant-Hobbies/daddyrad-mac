@@ -16,6 +16,16 @@ final class StartupAPFSAccountingTests: XCTestCase {
         XCTAssertTrue(value.otherVolumes.contains { $0.roles.contains("System") })
     }
 
+    func testSnapshotCountKeepsFailedInventoryDistinctFromZero() throws {
+        func plist(_ value: Any) throws -> Data {
+            try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
+        }
+        XCTAssertNil(StartupAPFSAccounting.snapshotCount(Data()))
+        XCTAssertNil(StartupAPFSAccounting.snapshotCount(try plist(["Error": "unavailable"])))
+        XCTAssertEqual(StartupAPFSAccounting.snapshotCount(try plist(["Snapshots": []])), 0)
+        XCTAssertEqual(StartupAPFSAccounting.snapshotCount(try plist(["Snapshots": [["Name": "one"]]])), 1)
+    }
+
     private func member(_ device: String, _ name: String, _ bytes: Int64, _ role: String) -> [String: Any] {
         ["DeviceIdentifier": device, "Name": name, "CapacityInUse": bytes, "Roles": [role]]
     }

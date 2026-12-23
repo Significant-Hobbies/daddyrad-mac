@@ -25,9 +25,26 @@ public struct StartupAPFSAccounting: Sendable {
         guard startup.isStartupData, startup.fsType == "apfs",
               let container = startup.apfsContainer,
               container.range(of: "^disk[0-9]+$", options: .regularExpression) != nil else { return nil }
+        guard let data = diskutil(["apfs", "list", "-plist", container]) else { return nil }
+        return parse(data, container: container, dataDevice: startup.bsdName)
+    }
+
+    package func dataSnapshotCount() -> Int? {
+        guard dataDevice.range(of: "^disk[0-9]+s[0-9]+$", options: .regularExpression) != nil,
+              let data = Self.diskutil(["apfs", "listSnapshots", dataDevice, "-plist"]) else { return nil }
+        return Self.snapshotCount(data)
+    }
+
+    static func snapshotCount(_ data: Data) -> Int? {
+        guard let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let snapshots = root["Snapshots"] as? [[String: Any]] else { return nil }
+        return snapshots.count
+    }
+
+    private static func diskutil(_ arguments: [String]) -> Data? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
-        process.arguments = ["apfs", "list", "-plist", container]
+        process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let output = Pipe()
@@ -39,7 +56,7 @@ public struct StartupAPFSAccounting: Sendable {
         process.waitUntilExit()
         deadline.cancel()
         guard process.terminationStatus == 0, data.count <= 1_048_576 else { return nil }
-        return parse(data, container: container, dataDevice: startup.bsdName)
+        return data
     }
 
     static func parse(_ data: Data, container: String, dataDevice: String) -> Self? {

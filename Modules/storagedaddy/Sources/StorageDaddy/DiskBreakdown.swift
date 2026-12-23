@@ -30,7 +30,7 @@ enum SpaceKind: String, CaseIterable, Sendable {
 
     var explanation: String {
         switch self {
-        case .system: "macOS, recovery, virtual memory and other system volumes. Managed by macOS."
+        case .system: "macOS, recovery, virtual memory, other system volumes and any positive APFS pool adjustment."
         case .apps: "Installed application bundles. App support files live outside these bundles."
         case .caches: "Downloads, temporary data and shared caches. Only verified idle items are selected."
         case .tools: "Developer tools, SDKs, simulators and agent data. Some contain working environments."
@@ -63,11 +63,26 @@ struct DiskBreakdown: Sendable {
     let overlap: Int64
     let fileBytes: Int64
     let poolAdjustment: Int64?
+    let snapshotCount: Int?
+    let areaBytes: [String: Int64]
+    var dataVolumeBytes: Int64? {
+        guard let poolAdjustment else { return nil }
+        return total - free - volumes.reduce(Int64.zero) { $0 + $1.bytes } - poolAdjustment
+    }
+    var deniedAreas: [String] {
+        footprint.deniedByArea.keys.sorted {
+            let a = footprint.deniedByArea[$0, default: 0], b = footprint.deniedByArea[$1, default: 0]
+            return a == b ? $0 < $1 : a > b
+        }
+    }
     let measured = Date()
 
-    init(_ scan: DiskFootprint, capacity: StartupCapacity, volumes: [StartupAPFSAccounting.Volume] = [], poolAdjustment: Int64? = nil) {
+    init(_ scan: DiskFootprint, capacity: StartupCapacity, volumes: [StartupAPFSAccounting.Volume] = [], poolAdjustment: Int64? = nil, snapshotCount: Int? = nil) {
         footprint = scan
         self.poolAdjustment = poolAdjustment
+        self.snapshotCount = snapshotCount
+        var areas: [String: Int64] = [:]
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
         fileBytes = scan.buckets.values.reduce(0,+)
         owners = Dictionary(scan.buckets.keys.map { ($0.path, SpaceKind(rawValue: $0.kind) ?? .other) }, uniquingKeysWith: { a, _ in a })
         total = capacity.total
@@ -77,9 +92,15 @@ struct DiskBreakdown: Sendable {
         var totals: [SpaceKind: Int64] = [:]
         for (bucket, bytes) in scan.buckets where bytes > 0 {
             let kind = SpaceKind(rawValue: bucket.kind) ?? .other
+            let area = DiskFootprint.area(bucket.path, home: home)
+            areas[area, default: 0] += bytes
             totals[kind, default: 0] += bytes
             if kind.parent != kind { totals[kind.parent, default: 0] += bytes }
             locations[kind, default: []].append((bucket.path, bytes))
+        }
+        areaBytes = areas
+        if let poolAdjustment, poolAdjustment > 0 {
+            totals[.system, default: 0] += poolAdjustment
         }
         for volume in volumes {
             let system = Self.isSystem(volume)
@@ -231,7 +252,7 @@ struct DiskBreakdown: Sendable {
                 guard let volume = SystemInventory.startupVolume() else { throw CocoaError(.fileReadUnknown) }
                 let pool = StartupAPFSAccounting.collect(startup: volume)
                 guard let disk = StartupCapacity(volumes: [volume], accounting: pool) else { throw CocoaError(.fileReadUnknown) }
-                let measured = DiskBreakdown(scan, capacity: disk, volumes: pool?.otherVolumes ?? [], poolAdjustment: pool?.poolAdjustment)
+                let measured = DiskBreakdown(scan, capacity: disk, volumes: pool?.otherVolumes ?? [], poolAdjustment: pool?.poolAdjustment, snapshotCount: pool?.dataSnapshotCount())
                 await self?.finish(id, measured, nil)
             } catch { await self?.finish(id, nil, error.localizedDescription) }
         }

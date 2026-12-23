@@ -117,6 +117,14 @@ struct DiskSpaceTable: View {
         }
     }
 
+    private func coverageLine(_ name: String, _ value: String) -> some View {
+        HStack {
+            Text(name)
+            Spacer()
+            Text(value).monospacedDigit().foregroundStyle(.primary)
+        }
+    }
+
     private var coverage: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -135,20 +143,52 @@ struct DiskSpaceTable: View {
             }
             if showingCoverage {
                 let scan = disk.footprint
-                let volumes = disk.volumes.reduce(Int64.zero) { $0 + $1.bytes }
-                Text("Measured files · " + space(disk.fileBytes) + "   Other volumes · " + (disk.poolAdjustment == nil ? "Unavailable" : space(volumes)))
-                if let adjustment = disk.poolAdjustment, adjustment != 0 {
-                    Text("APFS pool adjustment · " + (adjustment < 0 ? "−" : "+") + space(abs(adjustment)))
-                        .help("The difference between container usage and the sum of volume allocations. Already included in disk usage.")
+                if let data = disk.dataVolumeBytes {
+                    coverageLine("Data volume", space(data))
+                    coverageLine("Files measured", space(disk.fileBytes))
+                    coverageLine("Other volumes", space(disk.volumes.reduce(0) { $0 + $1.bytes }))
+                    coverageLine("Data snapshots", disk.snapshotCount.map { String($0) } ?? "Unavailable")
+                } else {
+                    coverageLine("Files measured", space(disk.fileBytes))
+                    Text("APFS volume and snapshot details unavailable.")
                 }
-                Text("\(scan.files.formatted()) files measured · \(scan.unreadableCount.formatted()) folders unreadable · \(scan.excludedCount) excluded · \(scan.sensitiveCount.formatted()) sensitive entries skipped · \(scan.mountCount) other mounts")
+                if let adjustment = disk.poolAdjustment, adjustment != 0 {
+                    coverageLine("APFS pool adjustment", (adjustment < 0 ? "−" : "+") + space(abs(adjustment)))
+                        .help("Container usage minus volume allocations. Positive adjustments are included in macOS & System.")
+                }
+                Divider()
+                Text("\(scan.files.formatted()) files measured · \(scan.excludedCount) excluded · \(scan.sensitiveCount.formatted()) sensitive entries skipped · \(scan.mountCount) other mounts")
+                if scan.accessDenied > 0 {
+                    Text("Access denied in \(scan.accessDenied.formatted()) folders").font(.callout.weight(.medium)).foregroundStyle(.primary)
+                    HStack {
+                        Text("Location")
+                        Spacer()
+                        Text("Measured").frame(width: 82, alignment: .trailing)
+                        Text("Denied").frame(width: 52, alignment: .trailing)
+                    }
+                    ForEach(disk.deniedAreas, id: \.self) { area in
+                        HStack {
+                            Text(area).lineLimit(2).truncationMode(.middle)
+                            Spacer()
+                            Text(disk.areaBytes[area].map(space) ?? "—").frame(width: 82, alignment: .trailing)
+                            Text(String(scan.deniedByArea[area, default: 0])).frame(width: 52, alignment: .trailing)
+                        }.monospacedDigit().help(area)
+                    }
+                    Text("Only readable files contribute to these sizes. macOS withheld the sizes of the denied folders.")
+                }
+                if scan.unreadableCount > scan.accessDenied {
+                    Text("\(scan.unreadableCount - scan.accessDenied) other folders changed or couldn’t be read.")
+                }
                 if !scan.unreadable.isEmpty {
-                    Text("Examples of folders the scan couldn’t read").fontWeight(.medium)
-                    ForEach(scan.unreadable.sorted { $0.count < $1.count }.prefix(6), id: \.self) { path in
-                        Text(DiskBreakdown.displayPath(path)).lineLimit(1).truncationMode(.middle).help(path)
+                    DisclosureGroup("Examples of unreadable folders") {
+                        ForEach(scan.unreadable.sorted { $0.count < $1.count }.prefix(10), id: \.self) { path in
+                            Text(DiskBreakdown.displayPath(path)).lineLimit(1).truncationMode(.middle).help(path)
+                        }
                     }
                 }
-                Text(SpaceKind.unknown.explanation)
+                Text(disk.snapshotCount == 0
+                     ? "No Data snapshots were found. Protected files and filesystem metadata can contribute to the gap. This difference cannot predict how much space cleanup will free."
+                     : SpaceKind.unknown.explanation)
                 if survey.includesPersonal {
                     Button("Stop including personal folders when access is limited") { survey.setPersonalMeasurement(false) }
                 }
@@ -212,6 +252,9 @@ struct DiskSpaceTable: View {
                 coverage
             } else {
                 Text(kind.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if kind == .system, let adjustment = disk.poolAdjustment, adjustment > 0 {
+                coverageLine("APFS pool adjustment", space(adjustment))
             }
             if kind == .system || kind == .other {
                 ForEach(disk.volumes.filter { DiskBreakdown.isSystem($0) == (kind == .system) }, id: \.device) { volume in

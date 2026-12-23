@@ -606,7 +606,7 @@ private final class DirectoryReader: @unchecked Sendable {
             backendCounters.bulkDirectories += 1
             return entries
         } catch is BulkFallback {
-            guard expected == nil else { throw CocoaError(.fileReadNoPermission) }
+            guard expected == nil else { throw POSIXError(.ENOTSUP) }
             // Only capability failures use Foundation. A malformed packed record
             // or a per-entry error remains observable as a skipped directory.
             backendCounters.bulkFallbacks += 1
@@ -637,7 +637,7 @@ private final class DirectoryReader: @unchecked Sendable {
         if let expected {
             var info = stat()
             guard fstat(descriptor, &info) == 0, UInt64(info.st_dev) == expected.device,
-                  info.st_ino == expected.inode else { throw CocoaError(.fileReadNoPermission) }
+                  info.st_ino == expected.inode else { throw POSIXError(.ESTALE) }
         }
 
         var attributes = attrlist()
@@ -1055,6 +1055,32 @@ package struct DiskFootprint: Sendable {
     package var sensitiveCount = 0
     package var mountCount = 0
     package var unreadableCount = 0
+    package var deniedByArea: [String: Int] = [:]
+    package var accessDenied: Int { deniedByArea.values.reduce(0, +) }
+
+    // Match the same areas for readable allocations and denied directories.
+    // Never persist a failed path or use a count to estimate missing bytes.
+    package static func area(_ path: String, home: String) -> String {
+        let prefix = "/System/Volumes/Data"
+        let local = path.hasPrefix(prefix + "/") ? String(path.dropFirst(prefix.count)) : path
+        let library = home + "/Library/"
+        if local == home + "/Library" { return "Other user library folders" }
+        if local.hasPrefix(library) {
+            let name = String(local.dropFirst(library.count).prefix { $0 != "/" })
+            switch name {
+            case "Group Containers", "Containers", "Daemon Containers", "Application Support", "Metadata",
+                 "Messages", "Safari", "Mail", "CloudStorage", "Mobile Documents", "Caches", "Developer":
+                return "~/Library/" + name
+            default: return "Other user library folders"
+            }
+        }
+        if local == home || local.hasPrefix(home + "/") { return "Other home folders" }
+        if local == "/Users" || local.hasPrefix("/Users/") { return "Other users & shared files" }
+        if local == "/private/var" || local.hasPrefix("/private/var/") { return "/private/var" }
+        if local == "/Library" || local.hasPrefix("/Library/") { return "/Library" }
+        if local == "/System" || local.hasPrefix("/System/") { return "/System" }
+        return "Other locations"
+    }
     package var unreadable: [String] = []
     package var files = 0
     package init() {}
@@ -1126,10 +1152,17 @@ package struct DiskFootprint: Sendable {
             let (id, path) = (next.directory.id, next.directory.path)
             let inherited = owners.removeValue(forKey: id)!
             pending -= 1
-            guard let entries = try? next.result.get() else {
+            let entries: [EntryMetadata]
+            do { entries = try next.result.get() } catch {
                 if id == 0 { throw CocoaError(.fileReadNoPermission) }
                 folders[id].partial = true
                 result.unreadableCount += 1
+                let failure = error as NSError
+                if (failure.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(failure.code)) ||
+                    (failure.domain == NSCocoaErrorDomain && failure.code == NSFileReadNoPermissionError) {
+                    let area = Self.area(path, home: FileManager.default.homeDirectoryForCurrentUser.path)
+                    result.deniedByArea[area, default: 0] += 1
+                }
                 // Prefer shallow examples. Never retain excluded or sensitive names.
                 if result.unreadable.count < 64 || (result.unreadable.count < 256 && path.split(separator: "/").count <= 7) {
                     result.unreadable.append(path)
