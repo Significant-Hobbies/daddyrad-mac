@@ -65,6 +65,9 @@ struct DiskBrowser: View {
                     Text(DiskBreakdown.displayPath(folder)).lineLimit(1).truncationMode(.middle).help(folder)
                 }
                 Spacer()
+                if chosen == nil, let disk = survey.result, disk.groups[.unknown, default: 0] > 0 {
+                    UnclassifiedButton(disk: disk, survey: survey)
+                }
                 Button("Reveal in Finder", systemImage: "folder") { reveal(folder) }.labelStyle(.iconOnly)
             }
             HStack {

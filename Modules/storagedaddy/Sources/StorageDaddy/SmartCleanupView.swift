@@ -194,7 +194,7 @@ private extension CleanupSummary.Category {
                     if !compact { Spacer() }
                     Text(total > 0 ? space(free) + " free of " + space(total) : "").foregroundStyle(.secondary)
                 }
-                if let disk = survey.result { DiskMeter(disk: disk) }
+                if let disk = survey.result { DiskMeter(survey: survey, disk: disk) }
                 else { ProgressView(value: min(1, max(0, used))) }
                 Text("Clean now permanently deletes verified idle caches and build files. Review dependencies and worktrees separately.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

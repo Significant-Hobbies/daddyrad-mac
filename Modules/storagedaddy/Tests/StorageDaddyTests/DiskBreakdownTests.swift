@@ -4,6 +4,20 @@ import Testing
 @testable import StorageDaddy
 
 struct DiskBreakdownTests {
+    @MainActor @Test func manualRescanBypassesRecentResultAndKeepsExclusions() throws {
+        let excluded = [DiskBreakdown.root]
+        let survey = DiskSurvey { excluded }
+        survey.invalidateIfNeeded(excluded)
+        survey.result = DiskBreakdown(DiskFootprint(), capacity: try #require(StartupCapacity(total: 100, available: 20)))
+        survey.load(excluded)
+        #expect(!survey.scanning)
+        survey.rescan()
+        defer { survey.stop() }
+        #expect(survey.scanning)
+        #expect(survey.exclusions == excluded)
+        #expect(survey.access != nil)
+    }
+
     @Test func disjointProjectsAndProtectedLocations() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

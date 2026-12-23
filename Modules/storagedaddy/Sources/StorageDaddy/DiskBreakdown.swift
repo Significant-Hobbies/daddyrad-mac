@@ -190,7 +190,7 @@ struct DiskBreakdown: Sendable {
     @Published private(set) var exclusions: [String]?
     private let currentPaths: () -> [String]
     @Published private(set) var policyID = UUID()
-    private var access: FullDiskAccessStatus?
+    @Published private(set) var access: FullDiskAccessStatus?
 
     var optionalFolders: [String] {
         let paths = exclusions ?? []
@@ -200,6 +200,10 @@ struct DiskBreakdown: Sendable {
         }
     }
     @Published private(set) var includesPersonal = UserDefaults.standard.bool(forKey: "measurePersonalFolders")
+
+    func rescan() {
+        load(currentPaths(), force: true)
+    }
 
     func setPersonalMeasurement(_ enabled: Bool) {
         includesPersonal = enabled

@@ -50,14 +50,20 @@ extension DiskBreakdown {
 }
 
 struct DiskMeter: View {
+    @ObservedObject var survey: DiskSurvey
     let disk: DiskBreakdown
     var body: some View {
         GeometryReader { proxy in
             let scale = proxy.size.width / Double(max(1, disk.total + disk.overlap))
             HStack(spacing: 0) {
                 ForEach(disk.ordered, id: \.self) { kind in
-                    kind.color.frame(width: scale * Double(disk.groups[kind] ?? 0))
-                        .help(kind.rawValue + " · " + space(disk.groups[kind] ?? 0))
+                    let width = scale * Double(disk.groups[kind] ?? 0)
+                    if kind == .unknown {
+                        UnclassifiedButton(disk: disk, survey: survey, meter: true).frame(width: width)
+                    } else {
+                        kind.color.frame(width: width)
+                            .help(kind.rawValue + " · " + space(disk.groups[kind] ?? 0))
+                    }
                 }
                 Color.secondary.opacity(0.13)
             }.clipShape(Capsule())
@@ -78,6 +84,8 @@ struct DiskSpaceTable: View {
     @State private var query = ""
     @State private var filtering: SpaceKind?
     @State private var limit = 10
+    @State private var rowAccess = false
+    @State private var mapAccess = false
     @State private var showingCoverage = false
 
     var body: some View {
@@ -86,9 +94,7 @@ struct DiskSpaceTable: View {
         }
         ScrollView {
             LazyVStack(spacing: 0) {
-                if !expanded.contains(.unknown) || disk.groups[.unknown, default: 0] == 0 {
-                    coverage.padding(.bottom, 12)
-                }
+                coverage.padding(.bottom, 12)
                 if map { tiles.frame(height: 225).padding(.bottom, 16) }
                 HStack {
                     Text("Category")
@@ -132,7 +138,9 @@ struct DiskSpaceTable: View {
                     Label("Scan coverage", systemImage: showingCoverage ? "chevron.down" : "chevron.right")
                 }.buttonStyle(.plain)
                 Spacer()
-                Text(space(disk.groups[.unknown, default: 0]) + " unclassified").monospacedDigit()
+                if disk.groups[.unknown, default: 0] > 0 {
+                    UnclassifiedButton(disk: disk, survey: survey)
+                }
             }.font(.callout.weight(.medium))
             let optional = survey.optionalFolders
             if !optional.isEmpty {
@@ -143,6 +151,7 @@ struct DiskSpaceTable: View {
             }
             if showingCoverage {
                 let scan = disk.footprint
+                DiskAccessBar(survey: survey)
                 if let data = disk.dataVolumeBytes {
                     coverageLine("Data volume", space(data))
                     coverageLine("Files measured", space(disk.fileBytes))
@@ -195,13 +204,6 @@ struct DiskSpaceTable: View {
                 if survey.includesPersonal {
                     Button("Stop including personal folders when access is limited") { survey.setPersonalMeasurement(false) }
                 }
-                if scan.unreadableCount > 0 || !optional.isEmpty {
-                    Button("Open Full Disk Access settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }.buttonStyle(.link)
-                }
             }
         }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .padding(12).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
@@ -212,7 +214,6 @@ struct DiskSpaceTable: View {
         limit = 10
         if expanded.contains(kind) { expanded.remove(kind) } else {
             expanded.insert(kind)
-            if kind == .unknown { showingCoverage = true }
         }
     }
 
@@ -221,7 +222,7 @@ struct DiskSpaceTable: View {
         let amount = matches.filter { $0.quickClean && !unchecked.contains($0.id) }.reduce(Int64.zero) { $0 + $1.bytes }
         let fraction = Double(bytes) / Double(max(1, kind.parent == kind ? disk.total - disk.free : disk.groups[kind.parent, default: 0]))
         return HStack(spacing: 8) {
-            Button { toggle(kind) } label: {
+            Button { if kind == .unknown { rowAccess = true } else { toggle(kind) } } label: {
                 HStack(spacing: compact ? 4 : 11) {
                     Image(systemName: expanded.contains(kind) ? "chevron.down" : "chevron.right").font(.caption.bold())
                         .foregroundStyle(.secondary).frame(width: 10)
@@ -236,6 +237,9 @@ struct DiskSpaceTable: View {
                     Text(space(bytes)).monospacedDigit().frame(width: compact ? 72 : 96, alignment: .trailing)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).help(kind.explanation)
+                .popover(isPresented: kind == .unknown ? $rowAccess : .constant(false)) {
+                    DiskAccessDetails(disk: disk, survey: survey)
+                }
             if matches.isEmpty {
                 Text("—").foregroundStyle(.tertiary).frame(width: compact ? 68 : 118, alignment: .trailing)
             } else {
@@ -251,11 +255,7 @@ struct DiskSpaceTable: View {
     @ViewBuilder private func detail(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
         let locations = disk.locations[kind] ?? []
         VStack(alignment: .leading, spacing: 9) {
-            if kind == .unknown {
-                coverage
-            } else {
-                Text(kind.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            Text(kind.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if kind == .system, let adjustment = disk.poolAdjustment, adjustment > 0 {
                 coverageLine("APFS pool adjustment", space(adjustment))
             }
@@ -315,7 +315,10 @@ struct DiskSpaceTable: View {
             ForEach(rects.indices, id: \.self) { index in
                 let rect = rects[index]
                 let kind = kinds[index]
-                Button { toggle(kind) } label: {
+                Button {
+                    if kind == .unknown { mapAccess = true }
+                    else { toggle(kind) }
+                } label: {
                     RoundedRectangle(cornerRadius: 8).fill(kind.color.opacity(0.75))
                         .overlay(alignment: .topLeading) {
                             if rect.width > 70 && rect.height > 42 {
@@ -325,7 +328,11 @@ struct DiskSpaceTable: View {
                                 }.padding(7).foregroundStyle(.white)
                             }
                         }.clipped().frame(width: max(0,rect.width-3), height: max(0,rect.height-3))
-                }.buttonStyle(.plain).position(x: rect.midX, y: rect.midY).help(kind.rawValue)
+                }.buttonStyle(.plain)
+                    .popover(isPresented: kind == .unknown ? $mapAccess : .constant(false)) {
+                        DiskAccessDetails(disk: disk, survey: survey)
+                    }
+                    .position(x: rect.midX, y: rect.midY).help(kind.rawValue)
             }
         }
     }
