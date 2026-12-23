@@ -41,6 +41,26 @@ final class GitWorktreeManagerTests: XCTestCase {
         return try XCTUnwrap(all.first { $0.url.lastPathComponent == "linked" })
     }
 
+    func testMaximumReviewRequiresIdleMergedTemporaryTreeWithoutIgnoredFiles() async throws {
+        let f = try fixture(detached: true)
+        let candidate = try await linked(f)
+        let manager = GitWorktreeManager(activeUse: { _ in })
+        let future = Date().addingTimeInterval(172800)
+        let recent = try await manager.maximumReview(candidate, exclusions: [])
+        XCTAssertNil(recent)
+        let clean = try await manager.maximumReview(candidate, exclusions: [], now: future)
+        XCTAssertGreaterThan(try XCTUnwrap(clean).candidate.allocatedBytes, 0)
+        let excluded = try await manager.maximumReview(candidate, exclusions: [candidate.id], now: future)
+        XCTAssertNil(excluded)
+        try Data("keep".utf8).write(to: f.linked.appendingPathComponent("local.cache"))
+        let ignored = try await manager.maximumReview(candidate, exclusions: [], now: future)
+        XCTAssertNil(ignored)
+        let other = try fixture(detached: true)
+        try git(other.linked, ["commit", "--allow-empty", "-m", "pending"])
+        let unmerged = try await manager.maximumReview(try await linked(other), exclusions: [], now: future)
+        XCTAssertNil(unmerged)
+    }
+
     func testRetiredBuildRequiresCleanIgnoredRegisteredOutputAndNoLease() async throws {
         let fixture = try fixture()
         let home = fixture.root.resolvingSymlinksInPath()

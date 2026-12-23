@@ -209,7 +209,47 @@ public actor GitWorktreeManager {
         return candidates.map { .init(url: $0.url, allocatedBytes: sizes[$0.url.path] ?? 0, device: $0.device, inode: $0.inode) }
     }
 
-    public func inspect(candidate: GitWorktreeCandidate, excludedFolders: [String] = []) async throws -> GitWorktreeReview {
+    // Maximum cleanup may only promote registered, idle temporary checkouts.
+    // A clean status alone misses ignored files and unmerged detached commits.
+    private static func idleTemporary(_ candidate: GitWorktreeCandidate, before cutoff: Date) -> Bool {
+        let url = candidate.url
+        guard let root = try? canonical(url),
+              ["/private/tmp", canonicalTemp].contains(where: { root.path.hasPrefix($0 + "/") }),
+              !FleetManagedCheckout.manages(root),
+              !isSensitivePath(root) else { return false }
+        func idleOwned(_ file: URL, _ type: mode_t) -> Bool {
+            var info = stat()
+            return lstat(file.path, &info) == 0 && info.st_uid == getuid() &&
+                info.st_mode & S_IFMT == type && info.st_mode & 0o022 == 0 &&
+                Double(max(info.st_mtimespec.tv_sec, info.st_ctimespec.tv_sec)) < cutoff.timeIntervalSince1970
+        }
+        guard idleOwned(root, S_IFDIR), idleOwned(root.appendingPathComponent(".git"), S_IFREG),
+              let admin = try? gitPath(at: root, option: "--git-dir"),
+              idleOwned(admin.appendingPathComponent("HEAD"), S_IFREG),
+              idleOwned(admin.appendingPathComponent("index"), S_IFREG),
+              readGit(at: root, arguments: ["merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main"]) == "",
+              readGit(at: root, arguments: ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]) == "",
+              let flags = readGit(at: root, arguments: ["ls-files", "-v", "-z"]),
+              flags.split(separator: "\0").allSatisfy({ $0.hasPrefix("H ") }) else { return false }
+        return true
+    }
+
+    private static let canonicalTemp = systemAliases(FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path)
+
+    package func maximumReview(_ candidate: GitWorktreeCandidate, exclusions: [String], now: Date = Date()) async throws -> GitWorktreeReview? {
+        let cutoff = now.addingTimeInterval(-86400)
+        guard !FolderExclusions(paths: exclusions).blocksCleanup(candidate.url),
+              Self.idleTemporary(candidate, before: cutoff) else { return nil }
+        let result = try await inspect(candidate: candidate, excludedFolders: exclusions, idleBefore: cutoff)
+        return result.canRemove ? result : nil
+    }
+
+    package func removeMaximum(_ review: GitWorktreeReview, exclusions: [String]) async throws {
+        guard Self.idleTemporary(review.candidate, before: Date().addingTimeInterval(-86400)) else { throw GitWorktreeError.changed }
+        try await remove(reviewed: review, excludedFolders: exclusions)
+    }
+
+    public func inspect(candidate: GitWorktreeCandidate, excludedFolders: [String] = [], idleBefore: Date? = nil) async throws -> GitWorktreeReview {
         try Task.checkCancellation()
         let url = try Self.canonical(candidate.url)
         guard Self.readGit(at: url, arguments: ["--version"]) != nil else { throw GitWorktreeError.unknown("installed Git lacks the required local-only (--no-lazy-fetch) inspection support") }
@@ -255,9 +295,14 @@ public actor GitWorktreeManager {
             else if ahead != 0 { blockers.append("This branch has commits ahead of its upstream.") }
         }
         var tree: Data?
+        var measured = candidate
         if blockers.isEmpty {
             let fresh = try await DiskScanner.scan(root: url, excludedFolders: excludedFolders)
             guard let freshRoot = fresh.nodes.first else { throw GitWorktreeError.unknown("the current directory could not be scanned") }
+            if let idleBefore {
+                guard !fresh.nodes.contains(where: { $0.modified >= idleBefore || ($0.name == ".git" && $0.parent != freshRoot.id) }) else { throw GitWorktreeError.changed }
+                measured = .init(url: url, allocatedBytes: freshRoot.allocatedBytes, device: root.device, inode: root.inode)
+            }
             try CleanupSafety.validate(url: url, expected: freshRoot, root: url.deletingLastPathComponent())
             if fresh.skipped != 0 || !fresh.errors.isEmpty || freshRoot.isScanIncomplete == true {
                 blockers.append("The worktree contains sensitive, excluded or unreadable paths; it cannot be safely removed.")
@@ -272,7 +317,7 @@ public actor GitWorktreeManager {
             listing: listing, status: status, upstream: upstream, ahead: ahead, unique: unique)
         guard try Self.identity(url) == root, try Self.identity(pointerURL) == pointer,
               Self.readGit(at: url, arguments: ["rev-parse", "--verify", "HEAD"]).map(Self.trimLine) == head else { throw GitWorktreeError.changed }
-        return GitWorktreeReview(candidate: candidate, commonDirectory: common, gitDirectory: admin,
+        return GitWorktreeReview(candidate: measured, commonDirectory: common, gitDirectory: admin,
             isMainWorktree: isMain, branch: listing.branch, head: head, changedEntries: changes, aheadOfUpstream: ahead,
             upstream: upstream, commitsOnlyHere: unique, lockReason: listing.locked, prunableReason: listing.prunable,
             removalBlockers: blockers, evidence: evidence, tree: tree)

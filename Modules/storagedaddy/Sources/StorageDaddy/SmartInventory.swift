@@ -96,31 +96,15 @@ struct CleanupRow: Identifiable {
     var file: LargeStorageEntry?
     var recommended = false
     var reason: String?
-    // Combined review is limited to rebuildable items already approved by the
-    // native plan. Worktrees, VM images and personal files stay separate.
+    var verifiedWorktree = false
     var inBatch: Bool {
         guard let item, item.keptReason == nil, item.canDeletePermanently, item.allocatedBytes > 0 else { return false }
         switch group {
+        case .fleet: return verifiedWorktree
         case .packages: return recommended
         case .builds, .dependencies: return true
         default: return false
         }
-    }
-
-    /// Select only rebuildable rows, starting with idle package caches.
-    /// The target is an estimate. Never fill a gap with a VM, Trash or user data.
-    static func selection(for target: Int64, rows: [Self]) -> Set<String> {
-        var remaining = target
-        var result = Set<String>()
-        let eligible = rows.filter(\.inBatch).sorted {
-            if $0.recommended != $1.recommended { return $0.recommended }
-            if $0.group != $1.group { return $0.group == .builds }
-            return $0.bytes > $1.bytes
-        }
-        for row in eligible where remaining > 0 {
-            if result.insert(row.id).inserted { remaining -= row.bytes }
-        }
-        return result
     }
 
     static func selectionIDs(_ rows: [Self], in plan: DeveloperCleanupReview, snapshot: UUID?) -> Set<DeveloperCleanupReview.Item.ID>? {
@@ -148,14 +132,14 @@ struct CleanupRow: Identifiable {
                 let scope = plan.scopes[item.id.scope]
                 let url = URL(fileURLWithPath: item.path)
                 let group: CleanupGroup
-                if scope.worktree != nil { group = .fleet }
+                if scope.worktree != nil || scope.linked != nil { group = .fleet }
                 else if let cache = scope.cache { group = cache.tool == .lume ? .images : .packages }
                 else { group = url.lastPathComponent == "node_modules" ? .dependencies : .builds }
                 let reason = outcome?.kept[item.id]
                 rows.append(Self(group: group, title: scope.generated?.title ?? scope.cache?.displayName ??
                     (group == .fleet ? url.lastPathComponent : url.deletingLastPathComponent().lastPathComponent + " / " + url.lastPathComponent),
                     id: item.path, bytes: item.allocatedBytes, item: outcome == nil ? item : nil,
-                    recommended: outcome == nil && ready.contains(item.id), reason: reason))
+                    recommended: outcome == nil && ready.contains(item.id), reason: reason, verifiedWorktree: scope.worktree != nil || scope.linked != nil))
             }
             let covered = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
             for tree in plan.idleWorktrees where tree.allocatedBytes > 0 && FleetManagedCheckout.manages(tree.url) &&

@@ -36,6 +36,7 @@ struct DeveloperCleanupReview: Sendable {
     struct Scope: Identifiable, Sendable {
         fileprivate let url: URL
         fileprivate let plan: DeveloperCleanupPlan?
+        var linked: GitWorktreeReview?
         let worktree: FleetManagedCheckout.Preview?
         let cache: SpaceTargetCache?
         let generated: GeneratedCacheCandidate?
@@ -104,7 +105,7 @@ struct DeveloperCleanupReview: Sendable {
                     projectsMeasured: projectsMeasured, managedInventory: managedInventory, startupDevice: startupDevice)
     }
 
-    func addingWorktrees(_ worktrees: [FleetManagedCheckout.Preview]) -> Self {
+    func addingWorktrees(_ worktrees: [FleetManagedCheckout.Preview], linked: [GitWorktreeReview] = []) -> Self {
         var ready = items
         var locations = scopes
         for preview in worktrees where preview.eligible {
@@ -116,6 +117,19 @@ struct DeveloperCleanupReview: Sendable {
             let id = Item.ID(scope: locations.count, node: 0)
             locations.append(Scope(url: candidate.url, worktree: preview))
             ready.append(Item(id: id, path: candidate.url.path, allocatedBytes: candidate.allocatedBytes,
+                              keptReason: nil, canDeletePermanently: true, device: candidate.device, inode: candidate.inode))
+        }
+        for review in linked where review.canRemove {
+            let candidate = review.candidate
+            guard candidate.device == startupDevice, candidate.allocatedBytes > 0,
+                  !ready.contains(where: { candidate.id.hasPrefix($0.path + "/") }) else { continue }
+            let parent = FolderExclusions(paths: [candidate.id])
+            ready.removeAll { parent.contains($0.path) }
+            var scope = Scope(url: candidate.url)
+            scope.linked = review
+            let id = Item.ID(scope: locations.count, node: 0)
+            locations.append(scope)
+            ready.append(Item(id: id, path: candidate.id, allocatedBytes: candidate.allocatedBytes,
                               keptReason: nil, canDeletePermanently: true, device: candidate.device, inode: candidate.inode))
         }
         return Self(scopes: locations, items: ready.sorted { $0.allocatedBytes > $1.allocatedBytes }, withheld: withheld,
@@ -275,11 +289,15 @@ struct DeveloperCleanupReview: Sendable {
                 processed += 1
                 continue
             }
-            if let preview = scope.worktree, let id = batch.first {
+            if scope.worktree != nil || scope.linked != nil, let id = batch.first {
                 guard permanently else { outcome.kept[id] = "Worktree removal requires explicit permanent cleanup."; continue }
                 progress(processed + 1, ids.count)
                 do {
-                    try FleetManagedCheckout.remove(preview, exclusions: exclusions)
+                    if let linked = scope.linked {
+                        try await GitWorktreeManager().removeMaximum(linked, exclusions: exclusions)
+                    } else if let preview = scope.worktree {
+                        try FleetManagedCheckout.remove(preview, exclusions: exclusions)
+                    }
                     outcome.deleted.insert(id)
                 } catch { outcome.kept[id] = error.localizedDescription }
                 processed += 1

@@ -148,7 +148,7 @@ public struct StorageWorkspaceCandidate: Identifiable, Sendable {
             let scope = plan.scopes[item.id.scope]
             let kind: String
             if let generated = scope.generated { kind = generated.title }
-            else if scope.worktree != nil { kind = "Inactive worktree" }
+            else if scope.worktree != nil || scope.linked != nil { kind = "Inactive worktree" }
             else if let cache = scope.cache { kind = cache.displayName }
             else if URL(fileURLWithPath: item.path).lastPathComponent == "node_modules" { kind = "Installed dependencies" }
             else { kind = "Build artifact" }

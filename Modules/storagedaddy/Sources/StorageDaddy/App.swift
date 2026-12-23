@@ -1388,7 +1388,15 @@ struct FileTypeStats: Sendable {
                 let verified = reports.compactMap { preview in
                     byPath[preview.candidate.id].flatMap { preview.measured($0) }
                 }
-                return measured.addingWorktrees(verified)
+                let manager = GitWorktreeManager()
+                var linked: [GitWorktreeReview] = []
+                for candidate in measured.idleWorktrees where !FleetManagedCheckout.manages(candidate.url) {
+                    try Task.checkCancellation()
+                    if let review = try? await manager.maximumReview(candidate, exclusions: exclusions) {
+                        linked.append(review)
+                    }
+                }
+                return measured.addingWorktrees(verified, linked: linked)
             }
             do {
                 let plan = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
