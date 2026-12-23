@@ -1,6 +1,7 @@
 import DiskCore
 import Foundation
 import Combine
+import OSLog
 
 enum SpaceKind: String, CaseIterable, Sendable {
     case system = "macOS & System"
@@ -64,7 +65,7 @@ struct DiskBreakdown: Sendable {
     let fileBytes: Int64
     let poolAdjustment: Int64?
     let snapshotCount: Int?
-    let areaBytes: [String: Int64]
+    var areaBytes: [String: Int64] { footprint.areaBytes }
     var dataVolumeBytes: Int64? {
         guard let poolAdjustment else { return nil }
         return total - free - volumes.reduce(Int64.zero) { $0 + $1.bytes } - poolAdjustment
@@ -81,8 +82,6 @@ struct DiskBreakdown: Sendable {
         footprint = scan
         self.poolAdjustment = poolAdjustment
         self.snapshotCount = snapshotCount
-        var areas: [String: Int64] = [:]
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
         fileBytes = scan.buckets.values.reduce(0,+)
         owners = Dictionary(scan.buckets.keys.map { ($0.path, SpaceKind(rawValue: $0.kind) ?? .other) }, uniquingKeysWith: { a, _ in a })
         total = capacity.total
@@ -92,13 +91,10 @@ struct DiskBreakdown: Sendable {
         var totals: [SpaceKind: Int64] = [:]
         for (bucket, bytes) in scan.buckets where bytes > 0 {
             let kind = SpaceKind(rawValue: bucket.kind) ?? .other
-            let area = DiskFootprint.area(bucket.path, home: home)
-            areas[area, default: 0] += bytes
             totals[kind, default: 0] += bytes
             if kind.parent != kind { totals[kind.parent, default: 0] += bytes }
             locations[kind, default: []].append((bucket.path, bytes))
         }
-        areaBytes = areas
         if let poolAdjustment, poolAdjustment > 0 {
             totals[.system, default: 0] += poolAdjustment
         }
@@ -268,6 +264,13 @@ struct DiskBreakdown: Sendable {
         guard id == run else { return }
         invalidateIfNeeded(currentPaths())
         guard id == run else { return }
+        if let value {
+            // Aggregate diagnostics only. Never log paths, app names or file details.
+            let gap = value.groups[.unknown, default: 0] / 1_000_000
+            let denied = value.footprint.accessDenied
+            Logger(subsystem: "StorageDaddy", category: "DiskCoverage")
+                .debug("Survey complete · gap MB \(gap) · access denied \(denied) · incomplete entries \(value.footprint.failedRecords)")
+        }
         result = value
         error = failure
         scanning = false

@@ -481,6 +481,7 @@ private struct ScanDirectory: Sendable {
 private struct CompletedDirectory: Sendable {
     let directory: ScanDirectory
     let result: Result<[EntryMetadata], Error>
+    let failedRecords: Int
 }
 
 /// Fixed blocking readers overlap kernel I/O and parsing with result assembly.
@@ -514,7 +515,7 @@ private final class DirectoryReadPool: @unchecked Sendable {
                     let result: Result<[EntryMetadata], Error> = Result {
                         try autoreleasepool {
                             try cancellation.check()
-                            var entries = try reader.childEntries(at: job.path, expected: job.expected)
+                            var entries = try reader.childEntries(at: job.path, expected: job.expected, allowPartial: job.expected != nil)
                             entries.sort { $0.name < $1.name }
                             return entries
                         }
@@ -526,7 +527,7 @@ private final class DirectoryReadPool: @unchecked Sendable {
                         readyCondition.unlock()
                         return
                     }
-                    ready.append(CompletedDirectory(directory: job, result: result))
+                    ready.append(CompletedDirectory(directory: job, result: result, failedRecords: reader.failedRecords))
                     readyBytes += bytes
                     readyCondition.unlock()
                     completionsAvailable.signal()
@@ -599,10 +600,13 @@ private final class DirectoryReader: @unchecked Sendable {
         self.cancellation = cancellation
     }
 
-    func childEntries(at path: String, expected: ExpectedDirectory? = nil) throws -> [EntryMetadata] {
+    private(set) var failedRecords = 0
+
+    func childEntries(at path: String, expected: ExpectedDirectory? = nil, allowPartial: Bool = false) throws -> [EntryMetadata] {
+        failedRecords = 0
         guard backend != .foundation else { return try foundationChildEntries(at: path) }
         do {
-            let entries = try bulkChildEntries(at: path, expected: expected)
+            let entries = try bulkChildEntries(at: path, expected: expected, allowPartial: allowPartial)
             backendCounters.bulkDirectories += 1
             return entries
         } catch is BulkFallback {
@@ -625,7 +629,7 @@ private final class DirectoryReader: @unchecked Sendable {
     /// `getattrlistbulk` vends each entry's metadata in a packed buffer. This
     /// primary path avoids a metadata syscall per file; `lstat` is retained for
     /// the selected root and the Foundation fallback only.
-    private func bulkChildEntries(at path: String, expected: ExpectedDirectory?) throws -> [EntryMetadata] {
+    private func bulkChildEntries(at path: String, expected: ExpectedDirectory?, allowPartial: Bool) throws -> [EntryMetadata] {
         let flags = expected == nil ? O_NOFOLLOW : O_NOFOLLOW_ANY
         let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | flags)
         guard descriptor >= 0 else {
@@ -666,13 +670,13 @@ private final class DirectoryReader: @unchecked Sendable {
             }
             guard count > 0 else { break }
             try buffer.withUnsafeBytes { rawBytes in
-                try parseBulkEntries(from: rawBytes, count: Int(count), into: &entries)
+                try parseBulkEntries(from: rawBytes, count: Int(count), into: &entries, allowPartial: allowPartial)
             }
         }
         return entries
     }
 
-    private func parseBulkEntries(from bytes: UnsafeRawBufferPointer, count: Int, into entries: inout [EntryMetadata]) throws {
+    private func parseBulkEntries(from bytes: UnsafeRawBufferPointer, count: Int, into entries: inout [EntryMetadata], allowPartial: Bool) throws {
         var offset = 0
         for index in 0 ..< count {
             if index & 255 == 0 { try cancellation.check() }
@@ -694,6 +698,14 @@ private final class DirectoryReader: @unchecked Sendable {
                 let entryError = try read(UInt32.self, from: bytes, at: cursor, through: recordEnd)
                 cursor += MemoryLayout<UInt32>.size
                 guard entryError == 0 else {
+                    // An error for one child says nothing about its parent. The
+                    // read-only survey can retain the other records. Cleanup and
+                    // direct listings still fail closed on incomplete metadata.
+                    if allowPartial {
+                        failedRecords += 1
+                        offset = recordEnd
+                        continue
+                    }
                     throw POSIXError(POSIXErrorCode(rawValue: Int32(bitPattern: entryError)) ?? .EIO)
                 }
             }
@@ -1050,7 +1062,9 @@ package struct DiskFootprint: Sendable {
 
     package var buckets: [Bucket: Int64] = [:]
     package var sizes: [UInt64: Int64] = [:]
-    package var skipped: Int { excludedCount + sensitiveCount + mountCount + unreadableCount }
+    package var skipped: Int { excludedCount + sensitiveCount + mountCount + unreadableCount + failedRecords }
+    package var failedRecords = 0
+    package var areaBytes: [String: Int64] = [:]
     package var excludedCount = 0
     package var sensitiveCount = 0
     package var mountCount = 0
@@ -1141,8 +1155,11 @@ package struct DiskFootprint: Sendable {
         defer { cancellation.cancel(); pool.stop() }
         var result = Self()
         var folders = [Folder(parent: -1, inode: expected.inode)]
-        var owners = [0: Bucket("other", root)]
-        var seen: [AllocationIdentity: (owner: Bucket, bytes: Int64)] = [:]
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let data = "/System/Volumes/Data"
+        let boundaries: Set<String> = [data, data + "/Users", data + "/private", data + home, data + home + "/Library"]
+        var owners = [0: (Bucket("other", root), Self.area(root, home: home))]
+        var seen: [AllocationIdentity: (owner: Bucket, area: String, bytes: Int64)] = [:]
         var pending = 1
         var last = ContinuousClock.now
         pool.submit([ScanDirectory(id: 0, path: root, owner: nil, expected: expected)])
@@ -1150,7 +1167,7 @@ package struct DiskFootprint: Sendable {
             try Task.checkCancellation()
             let next = pool.next()
             let (id, path) = (next.directory.id, next.directory.path)
-            let inherited = owners.removeValue(forKey: id)!
+            let (inherited, area) = owners.removeValue(forKey: id)!
             pending -= 1
             let entries: [EntryMetadata]
             do { entries = try next.result.get() } catch {
@@ -1160,7 +1177,6 @@ package struct DiskFootprint: Sendable {
                 let failure = error as NSError
                 if (failure.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(failure.code)) ||
                     (failure.domain == NSCocoaErrorDomain && failure.code == NSFileReadNoPermissionError) {
-                    let area = Self.area(path, home: FileManager.default.homeDirectoryForCurrentUser.path)
                     result.deniedByArea[area, default: 0] += 1
                 }
                 // Prefer shallow examples. Never retain excluded or sensitive names.
@@ -1169,6 +1185,11 @@ package struct DiskFootprint: Sendable {
                 }
                 continue
             }
+            if next.failedRecords > 0 {
+                result.failedRecords += next.failedRecords
+                folders[id].partial = true
+            }
+            let splitArea = boundaries.contains(path)
             let marker = entries.first {
                 $0.name == ".git" && !$0.isSymlink && !$0.isMountPoint && $0.device == expected.device &&
                     (!blockedNames.contains($0.name) || !blocked(childPath(path, $0.name), by: policy))
@@ -1193,8 +1214,9 @@ package struct DiskFootprint: Sendable {
                 if item.isDirectory {
                     let child = folders.count
                     folders.append(Folder(parent: id, inode: item.inode))
-                    owners[child] = bucket
-                    children.append(ScanDirectory(id: child, path: childPath(path, item.name), owner: nil,
+                    let location = childPath(path, item.name)
+                    owners[child] = (bucket, splitArea ? Self.area(location, home: home) : area)
+                    children.append(ScanDirectory(id: child, path: location, owner: nil,
                                                   expected: ExpectedDirectory(device: item.device, inode: item.inode)))
                 } else {
                     result.files += 1
@@ -1203,14 +1225,16 @@ package struct DiskFootprint: Sendable {
                     folders[id].bytes += item.allocatedBytes
                     if let key = item.allocationIdentity {
                         if let old = seen[key] {
-                            guard (bucket.kind, bucket.path) < (old.owner.kind, old.owner.path) else { continue }
+                            guard (bucket.kind, bucket.path, area) < (old.owner.kind, old.owner.path, old.area) else { continue }
+                            result.areaBytes[old.area, default: 0] -= old.bytes
                             result.buckets[old.owner, default: 0] -= old.bytes
                         }
-                        seen[key] = (bucket, item.allocatedBytes)
+                        seen[key] = (bucket, area, item.allocatedBytes)
                     }
                     bytes += item.allocatedBytes
                 }
             }
+            if bytes > 0 { result.areaBytes[area, default: 0] += bytes }
             if bytes > 0 || bucket != inherited { result.buckets[bucket, default: 0] += bytes }
             pending += children.count
             pool.submit(children.reversed())

@@ -62,6 +62,7 @@ struct DiskBreakdownTests {
         for _ in 0..<3 {
             let scan = try DiskFootprint.measure(root.path, excluding: [], classify: DiskBreakdown.classify, progress: { _ in })
             #expect(scan.buckets.values.reduce(0,+) == bytes)
+            #expect(scan.areaBytes.values.reduce(0,+) == bytes)
             #expect(scan.buckets.first { $0.key.kind == SpaceKind.dependencies.rawValue }?.value == bytes)
             #expect(folders.allSatisfy { scan.sizes[$0.inode] == bytes })
         }
@@ -91,6 +92,7 @@ struct DiskBreakdownTests {
         #expect(DiskFootprint.area(home + "2/Library/Mail", home: home) == "Other users & shared files")
         var scan = DiskFootprint()
         scan.buckets = [.init(SpaceKind.support.rawValue, DiskBreakdown.root + group + "/Demo"): 320]
+        scan.areaBytes = [area: 320]
         scan.deniedByArea = [area: 3, "/private/var": 8]
         scan.unreadableCount = 12
         let capacity = try #require(StartupCapacity(total: 1000, available: 200))

@@ -176,6 +176,9 @@ struct DiskSpaceTable: View {
                     }
                     Text("Only readable files contribute to these sizes. macOS withheld the sizes of the denied folders.")
                 }
+                if scan.failedRecords > 0 {
+                    Text("\(scan.failedRecords.formatted()) individual entries returned incomplete metadata.")
+                }
                 if scan.unreadableCount > scan.accessDenied {
                     Text("\(scan.unreadableCount - scan.accessDenied) other folders changed or couldn’t be read.")
                 }
