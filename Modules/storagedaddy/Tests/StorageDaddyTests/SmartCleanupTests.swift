@@ -4,9 +4,9 @@ import Testing
 @testable import StorageDaddy
 
 struct SmartCleanupTests {
-    @MainActor @Test func oneClickRejectsStaleScanThenCleansOnlyReviewedDependencies() async throws {
+    @MainActor @Test func oneClickRespectsDeselectionAndCleansOnlyVerifiedCaches() async throws {
         let fm = FileManager.default
-        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let home = URL(fileURLWithPath: "/private/tmp").appendingPathComponent(UUID().uuidString)
         let project = home.appendingPathComponent("Projects")
         let folder = project.appendingPathComponent("node_modules")
         let source = project.appendingPathComponent("package.json")
@@ -14,6 +14,15 @@ struct SmartCleanupTests {
         defer { try? fm.removeItem(at: home) }
         try Data("{}".utf8).write(to: source)
         try Data(repeating: 1, count: 8192).write(to: folder.appendingPathComponent("index.js"))
+        let dd = home.appendingPathComponent("Library/Developer/Xcode/DerivedData/Demo")
+        let cache = dd.appendingPathComponent("ModuleCache.noindex")
+        let workspace = project.appendingPathComponent("Demo.xcodeproj")
+        try fm.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        try Data().write(to: workspace.appendingPathComponent("project.pbxproj"))
+        try Data(repeating: 1, count: 8192).write(to: cache.appendingPathComponent("Demo.pcm"))
+        try PropertyListSerialization.data(fromPropertyList: ["LastAccessedDate": Date(), "WorkspacePath": workspace.path],
+            format: .binary, options: 0).write(to: dd.appendingPathComponent("info.plist"))
         let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { roots, exclusions, _ in
             try await DeveloperCleanupReview.prepare(roots: roots, excludedFolders: exclusions, promptAvoidance: [])
         })
@@ -22,14 +31,19 @@ struct SmartCleanupTests {
         for _ in 0..<200 where model.measuringCulpritInventory { try await Task.sleep(for: .milliseconds(25)) }
         let plan = try #require(model.developerCleanupPlan)
         let rows = CleanupRow.ranked(plan: plan, outcome: nil, entries: []).filter(\.quickClean)
-        try #require(rows.map(\.id) == [folder.resolvingSymlinksInPath().path])
+        try #require(rows.map(\.id) == [cache.path])
         let smart = SmartCleanup(model: model)
+        smart.rememberChoices(rows, selected: [])
+        smart.cleanNow(rows, snapshot: plan.id)
+        #expect(!model.busy && fm.fileExists(atPath: cache.path))
+        smart.rememberChoices(rows, selected: Set(rows.map(\.id)))
         smart.cleanNow(rows, snapshot: UUID())
         #expect(!model.busy && smart.notice != nil && fm.fileExists(atPath: folder.path))
         smart.cleanNow(rows, snapshot: plan.id)
         await model.waitForCurrentStorageOperation()
         #expect(model.developerCleanupOutcome?.deleted.count == 1)
-        #expect(!fm.fileExists(atPath: folder.path))
+        #expect(fm.fileExists(atPath: folder.path))
+        #expect(!fm.fileExists(atPath: cache.path))
         #expect(try Data(contentsOf: source) == Data("{}".utf8))
     }
 
@@ -124,7 +138,7 @@ struct SmartCleanupTests {
         verified.verifiedWorktree = true
         #expect(verified.inBatch)
         #expect(!verified.quickClean)
-        #expect(rows.filter(\.quickClean).map(\.id) == ["/go", "/build", "/node_modules"])
+        #expect(rows.filter(\.quickClean).map(\.id) == ["/go"])
         let batch = rows.filter(\.inBatch)
         #expect(batch.map(\.id) == ["/go", "/build", "/node_modules"])
         #expect(batch.filter(\.recommended).map(\.id) == ["/go"])

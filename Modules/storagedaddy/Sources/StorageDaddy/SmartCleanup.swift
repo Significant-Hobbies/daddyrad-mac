@@ -105,13 +105,26 @@ struct CleanupSummary: Codable, Sendable {
         }
     }
 
+    @Published private(set) var unchecked = Set<String>()
+    var quickSelection: [CleanupRow] { rows.filter { $0.quickClean && !unchecked.contains($0.id) } }
+
+    func rememberChoices(_ rows: [CleanupRow], selected: Set<String>) {
+        let paths = Set(rows.filter(\.quickClean).map(\.id))
+        unchecked.subtract(paths)
+        unchecked.formUnion(paths.subtracting(selected))
+    }
+
     func cleanNow(_ selection: [CleanupRow], snapshot: UUID?) {
         guard model.isFindingStorageCulprits, !reviewing, !maintaining, !summary.scanning, !model.measuringCulprits,
               !model.measuringCulpritInventory, model.canEditCleanupReview,
               let plan = model.developerCleanupPlan, model.developerCleanupOutcome == nil,
-              selection.allSatisfy(\.quickClean),
+              selection.allSatisfy({ $0.quickClean && !unchecked.contains($0.id) }),
               let ids = CleanupRow.selectionIDs(selection, in: plan, snapshot: snapshot),
-              ids.allSatisfy({ plan.scopes[$0.scope].linked == nil && plan.scopes[$0.scope].worktree == nil })
+              ids.allSatisfy({ id in
+                  let scope = plan.scopes[id.scope]
+                  return scope.linked == nil && scope.worktree == nil &&
+                      (scope.generated != nil || plan.recommendedItems.contains { $0.id == id })
+              })
         else {
             notice = "Results changed. Refresh to check what’s safe to delete."
             return

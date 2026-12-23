@@ -81,11 +81,14 @@ enum SwiftPackageCopies {
                   GeneratedCacheCandidate.physicalDirectory(mirror, owned: true),
                   git(mirror, "rev-parse", "--is-bare-repository") == "true\n",
                   git(mirror, "cat-file", "-t", revision) == "commit\n",
+                  let infoFiles = try? FileManager.default.contentsOfDirectory(atPath: mirror.appendingPathComponent("objects/info").path),
+                  !infoFiles.contains("alternates"),
+                  git(mirror, "fsck", "--connectivity-only", "--no-reflogs", "--no-dangling", revision) == "",
                   git(checkout, "rev-parse", "--show-toplevel") == checkout.path + "\n",
                   git(checkout, "rev-parse", "HEAD") == revision + "\n",
                   let retained = git(mirror, "for-each-ref", "--format=%(objectname) %(refname)", "refs/tags", "refs/heads"),
                   let refs = git(checkout, "for-each-ref", "--format=%(objectname) %(refname)"),
-                  mirrored(refs, in: retained),
+                  mirrored(refs, in: retained), recognizedMetadata(admin, refs: refs),
                   git(checkout, "rev-list", "--count", "--all", "--reflog", "--not", "--remotes", "--tags", revision) == "0\n",
                   let flags = git(checkout, "ls-files", "-v", "-z"), !flags.isEmpty,
                   flags.split(separator: "\0").allSatisfy({ $0.hasPrefix("H ") }),
@@ -111,5 +114,25 @@ enum SwiftPackageCopies {
             }
             return (name.hasPrefix("refs/tags/") || name.hasPrefix("refs/heads/")) && known.contains(String(line))
         }
+    }
+
+    private static func recognizedMetadata(_ admin: URL, refs: String) -> Bool {
+        let references = Set(refs.split(separator: "\n").map { String($0.dropFirst(41)) })
+        guard let files = try? FileManager.default.subpathsOfDirectory(atPath: admin.path) else { return false }
+        for path in files where path.contains("/") {
+            let file = admin.appendingPathComponent(path)
+            var info = stat()
+            guard lstat(file.path, &info) == 0 else { return false }
+            if info.st_mode & S_IFMT == S_IFDIR { continue }
+            guard info.st_mode & S_IFMT == S_IFREG else { return false }
+            switch path {
+            case "info/exclude", "logs/HEAD", "objects/info/alternates": continue
+            default: break
+            }
+            if references.contains(path) || (path.hasPrefix("logs/") && references.contains(String(path.dropFirst(5)))) { continue }
+            if path.range(of: #"^(hooks/[a-z-]+\.sample|objects/([a-f0-9]{2}/[a-f0-9]{38}|pack/pack-[a-f0-9]{40}\.(idx|pack|rev)))$"#,
+                          options: .regularExpression) == nil { return false }
+        }
+        return true
     }
 }

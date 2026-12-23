@@ -125,7 +125,7 @@ private extension CleanupSummary.Category {
     }
 
     private var capacity: some View {
-        let selection = smart.rows.filter(\.quickClean)
+        let selection = smart.quickSelection
         let bytes = selection.reduce(Int64.zero) { $0 + $1.bytes }
         let snapshot = smart.rowPlanID
         return HStack(spacing: 24) {
@@ -139,7 +139,7 @@ private extension CleanupSummary.Category {
                     Capsule().fill(.quaternary)
                     Capsule().fill(Color.blue).frame(width: proxy.size.width * used)
                 }.frame(height: 8)
-                Text("Clean now permanently deletes idle caches, build files and reinstallable dependencies. Worktrees stay until reviewed.")
+                Text("Clean now permanently deletes verified idle caches and build files. Review dependencies and worktrees separately.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 6) {
@@ -148,7 +148,7 @@ private extension CleanupSummary.Category {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .disabled(summary.scanning || bytes == 0)
-                .help("Permanently delete idle caches, build files and reinstallable dependencies. Worktrees require review.")
+                .help("Permanently delete verified idle caches and build files.")
                 Button("Review items") { show(nil) }.buttonStyle(.link)
             }.disabled(ready == 0 || !model.canEditCleanupReview || smart.maintaining)
         }.padding(18).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
@@ -313,7 +313,7 @@ private struct CleanupSheet: View {
     private var selectedBytes: Int64 { selected.reduce(0) { $0 + $1.bytes } }
 
     @ViewBuilder private var reviewControls: some View {
-        Text("All eligible items start selected. Apps may need rebuilding and dependencies may need reinstalling.")
+        Text("Only verified caches start selected. Review other folders for local changes before selecting them.")
             .font(.callout).foregroundStyle(.secondary)
         if selected.contains(where: { $0.group == .fleet }) {
             Text("Selected worktrees and their ignored build outputs will be permanently removed. Git branches stay intact.")
@@ -426,7 +426,10 @@ private struct CleanupSheet: View {
             }
         }.padding(22).frame(width: 650, height: review.combined ? 610 : 510)
         .onAppear {
-            selection = Set(review.rows.filter { review.combined ? $0.inBatch : $0.recommended }.map(\.id))
+            selection = Set(review.rows.filter { $0.quickClean && !smart.unchecked.contains($0.id) }.map(\.id))
+        }
+        .onDisappear {
+            smart.rememberChoices(review.rows, selected: selection)
         }
         .sheet(item: $focused) { file in
             if file.vm != nil {

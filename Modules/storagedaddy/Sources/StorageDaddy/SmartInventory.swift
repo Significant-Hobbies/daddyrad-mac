@@ -97,8 +97,8 @@ struct CleanupRow: Identifiable {
     var recommended = false
     var reason: String?
     var verifiedWorktree = false
-    // Checkout removal always needs the explicit worktree review.
-    var quickClean: Bool { inBatch && group != .fleet && file == nil && reason == nil }
+    var verifiedCache = false
+    var quickClean: Bool { inBatch && (group == .packages || verifiedCache) && group != .fleet && file == nil && reason == nil }
 
     var inBatch: Bool {
         guard let item, item.keptReason == nil, item.canDeletePermanently, item.allocatedBytes > 0 else { return false }
@@ -142,7 +142,8 @@ struct CleanupRow: Identifiable {
                 rows.append(Self(group: group, title: scope.generated?.title ?? scope.cache?.displayName ??
                     (group == .fleet ? url.lastPathComponent : url.deletingLastPathComponent().lastPathComponent + " / " + url.lastPathComponent),
                     id: item.path, bytes: item.allocatedBytes, item: outcome == nil ? item : nil,
-                    recommended: outcome == nil && ready.contains(item.id), reason: reason, verifiedWorktree: scope.worktree != nil || scope.linked != nil))
+                    recommended: outcome == nil && ready.contains(item.id), reason: reason, verifiedWorktree: scope.worktree != nil || scope.linked != nil,
+                    verifiedCache: scope.generated != nil))
             }
             let covered = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
             for tree in plan.idleWorktrees where tree.allocatedBytes > 0 && FleetManagedCheckout.manages(tree.url) &&
