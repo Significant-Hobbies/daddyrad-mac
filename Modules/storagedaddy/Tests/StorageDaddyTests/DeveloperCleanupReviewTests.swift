@@ -43,7 +43,13 @@ struct DeveloperCleanupReviewTests {
           printf '%s\n' "$PWD/.cache/uv"
           exit 0
         fi
-        test "$1 $2 $3 $4 $5" = "--offline --no-config cache prune --cache-dir" || exit 2
+        test "$1 $2 $3 $5" = "--offline --no-config cache --cache-dir" || exit 2
+        if [ "$4" = clean ]; then
+          test "$6" -ef "$PWD/.cache/uv" && test "$UV_LOCK_TIMEOUT" = 2 || exit 5
+          /usr/bin/touch "$6/cleared"
+          exit $?
+        fi
+        test "$4" = prune || exit 2
         test "$6" -ef "$PWD/.cache/uv" && test "$UV_LOCK_TIMEOUT" = 2 || exit 3
         /bin/rm "$PWD/outside" 2>/dev/null && exit 4
         /bin/rm "$6/unused"
@@ -70,6 +76,11 @@ struct DeveloperCleanupReviewTests {
         await model.waitForCurrentStorageOperation()
         #expect(fm.fileExists(atPath: outside.path))
         #expect(!fm.fileExists(atPath: unused.path))
+        let cleared = cache.appendingPathComponent("cleared")
+        #expect(!fm.fileExists(atPath: cleared.path))
+        #expect(throws: (any Error).self) { try review.pruneUV(exclusions: [unused.path], clear: true) }
+        try review.pruneUV(exclusions: [], clear: true)
+        #expect(fm.fileExists(atPath: cleared.path))
         let previous = cache.deletingLastPathComponent().appendingPathComponent("previous")
         try fm.moveItem(at: cache, to: previous)
         try fm.createDirectory(at: cache, withIntermediateDirectories: false)

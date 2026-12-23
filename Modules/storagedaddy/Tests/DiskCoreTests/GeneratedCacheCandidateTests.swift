@@ -3,6 +3,27 @@ import XCTest
 @testable import DiskCore
 
 final class GeneratedCacheCandidateTests: XCTestCase {
+    func testReleaseCachesKeepArchivesAndUnrecognizedSiblings() async throws {
+        let fixture = try Fixture()
+        defer { fixture.dispose() }
+        let build = fixture.scratch.appendingPathComponent("Demo/build")
+        for name in ["release-ios", "release-mac.previous-20261001T012345Z", "unrelated"] {
+            let dd = build.appendingPathComponent(name + "/dd")
+            try fixture.derivedData(dd)
+            _ = try fixture.write("Build/Intermediates.noindex/ArchiveIntermediates/Demo/IntermediateBuildFilesPath/Demo.build/file.o", under: dd)
+        }
+        let archive = try fixture.write("release-ios/Demo.xcarchive/Info.plist", under: build)
+        let initial = try await fixture.review()
+        XCTAssertEqual(initial.count, 2)
+        let target = try XCTUnwrap(initial.first { $0.url.path.contains("/release-ios/") })
+        try await target.clean(excludedFolders: [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archive.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.url.path))
+        _ = try fixture.write("release-mac.previous-20261001T012345Z/dd/Build/Intermediates.noindex/ArchiveIntermediates/Demo/source.txt", under: build)
+        let final = try await fixture.review()
+        XCTAssertTrue(final.isEmpty)
+    }
+
     func testTemporaryDerivedDataOffersOnlyBuildCachesAndRechecksReviewedContents() async throws {
         let fixture = try Fixture()
         defer { fixture.dispose() }
@@ -74,7 +95,11 @@ final class GeneratedCacheCandidateTests: XCTestCase {
     func testChromiumCacheRequiresRecognizedEntriesAndPreservesProfileHistory() async throws {
         let fixture = try Fixture()
         defer { fixture.dispose() }
-        let profile = fixture.home.appendingPathComponent("Library/Application Support/Linear")
+        // Use an isolated profile whose installed app is not open on the test host.
+        let apps = ["Linear", "Cursor", "Slack"]
+        let open = try CleanupActiveUse.captureOpenFiles(for: apps.map { "/Applications/" + $0 + ".app" })
+        let idle = try XCTUnwrap(apps.first { open.user(of: "/Applications/" + $0 + ".app") == nil })
+        let profile = fixture.home.appendingPathComponent("Library/Application Support/" + idle)
         let cache = profile.appendingPathComponent("Cache/Cache_Data")
         _ = try fixture.write("index", under: cache)
         _ = try fixture.write("index-dir/the-real-index", under: cache)

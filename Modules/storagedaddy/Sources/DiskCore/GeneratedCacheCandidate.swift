@@ -76,6 +76,13 @@ public struct GeneratedCacheCandidate: Sendable {
             derivedData(child)
             derivedData(child.appendingPathComponent("DerivedData"))
             derivedData(child.appendingPathComponent("build"))
+            // Release jobs put DerivedData beside exports, archives and signing
+            // metadata. Only inventory recognized caches below the dd directory.
+            let releases = child.appendingPathComponent("build")
+            for folder in children(releases) where folder.lastPathComponent.wholeMatch(
+                of: /release-(?:mac|ios)(?:\.previous-[0-9]{8}T[0-9]{6}Z)?/) != nil {
+                derivedData(folder.appendingPathComponent("dd"))
+            }
             metro(child)
             // mkdtemp-style scratch directories can contain multiple project checkouts.
             if child.lastPathComponent.range(of: #"\.[A-Za-z0-9]{6}$"#, options: .regularExpression) != nil {
@@ -183,6 +190,16 @@ public struct GeneratedCacheCandidate: Sendable {
             if case .xcode = kind, node.parent == 0 {
                 let allowed: Bool
                 switch url.lastPathComponent {
+                case "Intermediates.noindex" where node.name == "ArchiveIntermediates":
+                    guard node.isDirectory else { return false }
+                    let schemes = scan.nodes.filter { $0.parent == node.id }
+                    guard !schemes.isEmpty, schemes.allSatisfy({ $0.isDirectory && !$0.isSymlink }) else { return false }
+                    let ids = Set(schemes.map(\.id))
+                    let folders = scan.nodes.filter { $0.parent.map(ids.contains) == true }
+                    guard folders.allSatisfy({ $0.isDirectory && !$0.isSymlink &&
+                        ["BuildProductsPath", "IntermediateBuildFilesPath"].contains($0.name) }),
+                        Set(folders.filter { $0.name == "IntermediateBuildFilesPath" }.compactMap(\.parent)) == ids else { return false }
+                    allowed = true
                 case "Intermediates.noindex":
                     allowed = node.isDirectory && (node.name.hasSuffix(".build") ||
                         ["XCBuildData", "EagerLinkingTBDs", "ExplicitPrecompiledModules", "SwiftExplicitPrecompiledModules",
@@ -246,8 +263,15 @@ public struct GeneratedCacheCandidate: Sendable {
         while parent.path != "/" {
             var info = stat()
             if lstat(parent.appendingPathComponent(".git").path, &info) == 0 {
-                return GitCheckoutProbe.runLocal(at: parent, arguments: ["check-ignore", "-q", "--", url.path]) == "" &&
-                    GitCheckoutProbe.runLocal(at: parent, arguments: ["--no-lazy-fetch", "ls-files", "--cached", "-z", "--", url.path]) == ""
+                // check-ignore rejects literal pathspecs. Require the whole build
+                // directory to be ignored and ensure no files are force-tracked.
+                let relative = String(url.path.dropFirst(parent.path.count + 1))
+                guard let first = relative.split(separator: "/").first,
+                      ["build", ".metro-cache", "DerivedData"].contains(String(first)) else { return false }
+                let root = String(first)
+                return GitCheckoutProbe.runLocal(at: parent, arguments: ["ls-files", "--others", "--ignored",
+                    "--exclude-standard", "--directory", "-z", "--", root]) == root + "/\0" &&
+                    GitCheckoutProbe.runLocal(at: parent, arguments: ["ls-files", "--cached", "-z", "--", root]) == ""
             }
             guard errno == ENOENT else { return false }
             parent.deleteLastPathComponent()

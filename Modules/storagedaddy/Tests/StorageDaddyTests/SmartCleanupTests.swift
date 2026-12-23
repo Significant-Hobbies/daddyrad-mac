@@ -69,6 +69,9 @@ struct SmartCleanupTests {
             CleanupRow(group: group, title: item.path, id: item.path, bytes: item.allocatedBytes,
                        item: item, recommended: item.path == "/go")
         }
+        #expect(CleanupRow.selection(for: 100, rows: rows) == ["/go"])
+        #expect(CleanupRow.selection(for: 150, rows: rows) == ["/go", "/build"])
+        #expect(CleanupRow.selection(for: 100_000_000_000, rows: rows) == ["/go", "/build", "/node_modules"])
         let batch = rows.filter(\.inBatch)
         #expect(batch.map(\.id) == ["/go", "/build", "/node_modules"])
         #expect(batch.filter(\.recommended).map(\.id) == ["/go"])

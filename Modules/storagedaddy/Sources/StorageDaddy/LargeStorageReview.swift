@@ -53,7 +53,11 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 return inventory
             }
             group.addTask {
-                do { return Inventory(entries: try await discover(home: home, exclusions: exclusions)) }
+                do { return Inventory(entries: try await discover(home: home, exclusions: exclusions, uvOnly: false)) }
+                catch { return Inventory(errors: ["Large files: " + error.localizedDescription]) }
+            }
+            group.addTask {
+                do { return Inventory(entries: try await discover(home: home, exclusions: exclusions, uvOnly: true)) }
                 catch { return Inventory(errors: ["Large files: " + error.localizedDescription]) }
             }
             if home.resolvingSymlinksInPath().path == FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path {
@@ -141,8 +145,11 @@ struct LargeStorageEntry: Identifiable, Sendable {
                          errors: capped ? ["The large-file search stopped after \(limitPerRoot.formatted()) entries in a folder. Scan that folder for full coverage."] : [])
     }
 
-    static func discover(home: URL, exclusions: [String]) async throws -> [Self] {
+    static func discover(home: URL, exclusions: [String], uvOnly: Bool? = nil) async throws -> [Self] {
         let catalog: [(String, String, String, StorageFindingExplanation.Kind)] = [
+            (".fleet/reviews", "Fleet review history", "Protected review records. These are not generated build caches.", .history),
+            (".fleet/recovery", "Fleet recovery copies", "Protected rollback copies from earlier cleanup and repository work.", .backup),
+            ("Library/Application Support/Pace/Models", "Pace local models", "Model files used by Pace. Manage these in Pace.", .model),
             ("Library/Application Support/com.codevetter.desktop/codevetter.db", "CodeVetter database", "Contains analysis snapshots and review history. Removing the database would erase both.", .history),
             ("Library/Application Support/Cursor/snapshots", "Cursor snapshots", "Stores previous versions of work. Removing snapshots can cost you the ability to restore an edit.", .history),
             ("Library/Application Support/Pace/LocalAppBackups.noindex", "Pace rollback copies", "Older app builds kept for rollback. Inspect individual versions before removing any.", .backup),
@@ -154,6 +161,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
         let policy = FolderExclusions(paths: exclusions)
         var entries: [Self] = []
         for (relative, title, detail, kind) in catalog {
+            if let uvOnly, uvOnly != (kind == .uv) { continue }
             try Task.checkCancellation()
             let url = home.appendingPathComponent(relative).standardizedFileURL
             var st = stat()
@@ -163,12 +171,15 @@ struct LargeStorageEntry: Identifiable, Sendable {
             if st.st_mode & S_IFMT == S_IFREG { bytes = Int64(st.st_blocks) * 512 }
             else if st.st_mode & S_IFMT == S_IFDIR {
                 guard let size = try? PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/du"),
-                    arguments: ["-skx", url.path], directory: home, timeout: 30), size.status == 0,
+                    arguments: ["-skx", url.path], directory: home, timeout: kind == .uv ? 180 : 60), size.status == 0,
                       let first = size.output.split(whereSeparator: { $0.isWhitespace }).first,
                       let kib = Int64(first), kib > 0, kib <= Int64.max / 1024 else { continue }
                 bytes = kib * 1024
             } else { continue }
-            if bytes >= 100_000_000 { entries.append(Self(url: url, title: title, explanation: detail, bytes: bytes, knownKind: kind)) }
+            if bytes >= 100_000_000 {
+                let blocked = kind == .uv ? SpaceTargetCache.lockReason(tool: .uv, directory: url) : nil
+                entries.append(Self(url: url, title: title, explanation: blocked ?? detail, bytes: bytes, knownKind: kind))
+            }
         }
         return entries.sorted { $0.bytes > $1.bytes }
     }

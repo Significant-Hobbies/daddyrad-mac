@@ -143,7 +143,7 @@ struct CleanupSummary: Codable, Sendable {
         Task { await capacity() }
     }
 
-    private func refresh() {
+    func refresh() {
         guard model.isFindingStorageCulprits else { rows = []; return }
         let scanning = model.measuringCulprits || model.measuringCulpritInventory
         rowPlanID = model.developerCleanupPlan?.id

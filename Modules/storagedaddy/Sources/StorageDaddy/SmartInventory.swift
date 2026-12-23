@@ -107,6 +107,22 @@ struct CleanupRow: Identifiable {
         }
     }
 
+    /// Select only rebuildable rows, starting with idle package caches.
+    /// The target is an estimate. Never fill a gap with a VM, Trash or user data.
+    static func selection(for target: Int64, rows: [Self]) -> Set<String> {
+        var remaining = target
+        var result = Set<String>()
+        let eligible = rows.filter(\.inBatch).sorted {
+            if $0.recommended != $1.recommended { return $0.recommended }
+            if $0.group != $1.group { return $0.group == .builds }
+            return $0.bytes > $1.bytes
+        }
+        for row in eligible where remaining > 0 {
+            if result.insert(row.id).inserted { remaining -= row.bytes }
+        }
+        return result
+    }
+
     static func selectionIDs(_ rows: [Self], in plan: DeveloperCleanupReview, snapshot: UUID?) -> Set<DeveloperCleanupReview.Item.ID>? {
         guard snapshot == plan.id, !rows.isEmpty else { return nil }
         let current = Dictionary(uniqueKeysWithValues: plan.items.map { ($0.id, $0) })

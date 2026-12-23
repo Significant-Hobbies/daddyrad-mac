@@ -96,7 +96,7 @@ public enum PackageCacheTool: String, CaseIterable, Identifiable, Sendable {
     }
     /// Scope native prune to the reviewed directory. pnpm normally also purges its
     /// separate metadata cache, so give it a private scratch cache for this command.
-    public func pruneReviewedStore(executable: URL, directory: URL, home: URL) throws -> PackageToolCommandResult {
+    public func pruneReviewedStore(executable: URL, directory: URL, home: URL, clearUV: Bool = false) throws -> PackageToolCommandResult {
         guard [.lume, .pnpm, .uv].contains(self), directory.path == directory.resolvingSymlinksInPath().path,
               try cacheDirectory(executable: executable, home: home).path == directory.path else {
             throw CocoaError(.fileWriteNoPermission)
@@ -122,7 +122,7 @@ public enum PackageCacheTool: String, CaseIterable, Identifiable, Sendable {
         if self == .uv, URL(fileURLWithPath: String(cString: storePath)).standardizedFileURL.path != directory.path {
             throw CocoaError(.fileWriteNoPermission)
         }
-        let uvArguments = ["--offline", "--no-config", "cache", "prune", "--cache-dir", directory.path]
+        let uvArguments = ["--offline", "--no-config", "cache", clearUV ? "clean" : "prune", "--cache-dir", directory.path]
         var uvEnvironment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("UV_") }
         uvEnvironment["UV_LOCK_TIMEOUT"] = "2"
         uvEnvironment["TMPDIR"] = String(cString: scratchPath)

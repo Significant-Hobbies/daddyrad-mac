@@ -984,7 +984,7 @@ struct FileTypeStats: Sendable {
         }
     }
 
-    func pruneReviewedUVCache(_ cache: SpaceTargetCache) async throws -> Int64? {
+    func pruneReviewedUVCache(_ cache: SpaceTargetCache, clear: Bool = false) async throws -> Int64? {
         refreshExcludedFolders()
         guard canEditCleanupReview, cache.tool == .uv, isFindingStorageCulprits,
               cache.home.path == culpritSearchHome?.path else {
@@ -993,7 +993,7 @@ struct FileTypeStats: Sendable {
         let resumeDiscovery = measuringCulprits
         freezeCleanupReview()
         busy = true
-        progress = "Pruning the reviewed uv cache…"
+        progress = clear ? "Clearing the reviewed uv cache…" : "Pruning the reviewed uv cache…"
         var changed = false
         var capacityAfterPrune: StartupCapacity?
         defer {
@@ -1003,7 +1003,7 @@ struct FileTypeStats: Sendable {
         let exclusions = excludedFolders
         let worker = Task.detached(priority: .userInitiated) {
             let before = StartupCapacity.measure()
-            try cache.pruneUV(exclusions: exclusions)
+            try cache.pruneUV(exclusions: exclusions, clear: clear)
             return (before, StartupCapacity.measure())
         }
         let (before, after) = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
@@ -1137,6 +1137,26 @@ struct FileTypeStats: Sendable {
     }
 
     private var discoveryID: UUID?
+    // Finish scanning while the confirmation sheet is open, but never replace
+    // the IDs of the rows being reviewed. A new run invalidates this hold.
+    private var heldReviewID: UUID?
+    @Published private(set) var pendingReview: DeveloperCleanupReview?
+
+    func holdCleanupReview() {
+        heldReviewID = discoveryID
+        pendingReview = nil
+    }
+
+    func releaseCleanupReview() {
+        defer { heldReviewID = nil; pendingReview = nil }
+        guard let pendingReview, heldReviewID != nil, developerCleanupOutcome == nil else { return }
+        developerCleanupPlan = pendingReview
+    }
+
+    private func publishReview(_ plan: DeveloperCleanupReview, runID: UUID) {
+        if heldReviewID == runID { pendingReview = plan }
+        else { developerCleanupPlan = plan }
+    }
     var measuringCulprits: Bool { discoveryID != nil && isFindingStorageCulprits }
     @Published private(set) var searchingForMoreCleanup = false
     @Published private(set) var culpritScanStage: CulpritScanStage?
@@ -1149,6 +1169,8 @@ struct FileTypeStats: Sendable {
     /// Freeze the visible review before acting on it. Late discovery cannot
     /// replace its item IDs, reset the selection or end a new cleanup operation.
     func freezeCleanupReview() {
+        heldReviewID = nil
+        pendingReview = nil
         guard measuringCulprits else { return }
         task?.cancel()
         discoveryID = nil
@@ -1260,6 +1282,8 @@ struct FileTypeStats: Sendable {
         let planner = developerCleanupPlanner
         let quickPlanner = quickProjectPlanner
         let runID = UUID()
+        heldReviewID = nil
+        pendingReview = nil
         discoveryID = runID
         task = Task {
             defer {
@@ -1360,7 +1384,7 @@ struct FileTypeStats: Sendable {
                 try Task.checkCancellation()
                 guard discoveryID == runID else { return }
                 developerCleanupOutcome = nil
-                developerCleanupPlan = plan
+                publishReview(plan, runID: runID)
                 if cacheHome == nil { developerCleanupFolders = plan.scopes.map(\.path) }
                 progress = "\(plan.items.count) developer folders found"
             } catch is CancellationError { if discoveryID == runID { progress = "Developer scan cancelled" } }
@@ -1385,21 +1409,21 @@ struct FileTypeStats: Sendable {
 
     private func showInitialCleanupReview(_ plan: DeveloperCleanupReview, runID: UUID) {
         guard discoveryID == runID, task?.isCancelled == false else { return }
-        developerCleanupPlan = plan
+        publishReview(plan, runID: runID)
         searchingForMoreCleanup = true
     }
 
-    func confirmDeveloperCleanup(planID: UUID, ids: Set<DeveloperCleanupReview.Item.ID>, permanently: Bool) {
+    @discardableResult func confirmDeveloperCleanup(planID: UUID, ids: Set<DeveloperCleanupReview.Item.ID>, permanently: Bool) -> Bool {
         refreshExcludedFolders()
         guard let plan = editableDeveloperCleanupPlan(planID), !ids.isEmpty,
               ids.isSubset(of: developerCleanupSelectedIDs),
-              permanently == developerCleanupDeletesPermanently else { return }
+              permanently == developerCleanupDeletesPermanently else { return false }
         let exclusions = FolderExclusions(paths: excludedFolders)
         guard plan.items.filter({ ids.contains($0.id) }).allSatisfy({
             !exclusions.blocksCleanup(URL(fileURLWithPath: $0.path))
         }) else {
             developerCleanupError = "An excluded location is in this selection. Scan again to review the current locations."
-            return
+            return false
         }
         freezeCleanupReview()
         developerCleanupError = nil
@@ -1444,6 +1468,7 @@ struct FileTypeStats: Sendable {
             }
             progress = outcome.cancelled ? "Developer cleanup cancelled" : "Developer cleanup complete"
         }
+        return true
     }
 
     func scanUserCachesForCleanup() {

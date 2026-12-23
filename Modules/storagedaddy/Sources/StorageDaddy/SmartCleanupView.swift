@@ -45,6 +45,7 @@ private extension CleanupSummary.Category {
         let rows: [CleanupRow]
         let plan: UUID?
         let combined: Bool
+        var target: Int64?
     }
 
     public init(session: StorageWorkspaceSession, details: @escaping () -> Void) {
@@ -116,8 +117,11 @@ private extension CleanupSummary.Category {
                 if !smart.reviewing && !model.measuringCulpritInventory { smart.scan() }
             }
         }
-        .sheet(item: $review, onDismiss: { smart.reviewing = false }) { snapshot in
-            CleanupSheet(review: snapshot, model: model, smart: smart, details: details)
+        .sheet(item: $review, onDismiss: { model.releaseCleanupReview(); smart.reviewing = false }) { snapshot in
+            CleanupSheet(review: snapshot, model: model, smart: smart, details: details) {
+                model.releaseCleanupReview()
+                show(nil, target: snapshot.target)
+            }.id(snapshot.id)
         }
     }
 
@@ -138,10 +142,17 @@ private extension CleanupSummary.Category {
                 Text(gap > 0 ? "\(space(gap)) to reach \(summary.targetPercent)% used" : "Within your \(summary.targetPercent)% target")
                     .foregroundStyle(.secondary)
             }
-            Button(ready > 0 ? "Review \(space(ready))" : "Review cleanup") {
-                show(nil)
-            }.buttonStyle(.borderedProminent).controlSize(.large)
-                .disabled(ready == 0 || !model.canEditCleanupReview || smart.maintaining)
+            VStack(spacing: 6) {
+                Button(ready > 0 ? "Review \(space(ready))" : "Review cleanup") {
+                    show(nil)
+                }.buttonStyle(.borderedProminent).controlSize(.large)
+                HStack {
+                    ForEach([100, 150], id: \.self) { gb in
+                        Button("Aim for \(gb) GB") { show(nil, target: Int64(gb) * 1_000_000_000) }
+                            .buttonStyle(.link).font(.callout)
+                    }
+                }
+            }.disabled(ready == 0 || !model.canEditCleanupReview || smart.maintaining)
         }.padding(18).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
     }
 
@@ -216,11 +227,13 @@ private extension CleanupSummary.Category {
         }
     }
 
-    private func show(_ category: CleanupSummary.Category?) {
+    private func show(_ category: CleanupSummary.Category?, target: Int64? = nil) {
+        smart.refresh()
         let rows = smart.rows.filter { row in category.map { $0.id == row.group.rawValue } ?? row.inBatch }
         guard !rows.isEmpty else { return }
+        if category == nil || rows.contains(where: { $0.item != nil }) { model.holdCleanupReview() }
         smart.reviewing = true
-        review = Review(title: category?.title ?? "Review cleanup", rows: rows, plan: smart.rowPlanID, combined: category == nil)
+        review = Review(title: category?.title ?? "Review cleanup", rows: rows, plan: smart.rowPlanID, combined: category == nil, target: target)
     }
 
     private func delta(_ value: Int64) -> String {
@@ -259,6 +272,7 @@ private struct CleanupSheet: View {
     @ObservedObject var model: ExplorerModel
     @ObservedObject var smart: SmartCleanup
     let details: () -> Void
+    let updateChoices: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selection = Set<String>()
     @State private var trash: LargeStorageEntry?
@@ -298,6 +312,37 @@ private struct CleanupSheet: View {
     }
 
     private var selected: [CleanupRow] { review.rows.filter { selection.contains($0.id) } }
+    private var selectedBytes: Int64 { selected.reduce(0) { $0 + $1.bytes } }
+
+    @ViewBuilder private var goalControls: some View {
+        if let target = review.target {
+            let gap = max(0, target - selectedBytes)
+            Text(gap == 0 ? "Estimated target reached" : "\(space(gap)) short of \(space(target)) · \(space(selectedBytes)) selected")
+                .font(.headline).foregroundStyle(gap == 0 ? Color.mint : Color.orange)
+            Text("Builds and dependencies are selected up to your goal. You may need to rebuild or reinstall them.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Only idle caches start selected. Add builds or dependencies if you’re ready to rebuild or reinstall them.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if model.pendingReview != nil {
+            Button("Review newer scan results and reset selection", action: updateChoices)
+                .buttonStyle(.link)
+        } else if smart.summary.scanning {
+            Text("Still scanning. Your current selection stays fixed.").font(.caption).foregroundStyle(.secondary)
+        }
+        let separate = smart.rows.compactMap(\.file).filter { $0.vm != nil || $0.knownKind == .uv }
+        if !separate.isEmpty {
+            HStack {
+                Text("Review separately").foregroundStyle(.secondary)
+                ForEach(separate) { file in
+                    Button((file.vm == nil ? "Python cache" : "Stopped VM") + " · " + space(file.bytes)) { focused = file }
+                        .help(file.explanation)
+                }
+            }
+        }
+    }
+
     private var filtered: [CleanupRow] {
         query.isEmpty ? review.rows : review.rows.filter { $0.id.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query) || ($0.reason?.localizedCaseInsensitiveContains(query) ?? false) }
     }
@@ -311,8 +356,7 @@ private struct CleanupSheet: View {
             }
             if review.combined {
                 batchControls
-                Text("Only idle caches start selected. Add builds or dependencies if you’re ready to rebuild or reinstall them.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                goalControls
             } else if review.rows.first?.group == .fleet {
                 let reasons = Dictionary(grouping: review.rows.filter { !$0.trashable }.compactMap(\.reason), by: { $0 })
                 if review.rows.contains(where: \.trashable) {
@@ -386,8 +430,11 @@ private struct CleanupSheet: View {
                         .disabled(!model.canEditCleanupReview)
                 }
             }
-        }.padding(22).frame(width: 650, height: review.combined ? 570 : 510)
-        .onAppear { selection = Set(review.rows.filter(\.recommended).map(\.id)) }
+        }.padding(22).frame(width: 650, height: review.combined ? 610 : 510)
+        .onAppear {
+            selection = review.target.map { CleanupRow.selection(for: $0, rows: review.rows) }
+                ?? Set(review.rows.filter(\.recommended).map(\.id))
+        }
         .sheet(item: $focused) { file in
             if file.vm != nil {
                 LargeStorageReviewSheet(presentation: .virtualMachine(file), onScan: { _ in }).environmentObject(model)
@@ -418,7 +465,11 @@ private struct CleanupSheet: View {
         }
         model.setDeveloperCleanupSelection(ids, planID: plan.id)
         model.setDeveloperCleanupDeletesPermanently(true, planID: plan.id)
-        model.confirmDeveloperCleanup(planID: plan.id, ids: ids, permanently: true)
+        guard model.confirmDeveloperCleanup(planID: plan.id, ids: ids, permanently: true) else {
+            message = model.developerCleanupError ?? "Cleanup could not start. Refresh your selection."
+            return
+        }
+        smart.notice = nil
         dismiss()
     }
 }
