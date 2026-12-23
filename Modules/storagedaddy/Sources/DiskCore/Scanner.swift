@@ -676,7 +676,7 @@ private final class DirectoryReader: @unchecked Sendable {
         return entries
     }
 
-    private func parseBulkEntries(from bytes: UnsafeRawBufferPointer, count: Int, into entries: inout [EntryMetadata], allowPartial: Bool) throws {
+    fileprivate func parseBulkEntries(from bytes: UnsafeRawBufferPointer, count: Int, into entries: inout [EntryMetadata], allowPartial: Bool) throws {
         var offset = 0
         for index in 0 ..< count {
             if index & 255 == 0 { try cancellation.check() }
@@ -714,7 +714,10 @@ private final class DirectoryReader: @unchecked Sendable {
                   has(returned.commonattr, ATTR_CMN_OBJTYPE),
                   has(returned.commonattr, ATTR_CMN_MODTIME),
                   has(returned.commonattr, ATTR_CMN_FILEID) else {
-                throw BulkFallback.missingMetadata
+                guard allowPartial else { throw BulkFallback.missingMetadata }
+                failedRecords += 1
+                offset = recordEnd
+                continue
             }
 
             let reference = try read(attrreference_t.self, from: bytes, at: cursor, through: recordEnd)
@@ -749,7 +752,10 @@ private final class DirectoryReader: @unchecked Sendable {
                 cursor += MemoryLayout<UInt32>.size
                 mountPoint = status & UInt32(DIR_MNTSTATUS_MNTPOINT) != 0
             } else if directory {
-                throw BulkFallback.missingMetadata
+                guard allowPartial else { throw BulkFallback.missingMetadata }
+                failedRecords += 1
+                offset = recordEnd
+                continue
             }
 
             // Unknown link counts conservatively retain identity tracking.
@@ -784,7 +790,10 @@ private final class DirectoryReader: @unchecked Sendable {
             }
             if !directory, !symlink,
                (!has(returned.fileattr, ATTR_FILE_DATALENGTH) || !has(returned.fileattr, ATTR_FILE_DATAALLOCSIZE)) {
-                throw BulkFallback.missingMetadata
+                guard allowPartial else { throw BulkFallback.missingMetadata }
+                failedRecords += 1
+                offset = recordEnd
+                continue
             }
 
             entries.append(
@@ -863,6 +872,15 @@ private enum ScannerFailure: LocalizedError {
 /// Internal test instrumentation. It is deliberately absent from the public API.
 enum DiskScannerDiagnostics {
     static let shared = DiskScannerDiagnosticsStore()
+
+    static func decode(_ data: Data, count: Int, allowPartial: Bool) throws -> ([String], Int) {
+        let reader = DirectoryReader(backend: .bulk, cancellation: ScanCancellation())
+        var entries: [EntryMetadata] = []
+        try data.withUnsafeBytes {
+            try reader.parseBulkEntries(from: $0, count: count, into: &entries, allowPartial: allowPartial)
+        }
+        return (entries.map(\.name), reader.failedRecords)
+    }
 }
 
 struct DiskScannerBackendCounters: Sendable, Equatable {
@@ -1069,6 +1087,10 @@ package struct DiskFootprint: Sendable {
     package var sensitiveCount = 0
     package var mountCount = 0
     package var unreadableCount = 0
+    static func precedes(_ area: String, _ bucket: Bucket, _ previousArea: String, _ previous: Bucket) -> Bool {
+        (area, bucket.kind, bucket.path) < (previousArea, previous.kind, previous.path)
+    }
+
     package var deniedByArea: [String: Int] = [:]
     package var accessDenied: Int { deniedByArea.values.reduce(0, +) }
 
@@ -1225,7 +1247,9 @@ package struct DiskFootprint: Sendable {
                     folders[id].bytes += item.allocatedBytes
                     if let key = item.allocationIdentity {
                         if let old = seen[key] {
-                            guard (bucket.kind, bucket.path, area) < (old.owner.kind, old.owner.path, old.area) else { continue }
+                            // A repository marker can change the category but must
+                            // never move a shared allocation between physical areas.
+                            guard Self.precedes(area, bucket, old.area, old.owner) else { continue }
                             result.areaBytes[old.area, default: 0] -= old.bytes
                             result.buckets[old.owner, default: 0] -= old.bytes
                         }
