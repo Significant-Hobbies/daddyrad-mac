@@ -147,6 +147,7 @@ struct BlockingScheduleCard: View {
     let editingEnabled: Bool
     let filterEnabled: Bool
     let edit: (ScheduledSiteBlock) -> Void
+    let controller: BlockingController
 
     var body: some View {
         SMCard {
@@ -170,6 +171,15 @@ struct BlockingScheduleCard: View {
                     }
                     Spacer(minLength: 12)
                     editAction.disabled(!editingEnabled)
+                }
+                if group.schedules.count > 1 {
+                    ForEach(group.schedules, id: \.self) { schedule in
+                        HStack {
+                            Text(schedule.hostname.value).font(.callout)
+                            Spacer()
+                            RulePauseControl(controller: controller, rule: .schedule(schedule), name: schedule.hostname.value, removable: true)
+                        }
+                    }
                 }
                 Divider().padding(.vertical, 4)
                 HStack(alignment: .top, spacing: 20) {
@@ -198,6 +208,7 @@ struct BlockingScheduleCard: View {
 
     @ViewBuilder private var editAction: some View {
         if group.schedules.count == 1, let schedule = group.schedules.first {
+            RulePauseControl(controller: controller, rule: .schedule(schedule), name: schedule.hostname.value, removable: true)
             Button("Edit schedule") { edit(schedule) }
                 .accessibilityLabel("Edit schedule for \(schedule.hostname.value)")
         } else {

@@ -362,6 +362,14 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
         saveRuleChange { try $0.replacingScheduledSite(original, with: replacement) }
     }
 
+    func setPause(_ rule: BlockingRule, until end: Date?) {
+        _ = saveRuleChange { try $0.settingPause(rule, until: end) }
+    }
+
+    func removeRule(_ rule: BlockingRule) {
+        _ = saveRuleChange { try $0.removingRule(rule) }
+    }
+
     private func saveRuleChange(_ change: @escaping @Sendable (CommittedBlockingRules) throws -> CommittedBlockingRules) -> Bool {
         guard ready, !busy, let committed, let rulesURL else { return false }
         refreshGeneration &+= 1
