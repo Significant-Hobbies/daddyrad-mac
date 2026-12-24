@@ -219,6 +219,7 @@ extension FleetManagedCheckout {
     /// Measure and inspect in parallel. A replaced directory cannot inherit a
     /// preview, even if Fleet reuses its name.
     package static func previews(_ candidates: [GitWorktreeCandidate], exclusions: [String],
+                                 home: URL = FileManager.default.homeDirectoryForCurrentUser,
                                  progress: @Sendable (Int, Int) async -> Void) async throws -> [Preview] {
         try await withThrowingTaskGroup(of: Preview?.self) { group in
             var pending = candidates.makeIterator()
@@ -226,9 +227,9 @@ extension FleetManagedCheckout {
                 guard let tree = pending.next() else { return }
                 group.addTask {
                     try Task.checkCancellation()
-                    guard var result = try? inspect(tree, exclusions: exclusions) else { return nil }
+                    guard var result = try? inspect(tree, exclusions: exclusions, home: home) else { return nil }
                     if !result.eligible {
-                        result.output = try? await RetiredBuild.review(tree, exclusions: exclusions)
+                        result.output = try? await RetiredBuild.review(tree, exclusions: exclusions, home: home)
                     }
                     return result
                 }

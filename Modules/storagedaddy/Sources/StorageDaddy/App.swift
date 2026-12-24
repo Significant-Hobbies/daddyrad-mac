@@ -1465,7 +1465,7 @@ struct FileTypeStats: Sendable {
                 try Task.checkCancellation()
                 // Start Fleet immediately. Its per-checkout Git and lease checks are
                 // independent of package stores and project artifact enumeration.
-                async let fleetReviews = FleetManagedCheckout.previews(retired, exclusions: exclusions) { [self] checked, count in
+                async let fleetReviews = FleetManagedCheckout.previews(retired, exclusions: exclusions, home: cacheHome) { [self] checked, count in
                     await updateCulpritScanStage(checked == count ? .projects : .worktrees(checked: checked, total: count), runID: runID)
                 }
                 let caches = try await downloads + otherCaches
