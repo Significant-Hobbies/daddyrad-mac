@@ -1359,7 +1359,6 @@ struct FileTypeStats: Sendable {
                 try Task.checkCancellation()
                 // Start Fleet immediately. Its per-checkout Git and lease checks are
                 // independent of package stores and project artifact enumeration.
-                async let fleetSizes = GitWorktreeManager.measure(retired)
                 async let fleetReviews = FleetManagedCheckout.previews(retired, exclusions: exclusions) { [self] checked, count in
                     await updateCulpritScanStage(checked == count ? .projects : .worktrees(checked: checked, total: count), runID: runID)
                 }
@@ -1397,13 +1396,16 @@ struct FileTypeStats: Sendable {
                 measured.projectsMeasured = true
                 measured.managedInventory = retired
                 await showInitialCleanupReview(measured, runID: runID)
-                let sized = try await fleetSizes
+                // du opens checkout folders. Run it after the project and Fleet
+                // activity probes so our own measurement cannot block cleanup.
+                let reports = try await fleetReviews
+                try Task.checkCancellation()
+                let sized = try GitWorktreeManager.measure(retired)
                 if !sized.isEmpty && sized.allSatisfy({ $0.allocatedBytes == 0 }) {
                     await reportInventoryFailure("Fleet sizes unavailable. Refresh when the disk is less busy.", runID: runID)
                 }
                 measured.managedInventory = sized
                 await showInitialCleanupReview(measured, runID: runID)
-                let reports = try await fleetReviews
                 let byPath = Dictionary(uniqueKeysWithValues: sized.map { ($0.id, $0) })
                 let verified = reports.compactMap { preview in
                     byPath[preview.candidate.id].flatMap { preview.measured($0) }
