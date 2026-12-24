@@ -1065,7 +1065,7 @@ struct FileTypeStats: Sendable {
             throw CocoaError(.userCancelled)
         }
         let resumeDiscovery = measuringCulprits || (entry.manualFolder != nil && measuringCulpritInventory)
-        if entry.manualFolder != nil && measuringCulpritInventory { stopCulpritInventory() }
+        if entry.manualFolder != nil && measuringCulpritInventory { cancelCulpritInventory() }
         freezeCleanupReview()
         busy = true
         progress = "Checking " + entry.title

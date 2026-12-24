@@ -59,6 +59,11 @@ struct CleanupFoldersTests {
         try await model.trashLargeItem(second) { url in destination = url; return nil }
         #expect(destination?.path == project.path)
         #expect(fm.fileExists(atPath: file.path))
+        let derived = root.appendingPathComponent("DerivedData")
+        try fm.createDirectory(at: derived.appendingPathComponent("Example/Build/Products/Debug/Example.app"), withIntermediateDirectories: true)
+        try Data([1]).write(to: derived.appendingPathComponent("worktrees"))
+        let generated = try await CleanupFolders.prepare(derived.path, excluding: [])
+        #expect(generated.id == derived.path)
         for marker in ["node-runtime/bin", "bare.git/worktrees/linked", "node-tools/lib/node_modules"] {
             let parent = root.appendingPathComponent(UUID().uuidString)
             try fm.createDirectory(at: parent.appendingPathComponent(marker), withIntermediateDirectories: true)

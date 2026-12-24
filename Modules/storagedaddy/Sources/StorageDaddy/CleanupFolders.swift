@@ -52,7 +52,7 @@ struct CleanupFolders {
         // A .git file also marks a linked checkout or submodule.
         for record in scan.nodes {
             let name = record.name.lowercased()
-            if name == "worktrees" || (name == ".git" && (!record.isDirectory || record.isSymlink)) {
+            if (name == "worktrees" && record.isDirectory) || (name == ".git" && (!record.isDirectory || record.isSymlink)) {
                 throw DiskAnalysisError.unsafePath(path: path, reason: "Review linked checkouts in Workspaces")
             }
             if ["agent workspaces.noindex", ".fleet", "task-evidence"].contains(name) {
@@ -61,7 +61,8 @@ struct CleanupFolders {
             guard record.isDirectory else { continue }
             if ["node-runtime", "node-tools", ".nvm", ".volta"].contains(name) ||
                 (name == "node_modules" && record.parent.map { scan.nodes[$0].name.lowercased() == "lib" } == true) ||
-                [".app", ".framework", ".xpc"].contains(where: name.hasSuffix) {
+                ([".app", ".framework", ".xpc"].contains(where: name.hasSuffix)
+                 && !scan.url(for: record.id).path.contains("/Build/Products/")) {
                 throw DiskAnalysisError.unsafePath(path: path, reason: "Contains an installed app or runtime")
             }
         }
