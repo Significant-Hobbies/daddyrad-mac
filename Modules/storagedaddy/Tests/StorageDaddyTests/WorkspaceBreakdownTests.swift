@@ -56,8 +56,26 @@ struct WorkspaceBreakdownTests {
         #expect(disk.classifiedBytes + disk.groups[.unknown, default: 0] + disk.free == disk.total)
         #expect(disk.ordered.filter { $0 != .unknown } == [.projects])
         footprint.buckets[.init(SpaceKind.apps.rawValue, "/Applications")] = 30
+        footprint.deniedByArea = ["Library": 1]
+        footprint.unreadableCount = 1
         let shared = DiskBreakdown(footprint, capacity: capacity)
         #expect(shared.classifiedBytes == 80)
         #expect(shared.overlap == 10)
+        #expect(shared.groups[.unknown] == 0)
+        #expect(shared.incompleteCoverage)
+        #expect(!disk.incompleteCoverage)
+    }
+
+    @MainActor @Test func stoppingRefreshLabelsThePriorMeasurement() throws {
+        let survey = DiskSurvey { [DiskBreakdown.root] }
+        survey.invalidateIfNeeded([DiskBreakdown.root])
+        survey.result = DiskBreakdown(DiskFootprint(), capacity: try #require(StartupCapacity(total: 100, available: 20)))
+        let date = survey.result?.measured
+        survey.rescan()
+        survey.stop()
+        #expect(survey.interrupted && survey.result?.measured == date)
+        survey.rescan()
+        #expect(!survey.interrupted)
+        survey.stop()
     }
 }

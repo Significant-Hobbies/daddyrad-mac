@@ -1,6 +1,7 @@
 import SwiftUI
 
 extension DiskBreakdown {
+    var incompleteCoverage: Bool { footprint.skipped > 0 || footprint.accessDenied > 0 }
     var classifiedBytes: Int64 { total - free - groups[.unknown, default: 0] }
 }
 
@@ -10,6 +11,7 @@ struct DiskAttribution: View {
     let disk: DiskBreakdown
     @ObservedObject var survey: DiskSurvey
     let inspect: (SpaceKind) -> Void
+    @State private var coverage = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -30,6 +32,10 @@ struct DiskAttribution: View {
                     }.buttonStyle(.plain).help("Inspect " + kind.rawValue)
                 }
             }.font(.callout)
+            ViewThatFits(in: .horizontal) {
+                HStack { measurement; Spacer(); warning }
+                VStack(alignment: .leading) { measurement; warning }
+            }.font(.caption)
             if disk.overlap > 0 {
                 Text("Measured allocations exceed used space by " + space(disk.overlap) + ". Blocks may be shared.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -37,8 +43,26 @@ struct DiskAttribution: View {
         }.padding(14).background(Ember.panel, in: RoundedRectangle(cornerRadius: 12))
     }
 
+    private var measurement: some View {
+        let status = survey.interrupted ? "Refresh stopped · Last scan" : survey.scanning ? "Refreshing · Last scan" : "Last scan"
+        return Text(status + " " + disk.measured.formatted(date: .abbreviated, time: .shortened))
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var warning: some View {
+        if disk.incompleteCoverage {
+            let count = disk.footprint.accessDenied
+            let text = count > 0 ? "Access denied in " + count.formatted() + " folders" : disk.footprint.skipped.formatted() + " skipped entries"
+            Button(text, systemImage: "info.circle") { coverage = true }
+                .buttonStyle(.plain).foregroundStyle(Ember.accent)
+                .popover(isPresented: $coverage) { DiskAccessDetails(disk: disk, survey: survey) }
+        }
+    }
+
     private var summary: some View {
-        Text(space(disk.classifiedBytes) + " classified of " + space(disk.total - disk.free) + " used")
+        Text(disk.overlap > 0 || disk.incompleteCoverage
+             ? space(disk.total - disk.free) + " used · " + space(disk.classifiedBytes + disk.overlap) + " attributed"
+             : space(disk.classifiedBytes) + " classified of " + space(disk.total - disk.free) + " used")
             .font(.headline)
     }
 

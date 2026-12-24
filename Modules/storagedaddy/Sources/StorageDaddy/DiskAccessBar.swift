@@ -99,7 +99,12 @@ struct DiskAccessDetails: View {
             if count > 0 {
                 Text("macOS denied access to \(count.formatted()) folders. Their sizes are unknown.")
             }
-            Text("This gap can also include filesystem metadata. Rescanning measures what’s readable and never deletes files.")
+            if disk.footprint.skipped > 0 {
+                Text("\(disk.footprint.excludedCount) excluded · \(disk.footprint.sensitiveCount) sensitive · \(disk.footprint.mountCount) mounts · \(disk.footprint.unreadableCount) unreadable · \(disk.footprint.failedRecords) incomplete")
+            }
+            Text(disk.groups[.unknown, default: 0] == 0
+                 ? "Shared allocations can offset unreadable data. A zero gap does not guarantee a complete scan."
+                 : "This gap can also include filesystem metadata. Rescanning measures what’s readable and never deletes files.")
                 .foregroundStyle(.secondary)
             Divider()
             DiskAccessBar(survey: survey)

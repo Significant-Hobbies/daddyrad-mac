@@ -183,6 +183,7 @@ struct DiskBreakdown: Sendable {
 @MainActor final class DiskSurvey: ObservableObject {
     @Published var result: DiskBreakdown?
     @Published var scanning = false
+    @Published private(set) var interrupted = false
     @Published var count = 0
     @Published var error: String?
     @Published var folder = DiskBreakdown.root
@@ -237,6 +238,7 @@ struct DiskBreakdown: Sendable {
         invalidateIfNeeded(paths)
         if !force && (scanning || (result?.measured.timeIntervalSinceNow ?? -1000) > -900) { return }
         stop()
+        interrupted = false
         scanning = true
         count = 0
         error = nil
@@ -259,6 +261,7 @@ struct DiskBreakdown: Sendable {
     }
 
     func stop() {
+        if scanning { interrupted = true }
         run = UUID()
         worker?.cancel()
         scanning = false

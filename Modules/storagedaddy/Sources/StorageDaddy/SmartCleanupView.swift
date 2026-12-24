@@ -552,7 +552,11 @@ private struct CleanupSheet: View {
                     Button("Move \(selection.count) to Trash", role: .destructive) {
                         let files = selected.compactMap(\.file)
                         dismiss()
-                        Task { await smart.trashMedia(files) }
+                        Task {
+                            await smart.trashMedia(files)
+                            survey.result = nil
+                            survey.rescan()
+                        }
                     }.disabled(!model.canEditCleanupReview)
                 } else if !selected.isEmpty {
                     Button("Permanently delete \(space(selected.reduce(0) { $0 + $1.bytes }))", role: .destructive) { clean() }
