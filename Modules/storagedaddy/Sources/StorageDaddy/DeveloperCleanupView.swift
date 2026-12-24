@@ -267,7 +267,8 @@ struct DeveloperCleanupView: View {
                     if model.canReuseCleanupReview {
                         Button("Review remaining items") {
                             model.openSpaceTarget(model.spaceTargetResult ?? model.spaceTarget,
-                                                  home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser)
+                                                  home: model.culpritSearchHome ?? FileManager.default.homeDirectoryForCurrentUser,
+                                                  measureReviewFolders: model.measuringReviewFolders)
                         }.disabled(!model.canStartDeveloperCleanup)
                     }
                     repeatSearch

@@ -316,6 +316,10 @@ struct LargeStorageReviewTests {
         #expect(model.reusedCleanupReviewDate == nil)
         #expect(model.developerCleanupPlan?.id != planID)
         #expect((model.culpritInventory?.entries.first { $0.id == cache.path }?.bytes ?? 0) >= 100_000_000)
+        let measuredID = try #require(model.developerCleanupPlan?.id)
+        model.openSpaceTarget(nil, home: home, measureReviewFolders: model.measuringReviewFolders)
+        #expect(model.reusedCleanupReviewDate != nil)
+        #expect(model.developerCleanupPlan?.id == measuredID)
     }
 
     @Test func measuresOnlyRecognizedLocationsAndHonorsExclusions() async throws {
