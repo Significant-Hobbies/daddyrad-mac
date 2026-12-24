@@ -36,6 +36,7 @@ extension CleanupSummary.Category {
     @ObservedObject private var survey: DiskSurvey
     private let openFolder: () -> Void
     @State private var tab = "Overview"
+    @State private var diskFocus: SpaceKind?
     @State private var review: Review?
     @State private var added = false
     @State private var confirmedFolder: LargeStorageEntry?
@@ -129,7 +130,7 @@ extension CleanupSummary.Category {
                         }.font(.callout).foregroundStyle(.secondary)
                     }
                     if let disk = survey.result {
-                        DiskSpaceTable(disk: disk, survey: survey, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map", folders: $smart.folders) { path in
+                        DiskSpaceTable(disk: disk, survey: survey, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map", folders: $smart.folders, initialKind: diskFocus) { path in
                             survey.folder = path
                             openFolder()
                         } review: { title, rows in
@@ -161,6 +162,7 @@ extension CleanupSummary.Category {
             model.refreshExcludedFolders()
             survey.load(model.currentExcludedFolders)
         }
+        .onChange(of: tab) { _, next in if next != "Disk" { diskFocus = nil } }
         .onChange(of: model.excludedFolders) { _, paths in survey.load(paths) }
         .onChange(of: smart.needsExclusionRefresh) { _, pending in
             if pending {
@@ -188,7 +190,7 @@ extension CleanupSummary.Category {
             AddedFoldersSheet(smart: smart, model: model, survey: survey) { confirmedFolder = $0 }
         }
         .sheet(item: $review, onDismiss: { smart.endReview() }) { snapshot in
-            CleanupSheet(review: snapshot, model: model, smart: smart, details: details) {
+            CleanupSheet(review: snapshot, model: model, smart: smart, survey: survey, details: details) {
                 model.releaseCleanupReview()
                 show(nil)
             }.id(snapshot.id)
@@ -225,7 +227,8 @@ extension CleanupSummary.Category {
             if let error = survey.error {
                 Text(error).foregroundStyle(.secondary).lineLimit(2).help(error)
             }
-            CleanupOverview(categories: summary.categories, cached: cached, scanning: summary.scanning,
+            CleanupOverview(survey: survey, inspect: { kind in diskFocus = kind; tab = "Disk" },
+                            categories: summary.categories, cached: cached, scanning: summary.scanning,
                             interrupted: model.culpritInventoryCancelled,
                             disabled: !model.canEditCleanupReview || smart.maintaining || smart.reviewing,
                             eligible: ready, review: show) {
@@ -404,12 +407,14 @@ private struct CleanupSheet: View {
     let review: SmartCleanupView.Review
     @ObservedObject var model: ExplorerModel
     @ObservedObject var smart: SmartCleanup
+    let survey: DiskSurvey
     let details: () -> Void
     let updateChoices: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selection = Set<String>()
     @State private var trash: LargeStorageEntry?
     @State private var focused: LargeStorageEntry?
+    private var workspaces: Bool { !review.combined && !review.rows.isEmpty && review.rows.allSatisfy { $0.group == .fleet } }
     private var media: Bool { review.rows.allSatisfy { $0.group == .evidence } }
     @State private var query = ""
     @State private var message: String?
@@ -481,59 +486,51 @@ private struct CleanupSheet: View {
             HStack {
                 Text(review.title).font(.title.bold())
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(SMMacButtonStyle(.secondary))
             }
-            if review.combined {
-                batchControls
-                reviewControls
-            } else if review.rows.first?.group == .fleet {
-                let reasons = Dictionary(grouping: review.rows.filter { !$0.trashable }.compactMap(\.reason), by: { $0 })
-                if review.rows.contains(where: \.trashable) {
-                    Button("Show build output only") { query = query == "Ignored Astro build output" ? "" : "Ignored Astro build output" }
+            if workspaces {
+                WorkspaceBreakdownView(rows: review.rows, selection: $selection) { trash = $0 }
+            } else {
+                if review.combined {
+                    batchControls
+                    reviewControls
                 }
-                HStack {
-                    ForEach(reasons.keys.sorted { reasons[$0]!.count > reasons[$1]!.count }.prefix(3), id: \.self) { reason in
-                        Button("\(reasons[reason]?.count ?? 0) " + reason.replacingOccurrences(of: "Kept · ", with: "")) {
-                            query = query == reason ? "" : reason
-                        }.lineLimit(1).help(reason)
+                TextField("Filter by name, path or reason", text: $query)
+                if review.rows.contains(where: { $0.item != nil || (media && $0.trashable) }) {
+                    HStack {
+                        Button(query.isEmpty ? "Select eligible" : "Select matching") { selection.formUnion(filtered.filter { $0.item != nil || (media && $0.trashable) }.map(\.id)) }
+                        Button("Clear") { selection.removeAll() }
+                        Spacer()
+                        Text("\(selection.count) selected · \(space(selected.reduce(0) { $0 + $1.bytes }))")
                     }
                 }
-            }
-            TextField("Filter by name, path or reason", text: $query)
-            if review.rows.contains(where: { $0.item != nil || (media && $0.trashable) }) {
-                HStack {
-                    Button(query.isEmpty ? "Select eligible" : "Select matching") { selection.formUnion(filtered.filter { $0.item != nil || (media && $0.trashable) }.map(\.id)) }
-                    Button("Clear") { selection.removeAll() }
-                    Spacer()
-                    Text("\(selection.count) selected · \(space(selected.reduce(0) { $0 + $1.bytes }))")
-                }
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(filtered) { row in
-                        HStack {
-                            if row.item != nil || (media && row.trashable) {
-                                Toggle(row.title, isOn: Binding(get: { selection.contains(row.id) }, set: {
-                                    if $0 { selection.insert(row.id) } else { selection.remove(row.id) }
-                                })).toggleStyle(.checkbox).labelsHidden()
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(filtered) { row in
+                            HStack {
+                                if row.item != nil || (media && row.trashable) {
+                                    Toggle(row.title, isOn: Binding(get: { selection.contains(row.id) }, set: {
+                                        if $0 { selection.insert(row.id) } else { selection.remove(row.id) }
+                                    })).toggleStyle(.checkbox).labelsHidden()
+                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(row.title).bold().lineLimit(1)
+                                    Text((row.id as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).help(row.id)
+                                    if let reason = row.reason { Text(reason).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                                }
+                                Spacer()
+                                Text(space(row.bytes)).monospacedDigit()
+                                Button("Reveal", systemImage: "folder") {
+                                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.id)])
+                                }.labelStyle(.iconOnly)
+                                if row.file?.vm != nil || row.file?.knownKind == .uv {
+                                    Button("Review…") { focused = row.file }
+                                } else if row.trashable && !media {
+                                    Button("Trash…") { trash = row.file }
+                                }
                             }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(row.title).bold().lineLimit(1)
-                                Text((row.id as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).help(row.id)
-                                if let reason = row.reason { Text(reason).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                            }
-                            Spacer()
-                            Text(space(row.bytes)).monospacedDigit()
-                            Button("Reveal", systemImage: "folder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.id)])
-                            }.labelStyle(.iconOnly)
-                            if row.file?.vm != nil || row.file?.knownKind == .uv {
-                                Button("Review…") { focused = row.file }
-                            } else if row.trashable && !media {
-                                Button("Trash…") { trash = row.file }
-                            }
+                            Divider()
                         }
-                        Divider()
                     }
                 }
             }
@@ -542,6 +539,9 @@ private struct CleanupSheet: View {
                 Text("Check the selected evidence before moving it to Trash. Restore from Trash if needed.")
             } else if !selected.isEmpty && review.combined {
                 Text("Permanent deletion skips Trash. The total includes selections hidden by filters.").foregroundStyle(.secondary)
+            } else if workspaces && !selected.isEmpty {
+                Text("Permanently removes the selected workspaces and their ignored files. Git branches stay intact.")
+                    .foregroundStyle(Ember.accent)
             } else if !selected.isEmpty {
                 Text("Permanent deletion skips Trash. Packages may need reinstalling and builds may need recompiling. Selected worktrees are removed from disk.").foregroundStyle(.secondary)
             }
@@ -559,7 +559,8 @@ private struct CleanupSheet: View {
                         .disabled(!model.canEditCleanupReview)
                 }
             }
-        }.padding(22).frame(width: 650, height: review.combined ? 610 : 510)
+        }.padding(22).frame(width: workspaces ? 840 : 650, height: workspaces ? 580 : review.combined ? 610 : 510)
+        .background(workspaces ? Ember.canvas : Color.clear)
         .onAppear {
             selection = Set(review.rows.filter { $0.quickClean && !smart.unchecked.contains($0.id) }.map(\.id))
         }
@@ -580,6 +581,8 @@ private struct CleanupSheet: View {
                     do {
                         guard await ExplorerModel.waitForCleanupConfirmation() else { throw CocoaError(.userCancelled) }
                         try await model.trashLargeItem(file)
+                        survey.result = nil
+                        survey.rescan()
                         smart.notice = "Moved to Trash. Space is released when the item is permanently removed."
                     } catch { smart.notice = "Kept · " + error.localizedDescription }
                 }

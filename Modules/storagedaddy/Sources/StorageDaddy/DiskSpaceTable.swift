@@ -79,6 +79,7 @@ struct DiskSpaceTable: View {
     let unchecked: Set<String>
     let map: Bool
     @Binding var folders: CleanupFolders
+    var initialKind: SpaceKind? = nil
     @State private var focusedPath: String?
     let explore: (String) -> Void
     let review: (String, [CleanupRow]) -> Void
@@ -94,33 +95,41 @@ struct DiskSpaceTable: View {
         let attributed = Dictionary(grouping: rows.filter { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }) {
             disk.category(for: $0)
         }
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                coverage.padding(.bottom, 12)
-                if map { tiles.frame(height: 225).padding(.bottom, 16) }
-                HStack {
-                    Text("Category")
-                    Spacer()
-                    Text("Occupied").frame(width: compact ? 72 : 96, alignment: .trailing)
-                    Text("Selected").frame(width: compact ? 68 : 118, alignment: .trailing)
-                }.font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 8)
-                ForEach(disk.ordered, id: \.self) { kind in
-                    let matches = attributed.filter { $0.key?.parent == kind }.flatMap(\.value)
-                    line(kind, matches)
-                    if expanded.contains(kind) {
-                        detail(kind, matches)
-                        ForEach(SpaceKind.allCases.filter { $0 != kind && $0.parent == kind && disk.groups[$0, default: 0] > 0 }, id: \.self) { child in
-                            let subset = attributed[child] ?? []
-                            line(child, subset).padding(.leading, 25)
-                            if expanded.contains(child) { detail(child, subset).padding(.leading, 25) }
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    coverage.padding(.bottom, 12)
+                    if map { tiles.frame(height: 225).padding(.bottom, 16) }
+                    HStack {
+                        Text("Category")
+                        Spacer()
+                        Text("Occupied").frame(width: compact ? 72 : 96, alignment: .trailing)
+                        Text("Selected").frame(width: compact ? 68 : 118, alignment: .trailing)
+                    }.font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 8)
+                    ForEach(disk.ordered, id: \.self) { kind in
+                        let matches = attributed.filter { $0.key?.parent == kind }.flatMap(\.value)
+                        line(kind, matches).id(kind)
+                        if expanded.contains(kind) {
+                            detail(kind, matches)
+                            ForEach(SpaceKind.allCases.filter { $0 != kind && $0.parent == kind && disk.groups[$0, default: 0] > 0 }, id: \.self) { child in
+                                let subset = attributed[child] ?? []
+                                line(child, subset).padding(.leading, 25)
+                                if expanded.contains(child) { detail(child, subset).padding(.leading, 25) }
+                            }
                         }
+                        Divider()
                     }
-                    Divider()
+                    Text(disk.overlap > 0 ?
+                         "File allocations exceed disk use by " + space(disk.overlap) + ". Shared blocks or changes during the scan prevent exact totals." :
+                         "Allocated sizes are estimates. Shared blocks can reduce recovery. Protected folders and skipped items can leave space unclassified.")
+                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                 }
-                Text(disk.overlap > 0 ?
-                     "File allocations exceed disk use by " + space(disk.overlap) + ". Shared blocks or changes during the scan prevent exact totals." :
-                     "Allocated sizes are estimates. Shared blocks can reduce recovery. Protected folders and skipped items can leave space unclassified.")
-                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+            }
+            .onAppear {
+                if let initialKind {
+                    expanded.insert(initialKind)
+                    reader.scrollTo(initialKind, anchor: .top)
+                }
             }
         }
     }

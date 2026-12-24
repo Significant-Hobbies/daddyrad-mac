@@ -4,6 +4,8 @@ import SaaSMakerUI
 /// The same measured categories drive both the shortcuts and the full list.
 struct CleanupOverview<Actions: View>: View {
     typealias Category = CleanupSummary.Category
+    @ObservedObject var survey: DiskSurvey
+    let inspect: (SpaceKind) -> Void
     let categories: [Category]
     let cached: Bool
     let scanning: Bool
@@ -21,6 +23,11 @@ struct CleanupOverview<Actions: View>: View {
             let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
                               : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
             ScrollView {
+                if let disk = survey.result {
+                    DiskAttribution(disk: disk, survey: survey, inspect: inspect).padding(.bottom, 16)
+                } else if !survey.scanning {
+                    Button("Measure disk usage") { survey.rescan() }.buttonStyle(.link)
+                }
                 layout {
                     if !wide { summary }
                     if !categories.isEmpty {
@@ -110,7 +117,7 @@ struct CleanupOverview<Actions: View>: View {
         let second = rows.count == 2 ? min(remaining - minHeight, max(minHeight,
             remaining * rows[0].reduce(0.0) { $0 + Double($1.bytes) } / restBytes)) : remaining
         return VStack(alignment: .leading, spacing: gap) {
-            Text("Largest categories").foregroundStyle(.secondary).padding(.bottom, 4)
+            Text("Largest cleanup categories").foregroundStyle(.secondary).padding(.bottom, 4)
             tile(items[0], index: 0, width: width, height: first)
             ForEach(rows.indices, id: \.self) { index in
                 let row = rows[index]
