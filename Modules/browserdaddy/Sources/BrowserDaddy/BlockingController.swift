@@ -479,7 +479,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                     // Validate the combined size, but keep new native-only
                     // imports staged until the snapshot-checked write succeeds.
                     let combined = try change(merged)
-                    let value = try state.enabled && merged != committed ? change(committed) : combined
+                    let value = try merged != committed ? change(committed) : combined
                     let payload = try value.providerPayload()
                     if !warning.isEmpty { try state.preserveNativeRecovery(beside: rulesURL, incomplete: incomplete) }
                     let note = try BlockingFilterState.incompleteRecoveryNote(beside: rulesURL)

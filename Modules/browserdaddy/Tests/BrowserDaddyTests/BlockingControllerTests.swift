@@ -561,17 +561,23 @@ final class BlockingControllerTests: XCTestCase {
         controller.setEnabled(false)
         try await waitUntil { !controller.enabled && !controller.busy }
         XCTAssertFalse(preferences.state.enabled)
+        let disabled = preferences.state
+        let temporary = BlockingHostname("temporary.test")!
+        preferences.state = BlockingFilterState(enabled: false, payload: try baseline.addingSite(temporary).providerPayload().data)
         let old = BlockingHostname("youtube.com")!
         let new = BlockingHostname("replacement.test")!
         XCTAssertTrue(controller.editSite(old, replacement: new))
         try await waitUntil { !controller.busy }
         XCTAssertTrue(controller.configuration.visibleSites.contains(new))
         XCTAssertFalse(controller.configuration.visibleSites.contains(old))
+        XCTAssertFalse(try BlockingConfiguration.load(from: file).sites.contains(temporary))
+        preferences.state = disabled
         XCTAssertEqual(preferences.applyCount, 0)
         controller.setEnabled(true)
         try await waitUntil { controller.nativeRulesMatch && controller.enabled && !controller.busy }
         let policy = try BlockingPolicy(data: XCTUnwrap(preferences.state.payload), catalog: Self.catalog)
         XCTAssertFalse(policy.blocks(hostname: old.value, outgoing: true))
+        XCTAssertFalse(policy.blocks(hostname: temporary.value, outgoing: true))
         XCTAssertTrue(policy.blocks(hostname: new.value, outgoing: true))
         controller.setPause(.site(new), until: .distantFuture)
         try await waitUntil { preferences.applyCount == 2 && !controller.busy }
