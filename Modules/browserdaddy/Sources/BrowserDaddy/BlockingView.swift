@@ -158,7 +158,7 @@ struct BlockingView: View {
                 Spacer(minLength: 8)
                 if controller.busy { ProgressView().controlSize(.small) }
                 if controller.extensionBundled {
-                    Toggle("Website blocking", isOn: Binding(get: { controller.enabled }, set: controller.setEnabled))
+                    Toggle("Website blocking", isOn: Binding(get: { controller.enabled }, set: { controller.setEnabled($0) }))
                         .toggleStyle(.switch).tint(BrowserTheme.palette.brand).labelsHidden()
                         .disabled(controller.busy || !controller.ready || controller.pendingApproval)
                         .accessibilityIdentifier("website-blocking-switch")
