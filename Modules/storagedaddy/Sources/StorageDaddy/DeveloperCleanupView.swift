@@ -17,6 +17,12 @@ struct DeveloperCleanupView: View {
     @State private var largeItemReview: LargeStorageReviewSheet.Presentation?
     @State private var explanation: StorageFindingExplanation?
     @State private var uvReview: LargeStorageEntry?
+    private struct TargetSelection {
+        let planID: UUID
+        let ids: Set<DeveloperCleanupReview.Item.ID>
+        let summary: String
+    }
+    @State private var targetSelection: TargetSelection?
     @State private var batchToTrash: LargeStorageEntry?
     @State private var inspectAfterDismissal: URL?
     private var inventory: LargeStorageEntry.Inventory? { model.culpritInventory }
@@ -121,6 +127,16 @@ struct DeveloperCleanupView: View {
         .sheet(item: $uvReview) { entry in
             UVCacheReviewSheet(entry: entry)
                 .environmentObject(model)
+        }
+        .alert("Permanently clean selected items?", isPresented: Binding(
+            get: { targetSelection != nil }, set: { if !$0 { targetSelection = nil } }
+        ), presenting: targetSelection) { selection in
+            Button("Delete permanently", role: .destructive) {
+                model.cleanToward75Percent(planID: selection.planID, ids: selection.ids)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { selection in
+            Text(selection.summary + " The largest selected items will be deleted first until disk usage reaches 75%. This skips Trash and cannot be undone.")
         }
         .alert("Move reviewed items to Trash?", isPresented: Binding(
             get: { batchToTrash != nil }, set: { if !$0 { batchToTrash = nil } }
@@ -768,7 +784,7 @@ struct DeveloperCleanupView: View {
                     .font(.callout.weight(.semibold))
                 if gap > 0 {
                     if items.isEmpty {
-                        Text(selectableIDs == nil ? "No verified items are ready for permanent cleanup." : "Checking for items to clean…")
+                        Text(selectableIDs == nil ? "Select verified items to clean toward 75%." : "Checking for items to clean…")
                     } else {
                         Text("\(count) · \(DiskFormat.bytes(allocation)) on disk")
                         Text("Permanently cleans the verified items, largest first.")
@@ -783,7 +799,10 @@ struct DeveloperCleanupView: View {
             }.font(.caption).foregroundStyle(Tints.secondaryText)
             Spacer(minLength: 8)
             if gap > 0 && !items.isEmpty {
-                Button("Clean toward 75%") { model.cleanToward75Percent(planID: plan.id, ids: Set(items.map(\.id))) }
+                Button("Clean toward 75%…") {
+                    targetSelection = TargetSelection(planID: plan.id, ids: Set(items.map(\.id)),
+                                                      summary: "\(count) · \(DiskFormat.bytes(allocation)).")
+                }
                     .buttonStyle(SMMacButtonStyle(.primary))
                     .environment(\.smPalette, DaddyTheme.palette.brand(Tints.coral, foreground: .black))
                     .disabled(!model.canEditCleanupReview)

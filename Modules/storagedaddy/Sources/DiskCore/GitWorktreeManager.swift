@@ -267,7 +267,7 @@ public actor GitWorktreeManager {
         let cutoff = now.addingTimeInterval(-86400)
         guard !FolderExclusions(paths: exclusions).blocksCleanup(candidate.url),
               Self.idleTemporary(candidate, before: cutoff) else { return nil }
-        let result = try await inspect(candidate: candidate, excludedFolders: exclusions, idleBefore: cutoff)
+        let result = try await inspect(candidate: candidate, excludedFolders: exclusions, requiringMerge: true, idleBefore: cutoff)
         return result.canRemove ? result : nil
     }
 

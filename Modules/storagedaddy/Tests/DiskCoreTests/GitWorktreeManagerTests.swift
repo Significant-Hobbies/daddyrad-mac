@@ -190,7 +190,7 @@ final class GitWorktreeManagerTests: XCTestCase {
         let plan = try await DeveloperCleanupPlan.prepare(root: fixture.root, quickCleanup: true)
         XCTAssertEqual(plan.idleWorktrees.map(\.url.path), [project.path])
         XCTAssertGreaterThan(plan.idleWorktrees.first?.allocatedBytes ?? 0, 0)
-        let quickReview = try await DeveloperCleanupPlan.prepare(root: fixture.root, quickCleanup: true, measureLinkedWorktrees: false)
+        let quickReview = try await DeveloperCleanupPlan.prepare(root: fixture.root, quickCleanup: true, measureLinked: false)
         XCTAssertEqual(quickReview.idleWorktrees.map(\.url.path), [project.path])
         XCTAssertEqual(quickReview.idleWorktrees.first?.allocatedBytes, 0)
         XCTAssertEqual(quickReview.items.map(\.path), plan.items.map(\.path))
