@@ -193,7 +193,12 @@ private extension CleanupSummary.Category {
             defer { smart.endReview() }
             do {
                 try await model.trashLargeItem(file)
-                smart.folders.moved(DiskBreakdown.root + file.id)
+                let removed = DiskBreakdown.root + file.id
+                smart.folders.moved(removed)
+                if survey.folder == removed || survey.folder.hasPrefix(removed + "/") {
+                    survey.folder = DiskBreakdown.root
+                }
+                survey.result = nil
                 smart.notice = file.title + " moved to Trash"
                 survey.rescan()
             } catch { smart.notice = "Folder kept · " + error.localizedDescription }

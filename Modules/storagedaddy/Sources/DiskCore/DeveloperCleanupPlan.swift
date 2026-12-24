@@ -241,6 +241,16 @@ public struct DeveloperCleanupPlan: Sendable {
         }
     }
 
+    package static func validateManualFolder(_ url: URL) throws {
+        guard !FleetManagedCheckout.containsReservedProject(url),
+              !CleanupGuidance.isInstalledRuntime(path: url.path) else {
+            throw DiskAnalysisError.unsafePath(path: url.path, reason: "Reserved workspace or installed runtime")
+        }
+        if ["node_modules", ".next", ".metro-cache", ".build", ".turbo", "build", "dist", ".cache", "target"].contains(url.lastPathComponent) {
+            try checkDependencyOwner(url, openFiles: nil)
+        }
+    }
+
     static func checkDependencyOwner(_ url: URL, openFiles: CleanupActiveUse.OpenFiles?) throws {
         let project = url.deletingLastPathComponent()
         let evidence = try openFiles ?? CleanupActiveUse.captureOpenFiles(for: [project.path])

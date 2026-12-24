@@ -22,6 +22,10 @@ struct CleanupFoldersTests {
         #expect(!CleanupFolders.eligible(home + "/Demo/.git", kind: .history))
         #expect(!CleanupFolders.eligible(home + "/.ssh", kind: .other))
         #expect(!CleanupFolders.eligible(home + "/linked", kind: .workspaces))
+        #expect(!CleanupFolders.eligible(home + "/.fleet/task-evidence", kind: .ai))
+        #expect(!CleanupFolders.eligible(home + "/Library/Application Support/Fleet/Agent Workspaces.noindex", kind: .support))
+        #expect(!CleanupFolders.eligible(home + "/.nvm/versions/node/v20/lib/node_modules", kind: .dependencies))
+        #expect(!CleanupFolders.eligible(home + "/Library/Containers/example", kind: .support))
         #expect(!CleanupFolders.eligible("/Applications", kind: .apps))
     }
 
@@ -55,5 +59,9 @@ struct CleanupFoldersTests {
         try await model.trashLargeItem(second) { url in destination = url; return nil }
         #expect(destination?.path == project.path)
         #expect(fm.fileExists(atPath: file.path))
+        try fm.createDirectory(at: project.appendingPathComponent(".git/worktrees/linked"), withIntermediateDirectories: true)
+        await #expect(throws: (any Error).self) {
+            _ = try await CleanupFolders.prepare(project.path, excluding: [])
+        }
     }
 }

@@ -10,13 +10,15 @@ struct CleanupFolders {
         guard path.hasPrefix(home + "/") else { return false }
         let parts = path.dropFirst(home.count + 1).split(separator: "/")
         guard let first = parts.first, !parts.contains(".."), !parts.contains("."),
-              !parts.contains(".git"), !parts.contains(".Trash"),
+              !parts.contains(where: { [".git", ".trash", ".fleet", "agent workspaces.noindex", ".worktrees", "worktrees",
+                  "containers", "group containers", "keychains", ".docker"].contains($0.lowercased()) }),
+              !CleanupGuidance.isInstalledRuntime(path: path),
               !parts.contains(where: { isSensitiveComponent(String($0)) }) else { return false }
         if parts.count == 1 && (first.hasPrefix(".") || ["Desktop","Documents","Downloads","Movies","Music","Pictures","Library","Applications","Public"].contains(first)) { return false }
         if first == "Library" && parts.count < 3 { return false }
         if kind == .other && (first.hasPrefix(".") || first == "Library" || parts.count == 1) { return false }
         switch kind {
-        case .source, .dependencies, .builds, .caches, .support, .other, .ai: return true
+        case .source, .dependencies, .builds, .caches, .support, .other: return true
         default: return false
         }
     }
@@ -45,6 +47,17 @@ struct CleanupFolders {
         guard var node = scan.nodes.first, node.isDirectory, !node.isSymlink,
               scan.skipped == 0, scan.errors.isEmpty, node.isScanIncomplete != true else {
             throw DiskAnalysisError.unsafePath(path: path, reason: "Some contents could not be checked")
+        }
+        // Moving a primary checkout can strand external linked worktrees.
+        // A .git file also marks a linked checkout or submodule.
+        for record in scan.nodes where record.name.lowercased() == ".git" {
+            guard record.isDirectory, !record.isSymlink,
+                  !record.children.contains(where: { scan.nodes[$0].name.lowercased() == "worktrees" }) else {
+                throw DiskAnalysisError.unsafePath(path: path, reason: "Review linked checkouts in Workspaces")
+            }
+        }
+        guard !scan.nodes.contains(where: { ["agent workspaces.noindex", ".fleet", "task-evidence"].contains($0.name.lowercased()) }) else {
+            throw DiskAnalysisError.unsafePath(path: path, reason: "Review managed workspaces and AI files separately")
         }
         node.name = url.lastPathComponent
         try CleanupSafety.validate(url: url, expected: node, root: parent)

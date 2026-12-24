@@ -1064,7 +1064,8 @@ struct FileTypeStats: Sendable {
               storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else {
             throw CocoaError(.userCancelled)
         }
-        let resumeDiscovery = measuringCulprits
+        let resumeDiscovery = measuringCulprits || (entry.manualFolder != nil && measuringCulpritInventory)
+        if entry.manualFolder != nil { cancelCulpritInventory() }
         freezeCleanupReview()
         busy = true
         progress = "Checking " + entry.title
@@ -1073,6 +1074,7 @@ struct FileTypeStats: Sendable {
             if let scan = entry.manualFolder {
                 guard scan.url(for: 1).path == entry.id else { throw CocoaError(.userCancelled) }
                 try await CleanupPreflight.validate(ids: [1], in: scan, excludedFolders: exclusions)
+                try DeveloperCleanupPlan.validateManualFolder(entry.url)
             } else if let build = entry.retiredBuild {
                 guard entry.url.path == build.url.path, file.root.path == build.tree.id else { throw GitWorktreeError.changed }
                 try await build.revalidate(exclusions: exclusions)
