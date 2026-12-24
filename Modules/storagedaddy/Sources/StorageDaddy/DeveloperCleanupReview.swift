@@ -54,7 +54,8 @@ struct DeveloperCleanupReview: Sendable {
         }
     }
 
-    func reclaimable(on device: UInt64?, caches: [SpaceTargetCache] = [], exclusions: [String] = []) -> Self {
+    func reclaimable(on device: UInt64?, caches: [SpaceTargetCache] = [], exclusions: [String] = [],
+                     cachePreviewBlockers: [String: String]? = nil) -> Self {
         var locations = scopes
         var ready = items.filter {
             $0.device == device && $0.device != 0 && $0.keptReason == nil && $0.canDeletePermanently && $0.allocatedBytes > 0
@@ -71,7 +72,9 @@ struct DeveloperCleanupReview: Sendable {
             guard !ready.contains(where: { policy.blocksCleanup(URL(fileURLWithPath: $0.path)) }) else { continue }
             let id = Item.ID(scope: locations.count, node: 0)
             locations.append(Scope(url: cache.directory, cache: cache))
-            let reason = cache.lockReason
+            let reason: String?
+            if let cachePreviewBlockers { reason = cache.deferredReason ?? cachePreviewBlockers[cache.measured.path] }
+            else { reason = cache.lockReason }
             let item = Item(id: id, path: cache.measured.path, allocatedBytes: cache.bytes, keptReason: reason,
                             canDeletePermanently: true, device: cache.device, inode: cache.inode)
             if let reason { withheld.append(Withheld(item: item, reason: reason)) }
@@ -132,8 +135,10 @@ struct DeveloperCleanupReview: Sendable {
             ready.append(Item(id: id, path: candidate.id, allocatedBytes: candidate.allocatedBytes,
                               keptReason: nil, canDeletePermanently: true, device: candidate.device, inode: candidate.inode))
         }
+        let checked = Dictionary(uniqueKeysWithValues: worktrees.map { ($0.candidate.id, $0) })
         return Self(scopes: locations, items: ready.sorted { $0.allocatedBytes > $1.allocatedBytes }, withheld: withheld,
-                    exclusions: exclusions, checkedWorktrees: Dictionary(uniqueKeysWithValues: worktrees.map { ($0.candidate.url.path, $0) }), projectsMeasured: projectsMeasured, managedInventory: managedInventory, startupDevice: startupDevice)
+                    exclusions: exclusions, checkedWorktrees: checked, projectsMeasured: projectsMeasured,
+                    managedInventory: managedInventory.map { checked[$0.id]?.candidate ?? $0 }, startupDevice: startupDevice)
 
     }
 
@@ -143,6 +148,12 @@ struct DeveloperCleanupReview: Sendable {
         var kept: [Item.ID: String] = [:]
         var uncertain: Set<Item.ID> = []
         var cancelled = false
+        var target: TargetResult?
+    }
+
+    struct TargetResult: Sendable {
+        var latest: StartupCapacity? = nil
+        var stoppedWithoutCapacity = false
     }
 
     let id = UUID()
@@ -181,6 +192,16 @@ struct DeveloperCleanupReview: Sendable {
     }
     var skipped: Int { scopes.reduce(0) { $0 + ($1.plan?.skipped ?? 0) } }
 
+    var targetItems: [Item] {
+        guard let startupDevice, startupDevice != 0 else { return [] }
+        return items.filter {
+            $0.device == startupDevice && $0.keptReason == nil && $0.canDeletePermanently && $0.allocatedBytes > 0
+        }.sorted { first, second in
+            if first.allocatedBytes == second.allocatedBytes { return first.path < second.path }
+            return first.allocatedBytes > second.allocatedBytes
+        }
+    }
+
     private struct FolderIdentity: Hashable {
         let device: dev_t
         let inode: ino_t
@@ -196,7 +217,8 @@ struct DeveloperCleanupReview: Sendable {
     /// Each plan owns its original scan and validates only items from that scan.
     /// Treat overlapping inputs as an invalid scope so no artifact is selected twice.
     static func prepare(roots: [URL], excludedFolders: [String], promptAvoidance: [String], quickCleanup: Bool = false,
-                        home: String = FileManager.default.homeDirectoryForCurrentUser.path) async throws -> Self {
+                        home: String = FileManager.default.homeDirectoryForCurrentUser.path,
+                        measureLinkedWorktrees: Bool = true) async throws -> Self {
         let canonical = roots.map { $0.resolvingSymlinksInPath().standardizedFileURL }
         let identities = canonical.map(FolderIdentity.init)
         for (index, root) in canonical.enumerated() {
@@ -228,7 +250,7 @@ struct DeveloperCleanupReview: Sendable {
             let avoidance = promptAvoidance.filter { path != $0 && !path.hasPrefix($0 + "/") }
             do {
                 let plan = try await DeveloperCleanupPlan.prepare(root: root, excluding: excludedFolders,
-                                                                   promptAvoidanceFolders: avoidance, home: home, quickCleanup: quickCleanup, measureLinked: !quickCleanup)
+                                                                   promptAvoidanceFolders: avoidance, home: home, quickCleanup: quickCleanup, measureLinked: !quickCleanup && measureLinkedWorktrees)
                 return Scope(url: root, plan: plan, error: nil)
             } catch is CancellationError { throw CancellationError() }
             catch { return Scope(url: root, plan: nil, error: error.localizedDescription) }
@@ -268,15 +290,34 @@ struct DeveloperCleanupReview: Sendable {
         return Self(scopes: scopes, items: items)
     }
 
-    func clean(ids: Set<Item.ID>, permanently: Bool, progress: @escaping @Sendable (Int, Int) -> Void) async -> Outcome {
+    func clean(ids: Set<Item.ID>, permanently: Bool, toward75Percent start: StartupCapacity? = nil,
+               measureCapacity: @Sendable () -> StartupCapacity? = StartupCapacity.measure,
+               progress: @escaping @Sendable (Int, Int) -> Void) async -> Outcome {
         let eligible = Set(items.filter { $0.keptReason == nil }.map(\.id))
         var outcome = Outcome()
         guard ids.isSubset(of: eligible) else { return outcome }
-        let selection = Dictionary(grouping: ids, by: \.scope)
+        let batches: [(index: Int, batch: [Item.ID])]
+        if start != nil {
+            let ordered = targetItems.filter { ids.contains($0.id) }
+            guard permanently, ordered.count == ids.count else { return outcome }
+            outcome.target = TargetResult()
+            batches = ordered.map { ($0.id.scope, [$0.id]) }
+        } else {
+            let selection = Dictionary(grouping: ids, by: \.scope)
+            batches = scopes.indices.compactMap { index in selection[index].map { (index, $0) } }
+        }
         var processed = 0
-        for (index, scope) in scopes.enumerated() {
+        for (index, batch) in batches {
             if Task.isCancelled { outcome.cancelled = true; break }
-            guard let batch = selection[index] else { continue }
+            if let start {
+                guard let capacity = measureCapacity(), start.matchesAPFSDevice(capacity) else {
+                    outcome.target?.stoppedWithoutCapacity = true
+                    break
+                }
+                if capacity.bytesTo75Percent == 0 { break }
+                if Task.isCancelled { outcome.cancelled = true; break }
+            }
+            let scope = scopes[index]
             if let generated = scope.generated, let id = batch.first {
                 guard permanently else { outcome.kept[id] = "This cache requires permanent cleanup."; continue }
                 progress(processed + 1, ids.count)
@@ -334,6 +375,9 @@ struct DeveloperCleanupReview: Sendable {
             for (node, reason) in result.kept { outcome.kept[Item.ID(scope: index, node: node)] = reason }
             if result.cancelled { outcome.cancelled = true; break }
             processed += batch.count
+        }
+        if let start, let latest = measureCapacity(), start.matchesAPFSDevice(latest) {
+            outcome.target?.latest = latest
         }
         return outcome
     }

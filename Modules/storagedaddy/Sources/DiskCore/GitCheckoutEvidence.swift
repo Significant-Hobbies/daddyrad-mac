@@ -32,11 +32,20 @@ public enum GitCheckoutProbe {
         return count
     }
 
+    static func isIgnored(_ url: URL, in checkout: URL) -> Bool {
+        let path = url.path
+        // check-ignore rejects Git's literal-pathspec flag. Restrict this call
+        // to a plain absolute path inside the checkout, without glob syntax.
+        guard path.hasPrefix(checkout.path + "/"),
+              path.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[\\\n\r")) == nil else { return false }
+        return runLocal(at: checkout, arguments: ["check-ignore", "-q", "--", path], literalPathspecs: false) == ""
+    }
+
     public static func runLocal(at url: URL, arguments: [String]) -> String? {
         runLocal(at: url, arguments: arguments, maximumOutputBytes: 65_536)
     }
 
-    static func runLocal(at url: URL, arguments: [String], maximumOutputBytes: Int) -> String? {
+    static func runLocal(at url: URL, arguments: [String], maximumOutputBytes: Int = 65_536, literalPathspecs: Bool = true) -> String? {
         // Drain the pipe on this thread. A separate reader can be delayed on
         // a busy machine even when Git has already completed successfully.
         let result = try? PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/git"),
@@ -46,7 +55,7 @@ public enum GitCheckoutProbe {
             requireCompleteOutput: true, mergeStandardError: false,
             environmentOverride: ["PATH": "/usr/bin:/bin", "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0",
                                   "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1",
-                                  "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_LITERAL_PATHSPECS": "1"])
+                                  "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_LITERAL_PATHSPECS": literalPathspecs ? "1" : "0"])
         guard let result, result.status == 0 else { return nil }
         return result.output
     }

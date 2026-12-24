@@ -28,6 +28,7 @@ public struct GitWorktreeReview: Identifiable, Sendable {
     public var canRemove: Bool { removalBlockers.isEmpty }
     let evidence: GitWorktreeEvidence
     let tree: Data?
+    let requiringMerge: Bool
 }
 
 struct GitWorktreeEvidence: Equatable, Sendable {
@@ -192,21 +193,40 @@ public actor GitWorktreeManager {
     }
 
     package static func measure(_ candidates: [GitWorktreeCandidate]) throws -> [GitWorktreeCandidate] {
-        guard !candidates.isEmpty else { return [] }
-        let locations = candidates.map { $0.url.path }
-        let result = try? PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/du"),
-            arguments: ["-skx"] + locations, directory: FileManager.default.temporaryDirectory,
-            timeout: candidates.count > 50 ? 120 : 45, requireCompleteOutput: true, mergeStandardError: false)
-        try Task.checkCancellation()
-        guard let result, result.status == 0 else { return candidates }
+        let batchSize = 16
         var sizes: [String: Int64] = [:]
+        for start in stride(from: 0, to: candidates.count, by: batchSize) {
+            let paths = candidates[start..<min(start + batchSize, candidates.count)].map(\.id)
+                .filter { !$0.contains("\n") }
+            try measuredSizes(paths, into: &sizes)
+        }
+        return candidates.map { .init(url: $0.url, allocatedBytes: sizes[$0.id] ?? $0.allocatedBytes,
+                                      device: $0.device, inode: $0.inode) }
+    }
+
+    private static func measuredSizes(_ paths: [String], into sizes: inout [String: Int64]) throws {
+        try Task.checkCancellation()
+        guard !paths.isEmpty else { return }
+        let result: PackageToolCommandResult
+        do {
+            result = try PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/du"),
+                arguments: ["-skx"] + paths, directory: FileManager.default.temporaryDirectory,
+                timeout: 45, requireCompleteOutput: true, mergeStandardError: false)
+        } catch is CancellationError { throw CancellationError() }
+        catch { return }
+        guard result.status == 0 else {
+            // A failed aggregate can include partial counts. Retry its siblings separately.
+            if paths.count > 1 {
+                for path in paths { try measuredSizes([path], into: &sizes) }
+            }
+            return
+        }
         for line in result.output.split(separator: "\n") {
             let fields = line.split(separator: "\t", maxSplits: 1)
-            if fields.count == 2, let kib = Int64(fields[0]), kib >= 0, kib <= Int64.max / 1024 {
+            if fields.count == 2, let kib = Int64(fields[0]), kib > 0, kib <= Int64.max / 1024 {
                 sizes[String(fields[1])] = kib * 1024
             }
         }
-        return candidates.map { .init(url: $0.url, allocatedBytes: sizes[$0.url.path] ?? 0, device: $0.device, inode: $0.inode) }
     }
 
     // Maximum cleanup may only promote registered, idle temporary checkouts.
@@ -256,7 +276,19 @@ public actor GitWorktreeManager {
         try await remove(reviewed: review, excludedFolders: exclusions, requireIdle: true)
     }
 
-    public func inspect(candidate: GitWorktreeCandidate, excludedFolders: [String] = [], idleBefore: Date? = nil) async throws -> GitWorktreeReview {
+    public func inspect(candidate: GitWorktreeCandidate, excludedFolders: [String] = [],
+                        requiringMerge: Bool = false, idleBefore: Date? = nil) async throws -> GitWorktreeReview {
+        try await inspect(candidate: candidate, excludedFolders: excludedFolders, requiringMerge: requiringMerge,
+                          inventoryOnly: false, idleBefore: idleBefore)
+    }
+
+    package func inventoryBlocker(candidate: GitWorktreeCandidate, excludedFolders: [String]) async throws -> String? {
+        try await inspect(candidate: candidate, excludedFolders: excludedFolders, requiringMerge: true,
+                          inventoryOnly: true).removalBlockers.first
+    }
+
+    private func inspect(candidate: GitWorktreeCandidate, excludedFolders: [String], requiringMerge: Bool,
+                         inventoryOnly: Bool, idleBefore: Date? = nil) async throws -> GitWorktreeReview {
         try Task.checkCancellation()
         let url = try Self.canonical(candidate.url)
         guard Self.readGit(at: url, arguments: ["--version"]) != nil else { throw GitWorktreeError.unknown("installed Git lacks the required local-only (--no-lazy-fetch) inspection support") }
@@ -301,9 +333,17 @@ public actor GitWorktreeManager {
             if upstream == nil || ahead == nil { blockers.append("No verified upstream or ahead count; unpushed-commit safety is unknown.") }
             else if ahead != 0 { blockers.append("This branch has commits ahead of its upstream.") }
         }
+        if requiringMerge && blockers.isEmpty {
+            let defaultRef = Self.readGit(at: url, arguments: ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).map(Self.trimLine)
+            let bases = defaultRef.map { [$0] } ?? ["refs/remotes/origin/main", "refs/remotes/origin/master"]
+            if !bases.contains(where: { ref in
+                ref.hasPrefix("refs/remotes/origin/") &&
+                Self.count(Self.readGit(at: url, arguments: ["rev-list", "--count", ref + ".." + head])) == 0
+            }) { blockers.append("Merge into the remote default branch could not be verified.") }
+        }
         var tree: Data?
         var measured = candidate
-        if blockers.isEmpty {
+        if blockers.isEmpty && !inventoryOnly {
             let fresh = try await DiskScanner.scan(root: url, excludedFolders: excludedFolders)
             guard let freshRoot = fresh.nodes.first else { throw GitWorktreeError.unknown("the current directory could not be scanned") }
             if let idleBefore {
@@ -313,6 +353,8 @@ public actor GitWorktreeManager {
             try CleanupSafety.validate(url: url, expected: freshRoot, root: url.deletingLastPathComponent())
             if fresh.skipped != 0 || !fresh.errors.isEmpty || freshRoot.isScanIncomplete == true {
                 blockers.append("The worktree contains sensitive, excluded or unreadable paths; it cannot be safely removed.")
+            } else if requiringMerge && fresh.nodes.contains(where: { $0.name == ".git" && $0.parent != 0 }) {
+                blockers.append("A nested Git checkout must be reviewed separately.")
             } else {
                 // No content reads: preserve the exact reviewed path/identity/size/date
                 // inventory, including ignored files that Git status does not report.
@@ -327,7 +369,7 @@ public actor GitWorktreeManager {
         return GitWorktreeReview(candidate: measured, commonDirectory: common, gitDirectory: admin,
             isMainWorktree: isMain, branch: listing.branch, head: head, changedEntries: changes, aheadOfUpstream: ahead,
             upstream: upstream, commitsOnlyHere: unique, lockReason: listing.locked, prunableReason: listing.prunable,
-            removalBlockers: blockers, evidence: evidence, tree: tree)
+            removalBlockers: blockers, evidence: evidence, tree: tree, requiringMerge: requiringMerge)
     }
 
     public func remove(reviewed: GitWorktreeReview, excludedFolders: [String] = []) async throws {
@@ -339,7 +381,8 @@ public actor GitWorktreeManager {
         guard !removing else { throw GitWorktreeError.unsafe("another worktree removal is in progress") }
         guard reviewed.canRemove, reviewed.tree != nil else { throw GitWorktreeError.unsafe(reviewed.removalBlockers.joined(separator: " ")) }
         removing = true; defer { removing = false }
-        let fresh = try await inspect(candidate: reviewed.candidate, excludedFolders: excludedFolders)
+        let fresh = try await inspect(candidate: reviewed.candidate, excludedFolders: excludedFolders,
+                                      requiringMerge: reviewed.requiringMerge)
         guard fresh.canRemove, fresh.commonDirectory == reviewed.commonDirectory, fresh.gitDirectory == reviewed.gitDirectory,
               fresh.evidence == reviewed.evidence, fresh.tree == reviewed.tree else { throw GitWorktreeError.changed }
         try Task.checkCancellation()

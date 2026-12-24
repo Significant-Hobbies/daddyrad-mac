@@ -346,7 +346,7 @@ public struct GeneratedCacheCandidate: Sendable {
         return workspace
     }
 
-    private static func untrackedIfInCheckout(_ url: URL) -> Bool {
+    static func untrackedIfInCheckout(_ url: URL) -> Bool {
         var parent = url.deletingLastPathComponent()
         while parent.path != "/" {
             var info = stat()

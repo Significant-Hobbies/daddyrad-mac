@@ -17,11 +17,11 @@ struct UVCacheReviewSheet: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Review uv cache").font(.title2.weight(.semibold))
                 Spacer()
-                Text(DiskFormat.bytes(entry.bytes)).monospacedDigit()
+                Text(entry.bytes > 0 ? DiskFormat.bytes(entry.bytes) : "Size unchecked").monospacedDigit()
             }
             Text(StorageLabels.location(entry.url.path)).foregroundStyle(.secondary)
             Text("uv prunes unused cache entries and can remove centralized environments it recreates later. Installs may need to download or rebuild packages. Check any environments linked to this cache before continuing.")
-            Text("The size above is measured allocation. The amount you can reclaim becomes clear after pruning.")
+            Text("DaddyRad checks how much space was freed after pruning.")
                 .font(.callout).foregroundStyle(.secondary)
             if checking { ProgressView("Checking this cache with uv…").controlSize(.small) }
             if pruning { ProgressView("Cleaning the reviewed cache…").controlSize(.small) }

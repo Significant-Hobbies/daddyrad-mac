@@ -5,6 +5,51 @@ import Testing
 @testable import StorageDaddy
 
 struct DeveloperCleanupReviewTests {
+    @Test func targetUsesExactBytesInsteadOfRoundedUsage() throws {
+        let over = try #require(StartupCapacity(total: 401, available: 100))
+        #expect(over.usedPercent == 75)
+        #expect(over.bytesTo75Percent == 1)
+        #expect(StartupCapacity(total: 401, available: 101)?.bytesTo75Percent == 0)
+        #expect(StartupCapacity(total: Int64.max, available: 0)?.bytesTo75Percent == Int64.max / 4 + 1)
+    }
+
+    @Test func targetKeepsAllItemsUntilCapacityIsVerifiedAndStopsAfterLargest() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let projects = [root.appendingPathComponent("small"), root.appendingPathComponent("large")]
+        for (index, project) in projects.enumerated() {
+            let dependencies = project.appendingPathComponent("node_modules")
+            try fm.createDirectory(at: dependencies, withIntermediateDirectories: true)
+            try Data("{}".utf8).write(to: project.appendingPathComponent("package.json"))
+            try Data(repeating: 7, count: (index + 1) * 32_768).write(to: dependencies.appendingPathComponent("data"))
+        }
+        let prepared = try await DeveloperCleanupReview.prepare(roots: projects, excludedFolders: [],
+                                                                promptAvoidance: [], home: root.path)
+        let device = try #require(prepared.items.first?.device)
+        let plan = prepared.reclaimable(on: device)
+        try #require(plan.targetItems.count == 2)
+        let largest = plan.targetItems[0]
+        let smallest = plan.targetItems[1]
+        #expect(largest.path.hasPrefix(projects[1].path + "/"))
+        let ids = Set(plan.targetItems.map(\.id))
+        let start = try #require(StartupCapacity(total: 1000, available: 200, apfsDataDevice: "disk1s1"))
+        let otherDisk = try #require(StartupCapacity(total: 1000, available: 200, apfsDataDevice: "disk2s1"))
+        let skipped = await plan.clean(ids: ids, permanently: true, toward75Percent: start,
+                                       measureCapacity: { otherDisk }, progress: { _, _ in })
+        #expect(skipped.target?.stoppedWithoutCapacity == true)
+        #expect(skipped.deleted.isEmpty)
+        #expect(fm.fileExists(atPath: largest.path) && fm.fileExists(atPath: smallest.path))
+
+        let outcome = await plan.clean(ids: ids, permanently: true, toward75Percent: start, measureCapacity: {
+            FileManager.default.fileExists(atPath: largest.path) ? start :
+                StartupCapacity(total: 1000, available: 250, apfsDataDevice: "disk1s1")
+        }, progress: { _, _ in })
+        #expect(outcome.deleted == [largest.id])
+        #expect(outcome.target?.latest?.bytesTo75Percent == 0)
+        #expect(!fm.fileExists(atPath: largest.path) && fm.fileExists(atPath: smallest.path))
+    }
+
     @Test func recommendedItemsExcludeDependenciesAndReviewedStores() {
         let home = URL(fileURLWithPath: "/example", isDirectory: true)
         func cache(_ tool: PackageCacheTool) -> SpaceTargetCache {
@@ -27,6 +72,56 @@ struct DeveloperCleanupReviewTests {
         }
         let plan = DeveloperCleanupReview(scopes: scopes, items: items)
         #expect(plan.recommendedItems.map(\.id) == [items[1].id])
+    }
+
+    @MainActor @Test func coreCleanupPublishesReadyRetiredWorktreesWhileProjectsAreStillScanning() async throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: home) }
+        let repo = home.appendingPathComponent("Projects/source")
+        let registry = home.appendingPathComponent("Library/Application Support/Fleet/Agent Workspaces.noindex")
+        let checkout = registry.appendingPathComponent("retired/reviewed")
+        let manifests = registry.appendingPathComponent("manifests")
+        let bin = home.appendingPathComponent(".local/bin")
+        for directory in [repo, checkout.deletingLastPathComponent(), manifests, bin] {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        for arguments in [
+            ["init", "--quiet", "--initial-branch=main"],
+            ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "fixture"],
+            ["worktree", "add", "--detach", checkout.path]
+        ] {
+            let result = try PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/git"),
+                                                     arguments: arguments, directory: repo)
+            try #require(result.status == 0)
+        }
+        let manifest = ["id": "reviewed", "state": "closed", "path": checkout.path, "repo": repo.path]
+        try JSONEncoder().encode(manifest).write(to: manifests.appendingPathComponent("reviewed.json"))
+        let script = """
+        #!/bin/sh
+        set -eu
+        test "$1 $2 $3 $4 $6" = 'close --id reviewed --root --dry-run'
+        printf '{"id":"reviewed","state":"closed","path":"%s/retired/reviewed","action":"delete-worktree","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blockers":[],"unknownIgnored":[]}' "$5"
+        """
+        let executable = bin.appendingPathComponent("fleet-workspace")
+        try Data(script.utf8).write(to: executable)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+
+        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { _, _, _ in
+            try await Task.sleep(for: .seconds(30))
+            return DeveloperCleanupReview(scopes: [], items: [])
+        })
+        model.openSpaceTarget(nil, home: home)
+        for _ in 0..<400 where model.developerCleanupPlan?.items.contains(where: { $0.path == checkout.path }) != true {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let published = model.developerCleanupPlan
+        #expect(published?.items.contains(where: { $0.path == checkout.path && $0.allocatedBytes > 0 }) == true)
+        #expect(published?.projectsMeasured == false)
+        #expect(model.measuringCulprits)
+        model.cancel()
+        await model.waitForCurrentStorageOperation()
+        #expect(fm.fileExists(atPath: checkout.path))
     }
 
     @MainActor @Test func uvPruneTargetsOnlyTheReviewedIdleCache() async throws {

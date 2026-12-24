@@ -287,6 +287,8 @@ struct FileTypeStats: Sendable {
         didSet {
             heldReviewID = nil
             pendingReview = nil
+            savedCleanupReview = nil
+            reusedCleanupReviewDate = nil
             exclusionPreferences.set(excludedFolders, forKey: "excludedFolders")
             macTools?.setExcludedFolders(excludedFolders)
             if developerCleanupSelectionKeys != nil { developerCleanupSelectionKeys = [] }
@@ -866,7 +868,7 @@ struct FileTypeStats: Sendable {
         quickProjectPlanner: @escaping @Sendable ([URL], [String], URL) async throws -> DeveloperCleanupReview = { roots, exclusions, home in
             let avoid = AutomaticScanPrivacy.promptAvoidancePaths(homeDirectory: home, accessStatus: FullDiskAccessProbe.status(homeDirectory: home))
             return try await DeveloperCleanupReview.prepare(roots: roots, excludedFolders: exclusions, promptAvoidance: avoid,
-                                                            quickCleanup: true, home: home.path)
+                                                            quickCleanup: true, home: home.path, measureLinkedWorktrees: false)
         }
     ) {
         self.agentDirectory = agentDirectory
@@ -899,9 +901,33 @@ struct FileTypeStats: Sendable {
     private(set) var capacityBeforeCleanup: StartupCapacity?
     @Published private(set) var spaceTargetResult: StartupCapacity?
     private var permanentBeforeTarget = true
+    @Published private(set) var reusedCleanupReviewDate: Date?
+
+    private struct CleanupReviewKey: Equatable {
+        let home: URL
+        let folders: [String]
+        let exclusions: [String]
+        let access: FullDiskAccessStatus
+    }
+
+    private struct SavedCleanupReview {
+        let key: CleanupReviewKey
+        let checkedAt: Date
+        let warning: String?
+        var plan: DeveloperCleanupReview
+        var inventory: LargeStorageEntry.Inventory?
+    }
+
+    private var savedCleanupReview: SavedCleanupReview?
+    private var cleanupReviewKey: CleanupReviewKey?
+    var canReuseCleanupReview: Bool {
+        guard let savedCleanupReview else { return false }
+        return savedCleanupReview.key == cleanupReviewKey
+    }
 
     func openSpaceTarget(_ capacity: StartupCapacity?, home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                         preservingSelection: Bool = false, retainingUnaffectedPlan: Bool = false) {
+                         preservingSelection: Bool = false, retainingUnaffectedPlan: Bool = false,
+                         rescan: Bool = false, measureReviewFolders: Bool = false) {
         guard canStartDeveloperCleanup else { return }
         culpritInventoryCancelled = false
         culpritScanRunID = UUID()
@@ -913,9 +939,35 @@ struct FileTypeStats: Sendable {
         developerCleanupDeletesPermanently = true
         showingDeveloperCleanup = true
         workspace = .cleanup
+        let access = FullDiskAccessProbe.status(homeDirectory: home)
+        let key = CleanupReviewKey(home: home.standardizedFileURL, folders: developerCleanupFolders.sorted(),
+                                   exclusions: excludedFolders.sorted(), access: access)
+        cleanupReviewKey = key
+        reusedCleanupReviewDate = nil
+        if !rescan, !retainingUnaffectedPlan, let saved = savedCleanupReview, saved.key == key {
+            stopCulpritInventory()
+            developerCleanupOutcome = nil
+            developerCleanupError = saved.warning
+            developerCleanupPlan = saved.plan
+            culpritInventory = saved.inventory
+            reusedCleanupReviewDate = saved.checkedAt
+            progress = "Showing the last cleanup review"
+            let reviewID = saved.plan.id
+            let checkedAt = saved.checkedAt
+            task = Task { [weak self] in
+                let worker = Task.detached(priority: .utility) { StartupCapacity.measure() }
+                let current = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+                guard !Task.isCancelled else { return }
+                guard let self, developerCleanupPlan?.id == reviewID, reusedCleanupReviewDate == checkedAt,
+                      !busy, developerCleanupOutcome == nil, let current else { return }
+                spaceTarget = current
+            }
+            return
+        }
+        savedCleanupReview = nil
         var roots: [URL]
         if developerCleanupFolders.isEmpty {
-            let avoid = AutomaticScanPrivacy.promptAvoidancePaths(homeDirectory: home, accessStatus: FullDiskAccessProbe.status(homeDirectory: home))
+            let avoid = AutomaticScanPrivacy.promptAvoidancePaths(homeDirectory: home, accessStatus: access)
             roots = ["Desktop", "Developer", "Projects", "Code", "src", "repos"].compactMap {
                 let url = home.appendingPathComponent($0)
                 guard !avoid.contains(url.standardizedFileURL.path) else { return nil }
@@ -926,8 +978,7 @@ struct FileTypeStats: Sendable {
             roots = developerCleanupFolders.map { URL(fileURLWithPath: $0) }
         }
         let standardLocations = [".npm/_npx", ".codex/worktrees", ".claude/worktrees",
-                                 "Library/Application Support/Fleet/Agent Workspaces.noindex/retired",
-                                 "Library/Application Support/Fleet/Agent Workspaces.noindex/worktrees"]
+                                 "Library/Application Support/Fleet/Agent Workspaces.noindex/retired"]
         for relative in standardLocations {
             let location = home.appendingPathComponent(relative).standardizedFileURL
             if location.path == location.resolvingSymlinksInPath().path,
@@ -937,7 +988,7 @@ struct FileTypeStats: Sendable {
         if !retainingUnaffectedPlan { developerCleanupPlan = nil }
         developerCleanupOutcome = nil
         findDeveloperCleanup(in: roots, retainingReviewOnFailure: retainingUnaffectedPlan, cacheHome: home)
-        startCulpritInventory(home: home, keepingResults: retainingUnaffectedPlan)
+        startCulpritInventory(home: home, keepingResults: retainingUnaffectedPlan, measureReviewFolders: measureReviewFolders)
     }
 
     private func exitSpaceTarget() {
@@ -945,6 +996,8 @@ struct FileTypeStats: Sendable {
         stopCulpritInventory()
         culpritInventory = nil
         culpritSearchHome = nil
+        cleanupReviewKey = nil
+        reusedCleanupReviewDate = nil
         spaceTarget = nil
         developerCleanupDeletesPermanently = permanentBeforeTarget
         developerCleanupPlan = nil
@@ -953,21 +1006,25 @@ struct FileTypeStats: Sendable {
         showingDeveloperCleanup = false
     }
 
-    private func startCulpritInventory(home: URL, keepingResults: Bool) {
+    private func startCulpritInventory(home: URL, keepingResults: Bool, measureReviewFolders: Bool = false) {
         stopCulpritInventory()
         if !keepingResults { culpritInventory = nil }
         retainingCulpritInventory = keepingResults
         measuringCulpritInventory = true
         let folders = developerCleanupFolders
         let exclusions = excludedFolders
-        culpritInventoryTask = Task { [weak self] in
+        culpritInventoryTask = Task(priority: .utility) { [weak self] in
             guard !Task.isCancelled else { return }
-            let result = await LargeStorageEntry.inventory(home: home, projectFolders: folders, exclusions: exclusions) { [weak self] partial in
+            let result = await LargeStorageEntry.inventory(home: home, projectFolders: folders, exclusions: exclusions,
+                                                           measureReviewFolders: measureReviewFolders) { [weak self] partial in
                 guard !Task.isCancelled, !keepingResults else { return }
                 self?.culpritInventory = partial
             }
             guard !Task.isCancelled, let self else { return }
             culpritInventory = result
+            if canReuseCleanupReview {
+                savedCleanupReview?.inventory = result
+            }
             measuringCulpritInventory = false
             retainingCulpritInventory = false
             culpritInventoryTask = nil
@@ -982,14 +1039,16 @@ struct FileTypeStats: Sendable {
     }
 
     func finishCulpritModification(resumeDiscovery: Bool, changedPath: String?, capacity: StartupCapacity?) {
-        if let changedPath { culpritInventory?.entries.removeAll { $0.id == changedPath } }
+        if let changedPath {
+            if measuringCulpritInventory { stopCulpritInventory() }
+            culpritInventory?.omitCleanedLocations([changedPath])
+            discardCachedCleanupLocations([changedPath])
+        }
         if let capacity { spaceTarget = capacity }
         busy = false
         guard let home = culpritSearchHome else { return }
         if resumeDiscovery, workspace == .cleanup, canStartDeveloperCleanup, !culpritInventoryCancelled {
             openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
-        } else if changedPath != nil, !culpritInventoryCancelled, !measuringCulprits {
-            startCulpritInventory(home: home, keepingResults: true)
         }
     }
 
@@ -1035,9 +1094,23 @@ struct FileTypeStats: Sendable {
 
     func omitCleanedLocations(_ paths: Set<String>) {
         guard !paths.isEmpty else { return }
+        if measuringCulpritInventory { stopCulpritInventory() }
         developerCleanupPlan = developerCleanupPlan?.omittingRemovedLocations(paths)
         culpritInventory?.omitCleanedLocations(paths)
+        discardCachedCleanupLocations(paths)
         dashboard.refresh()
+    }
+
+    private func discardCachedCleanupLocations(_ paths: Set<String>) {
+        guard var saved = savedCleanupReview, !paths.isEmpty else { return }
+        let removed = FolderExclusions(paths: Array(paths), resolveAliases: false)
+        if saved.plan.items.contains(where: { removed.contains($0.path) })
+            || saved.plan.withheld.contains(where: { removed.contains($0.item.path) })
+            || saved.plan.idleWorktrees.contains(where: { removed.contains($0.id) }) {
+            saved.plan = saved.plan.omittingRemovedLocations(paths)
+        }
+        saved.inventory?.omitCleanedLocations(paths)
+        savedCleanupReview = saved
     }
 
     // SwiftUI can call an alert action before AppKit detaches its sheet.
@@ -1059,8 +1132,9 @@ struct FileTypeStats: Sendable {
         try FileManager.default.trashItem(at: url, resultingItemURL: &destination)
         return destination as URL?
     }) async throws {
-        if (entry.releaseFolder != nil || entry.manualFolder != nil), !(await Self.waitForCleanupConfirmation()) { throw CocoaError(.userCancelled) }
-        guard isFindingStorageCulprits, workspace == .cleanup, let file = entry.manualTarget ?? entry.ordinaryFile ?? entry.releaseFolder,
+        if (entry.releaseFolder != nil || entry.manualFolder != nil || entry.trashBatch != nil), !(await Self.waitForCleanupConfirmation()) { throw CocoaError(.userCancelled) }
+        let file = entry.manualTarget ?? entry.ordinaryFile ?? entry.releaseFolder
+        guard isFindingStorageCulprits, workspace == .cleanup, file != nil || entry.trashBatch != nil,
               storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else {
             throw CocoaError(.userCancelled)
         }
@@ -1071,6 +1145,7 @@ struct FileTypeStats: Sendable {
         progress = "Checking " + entry.title
         let exclusions = currentExcludedFolders
         let check = Task.detached(priority: .userInitiated) {
+            guard let file else { return }
             if let scan = entry.manualFolder {
                 guard scan.url(for: 1).path == entry.id else { throw CocoaError(.userCancelled) }
                 try await CleanupPreflight.validate(ids: [1], in: scan, excludedFolders: exclusions)
@@ -1098,31 +1173,60 @@ struct FileTypeStats: Sendable {
         }
         largeItemCheck = check
         defer {
+            let cancelled = largeItemCheck?.isCancelled == true
             busy = false
             largeItemCheck = nil
-            if resumeDiscovery, !check.isCancelled, workspace == .cleanup, let home = culpritSearchHome {
+            if resumeDiscovery, !cancelled, !Task.isCancelled, workspace == .cleanup, let home = culpritSearchHome {
                 openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
             }
         }
         do {
-            try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
-            guard !check.isCancelled else { throw CancellationError() }
-            try Task.checkCancellation()
-            guard workspace == .cleanup, isFindingStorageCulprits else { throw CocoaError(.userCancelled) }
-            guard !FolderExclusions(paths: currentExcludedFolders).blocksCleanup(entry.url) else {
-                throw CleanupPreflightError.excludedFolder(entry.url.path)
-            }
-            if entry.fleetMedia {
-                var info = stat()
-                guard lstat(entry.url.path, &info) == 0, info.st_nlink == 1,
-                      Double(info.st_ctimespec.tv_sec) < Date().addingTimeInterval(-7 * 86400).timeIntervalSince1970,
-                      !FileManager.default.fileExists(atPath: file.root.appendingPathComponent(".git").path) else {
-                    throw CleanupPreflightError.changedRecord(path: entry.id)
+            if let batch = entry.trashBatch {
+                let claim = Task.detached(priority: .userInitiated) { try await batch.stage(exclusions: exclusions) }
+                // The cancellation hook also covers the staged batch while the UI operation is active.
+                let check = Task { try await withTaskCancellationHandler { _ = try await claim.value } onCancel: { claim.cancel() } }
+                largeItemCheck = check
+                let staged = try await withTaskCancellationHandler { try await claim.value } onCancel: { claim.cancel() }
+                do {
+                    try Task.checkCancellation()
+                    guard !check.isCancelled, !claim.isCancelled, workspace == .cleanup, isFindingStorageCulprits else {
+                        throw CocoaError(.userCancelled)
+                    }
+                    let policy = FolderExclusions(paths: currentExcludedFolders)
+                    guard !batch.paths.contains(where: { policy.blocksCleanup(URL(fileURLWithPath: $0)) }) else {
+                        throw CleanupPreflightError.excludedFolder(entry.url.path)
+                    }
+                    try staged.validate()
+                    let destination = try moveToTrash(staged.url)
+                    guard !FileManager.default.fileExists(atPath: staged.url.path) else {
+                        throw CleanupPreflightError.changedRecord(path: staged.url.path)
+                    }
+                    if let destination { lastTrashedURLs.append(destination) }
+                } catch {
+                    try staged.restore()
+                    throw error
                 }
+                omitCleanedLocations(Set(batch.paths))
+                culpritInventory?.entries.removeAll { $0.id == entry.id }
+            } else if let file {
+                try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
+                try Task.checkCancellation()
+                guard !check.isCancelled, workspace == .cleanup, isFindingStorageCulprits else { throw CocoaError(.userCancelled) }
+                guard !FolderExclusions(paths: currentExcludedFolders).blocksCleanup(entry.url) else {
+                    throw CleanupPreflightError.excludedFolder(entry.url.path)
+                }
+                if entry.fleetMedia {
+                    var info = stat()
+                    guard lstat(entry.url.path, &info) == 0, info.st_nlink == 1,
+                          Double(info.st_ctimespec.tv_sec) < Date().addingTimeInterval(-7 * 86400).timeIntervalSince1970,
+                          !FileManager.default.fileExists(atPath: file.root.appendingPathComponent(".git").path) else {
+                        throw CleanupPreflightError.changedRecord(path: entry.id)
+                    }
+                }
+                try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
+                if let destination = try moveToTrash(entry.url) { lastTrashedURLs.append(destination) }
+                omitCleanedLocations([entry.id])
             }
-            try CleanupSafety.validate(url: entry.url, expected: file.node, root: file.root)
-            if let destination = try moveToTrash(entry.url) { lastTrashedURLs.append(destination) }
-            omitCleanedLocations([entry.id])
             progress = entry.title + " moved to Trash"
         } catch {
             progress = "Item kept · " + error.localizedDescription
@@ -1325,7 +1429,7 @@ struct FileTypeStats: Sendable {
                     discoveryID = nil
                 }
             }
-            let worker = Task.detached(priority: .userInitiated) { [self] in
+            let worker = Task.detached(priority: cacheHome == nil ? .userInitiated : .utility) { [self] in
                 guard let cacheHome else { return try await planner(roots, exclusions) }
                 let npx = cacheHome.appendingPathComponent(".npm/_npx").standardizedFileURL
                 let npmRoots = roots.filter { $0.standardizedFileURL.path == npx.path }
@@ -1336,6 +1440,7 @@ struct FileTypeStats: Sendable {
                 }
                 async let managedStores = SpaceTargetCache.discoverManagedStores(home: cacheHome, exclusions: exclusions)
                 async let generatedCaches = GeneratedCacheCandidate.discover(home: cacheHome, excludedFolders: exclusions)
+                async let startupCapacity = StartupCapacity.measure()
                 async let projectPlan = quickPlanner(split ? others : roots, exclusions, cacheHome)
                 async let npmPlan = split ? quickPlanner(npmRoots, exclusions, cacheHome) : DeveloperCleanupReview(scopes: [], items: [])
                 async let inventory = FleetManagedCheckout.idleRetired(home: cacheHome, roots: roots, exclusions: exclusions)
@@ -1344,6 +1449,7 @@ struct FileTypeStats: Sendable {
                 // The small npm index can be ready long before a multi-GB Go cache.
                 async let otherCaches = SpaceTargetCache.discover(home: cacheHome, exclusions: exclusions, only: [.go, .pip])
                 let downloads = try SpaceTargetCache.discover(home: cacheHome, exclusions: exclusions, only: [.npm])
+                await updateSpaceTarget(startupCapacity, runID: runID)
                 let initial = DeveloperCleanupReview(scopes: [], items: []).reclaimable(on: device, caches: downloads, exclusions: exclusions)
                 if !initial.items.isEmpty {
                     await showInitialCleanupReview(initial, runID: runID)
@@ -1426,6 +1532,10 @@ struct FileTypeStats: Sendable {
                 guard discoveryID == runID else { return }
                 developerCleanupOutcome = nil
                 publishReview(plan, runID: runID)
+                if cacheHome != nil, let key = cleanupReviewKey {
+                    savedCleanupReview = SavedCleanupReview(key: key, checkedAt: Date(), warning: developerCleanupError,
+                                                           plan: plan, inventory: culpritInventory)
+                }
                 if cacheHome == nil { developerCleanupFolders = plan.scopes.map(\.path) }
                 progress = "\(plan.items.count) developer folders found"
             } catch is CancellationError { if discoveryID == runID { progress = "Developer scan cancelled" } }
@@ -1448,6 +1558,11 @@ struct FileTypeStats: Sendable {
         progress = stage.detail
     }
 
+    private func updateSpaceTarget(_ capacity: StartupCapacity?, runID: UUID) {
+        guard discoveryID == runID, task?.isCancelled == false, let capacity, capacity.apfsDataDevice != nil else { return }
+        spaceTarget = capacity
+    }
+
     private func showInitialCleanupReview(_ plan: DeveloperCleanupReview, runID: UUID) {
         guard discoveryID == runID, task?.isCancelled == false else { return }
         publishReview(plan, runID: runID)
@@ -1459,7 +1574,23 @@ struct FileTypeStats: Sendable {
         guard let plan = editableDeveloperCleanupPlan(planID), !ids.isEmpty,
               ids.isSubset(of: developerCleanupSelectedIDs),
               permanently == developerCleanupDeletesPermanently else { return false }
+        return startReviewedCleanup(plan, ids: ids, permanently: permanently)
+    }
+
+    func cleanToward75Percent(planID: UUID, ids: Set<DeveloperCleanupReview.Item.ID>) {
+        refreshExcludedFolders()
+        guard isFindingStorageCulprits, !culpritInventoryCancelled,
+              let capacity = spaceTarget, capacity.apfsDataDevice != nil, capacity.bytesTo75Percent > 0,
+              let plan = editableDeveloperCleanupPlan(planID), !ids.isEmpty,
+              ids.isSubset(of: developerCleanupSelectedIDs),
+              ids.isSubset(of: Set(plan.targetItems.map(\.id))) else { return }
+        startReviewedCleanup(plan, ids: ids, permanently: true, target: capacity)
+    }
+
+    @discardableResult private func startReviewedCleanup(_ plan: DeveloperCleanupReview, ids: Set<DeveloperCleanupReview.Item.ID>,
+                                      permanently: Bool, target: StartupCapacity? = nil) -> Bool {
         guard !isFindingStorageCulprits || plan.exclusions == currentExcludedFolders else { return false }
+        let planID = plan.id
         let exclusions = FolderExclusions(paths: excludedFolders)
         guard plan.items.filter({ ids.contains($0.id) }).allSatisfy({
             !exclusions.blocksCleanup(URL(fileURLWithPath: $0.path))
@@ -1470,6 +1601,7 @@ struct FileTypeStats: Sendable {
         heldReviewID = nil
         pendingReview = nil
         freezeCleanupReview()
+        if isFindingStorageCulprits { stopCulpritInventory() }
         developerCleanupError = nil
         busy = true
         progress = "Checking what is in use…"
@@ -1488,15 +1620,21 @@ struct FileTypeStats: Sendable {
                 }.value
             }
             let worker = Task.detached(priority: .userInitiated) {
-                await plan.clean(ids: ids, permanently: permanently, progress: reportProgress)
+                await plan.clean(ids: ids, permanently: permanently, toward75Percent: target, progress: reportProgress)
             }
             let outcome = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-            if isFindingStorageCulprits {
+            if let target = outcome.target {
+                spaceTargetResult = target.latest
+            } else if isFindingStorageCulprits {
                 spaceTargetResult = await Task.detached(priority: .userInitiated) {
                     StartupCapacity.measure()
                 }.value
             }
             developerCleanupOutcome = outcome
+            if isFindingStorageCulprits {
+                let attempted = outcome.deleted.union(outcome.trashed).union(outcome.kept.keys)
+                discardCachedCleanupLocations(Set(plan.items.filter { attempted.contains($0.id) }.map(\.path)))
+            }
             let removed = outcome.deleted.union(outcome.trashed)
             if !removed.isEmpty {
                 let retained = developerCleanupSelectedIDs.subtracting(removed)

@@ -38,7 +38,7 @@ public enum DiskScanner {
                     })
                 }
                 coordinator.name = "StorageDaddy.scan"
-                coordinator.qualityOfService = .userInitiated
+                coordinator.qualityOfService = quickCleanup ? .utility : .userInitiated
                 coordinator.start()
             }
         } onCancel: {
@@ -172,7 +172,8 @@ private struct Scanner {
             workers = DiskScanner.automaticParallelism(rootPath: rootPath, rootDevice: rootDevice,
                 parentDevice: parentDevice.map(UInt64.init), processorCount: ProcessInfo.processInfo.activeProcessorCount)
         }
-        let pool = DirectoryReadPool(workers: max(1, workers), backend: backend, cancellation: cancellation)
+        let pool = DirectoryReadPool(workers: max(1, workers), backend: backend, cancellation: cancellation,
+                                     qos: quickCleanup ? .utility : .userInitiated)
         defer { pool.stop() }
         pool.submit([ScanDirectory(id: rootID, path: rootPath, owner: nil)])
         var pending = 1
@@ -235,30 +236,31 @@ private struct Scanner {
                         guard !entry.name.hasSuffix(".app"), !entry.name.hasSuffix(".framework"), !entry.name.hasSuffix(".xpc") else { continue }
                     }
                 }
-                if !exclusions.paths.isEmpty, exclusions.contains(childPath(directory.path, entry.name)) {
+                let path = childPath(directory.path, entry.name)
+                if !exclusions.paths.isEmpty, exclusions.contains(path) {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "excluded by folder settings")
+                    recordSkip(path: path, reason: "excluded by folder settings")
                     continue
                 }
-                if !promptAvoidance.paths.isEmpty, promptAvoidance.contains(childPath(directory.path, entry.name)) {
+                if !promptAvoidance.paths.isEmpty, promptAvoidance.contains(path) {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "skipped to avoid a macOS permission prompt")
+                    recordSkip(path: path, reason: "skipped to avoid a macOS permission prompt")
                     continue
                 }
                 guard !isSensitiveComponent(entry.name) else {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "excluded by sensitive path policy")
+                    recordSkip(path: path, reason: "excluded by sensitive path policy")
                     continue
                 }
                 guard entry.device == rootDevice, !entry.isMountPoint else {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "mount boundary (protected volume)")
+                    recordSkip(path: path, reason: "mount boundary (protected volume)")
                     continue
                 }
                 let childID = appendNode(parent: directory.id, metadata: entry, liveOwner: directory.owner)
-                reportProgress(path: childPath(directory.path, entry.name))
+                reportProgress(path: path)
                 if entry.isDirectory, !entry.isSymlink {
-                    childDirectories.append(ScanDirectory(id: childID, path: childPath(directory.path, entry.name),
+                    childDirectories.append(ScanDirectory(id: childID, path: path,
                                                           owner: directory.owner ?? childID, insideDeveloperArtifact: insideArtifact))
                 }
             }
@@ -494,7 +496,7 @@ private final class DirectoryReadPool: @unchecked Sendable {
     private let completionsAvailable = DispatchSemaphore(value: 0)
     private let readyCondition = NSCondition()
     private let group = DispatchGroup()
-    private let queue = DispatchQueue(label: "StorageDaddy.metadata", qos: .userInitiated, attributes: .concurrent)
+    private let queue: DispatchQueue
     private let readers: [DirectoryReader]
     private let maximumReady: Int
     private var jobs: [ScanDirectory] = []
@@ -504,7 +506,8 @@ private final class DirectoryReadPool: @unchecked Sendable {
     private let maximumReadyBytes = 4 * 1024 * 1024
     private var stoppingResults = false
 
-    init(workers: Int, backend: ScanBackend, cancellation: ScanCancellation) {
+    init(workers: Int, backend: ScanBackend, cancellation: ScanCancellation, qos: DispatchQoS) {
+        queue = DispatchQueue(label: "StorageDaddy.metadata", qos: qos, attributes: .concurrent)
         maximumReady = workers * 2
         readers = (0..<workers).map { _ in DirectoryReader(backend: backend, cancellation: cancellation) }
         for reader in readers {
@@ -1204,7 +1207,7 @@ package struct DiskFootprint: Sendable {
             [URL(fileURLWithPath: path).lastPathComponent, URL(fileURLWithPath: path).resolvingSymlinksInPath().lastPathComponent]
         })
         let cancellation = ScanCancellation()
-        let pool = DirectoryReadPool(workers: 4, backend: .parallel, cancellation: cancellation)
+        let pool = DirectoryReadPool(workers: 4, backend: .parallel, cancellation: cancellation, qos: .utility)
         defer { cancellation.cancel(); pool.stop() }
         var result = Self()
         var folders = [Folder(parent: -1, inode: expected.inode)]

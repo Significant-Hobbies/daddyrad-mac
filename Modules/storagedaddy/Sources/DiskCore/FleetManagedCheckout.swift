@@ -28,7 +28,7 @@ public enum FleetManagedCheckout {
             switch blockers.first {
             case "unknown-ignored-data": return "Kept · contains unrecognized ignored files"
             case "merge-not-verified": return "Kept · merge unverified"
-            case "command-running", "open-files": return "Kept · in use"
+            case "command-running", "open-files", "workspace-in-use": return "Kept · in use"
             case "dirty-or-untracked": return "Kept · local changes"
             default: return "Kept · " + (blockers.first?.replacingOccurrences(of: "-", with: " ") ?? "owner verification incomplete")
             }
@@ -100,6 +100,40 @@ public enum FleetManagedCheckout {
         return candidates.filter { openFiles.user(of: $0.url.path) == nil }
     }
 
+    /// Show live and retired checkouts, including pinned, dirty and busy rows.
+    /// Only inspect the direct Fleet registry containers during discovery.
+    package static func inventory(home: URL, exclusions: [String]) throws -> [GitWorktreeCandidate] {
+        let excluded = FolderExclusions(paths: exclusions)
+        var candidates: [GitWorktreeCandidate] = []
+        for name in ["worktrees", "retired"] {
+            let directory = registry(home: home).appendingPathComponent(name)
+            guard directory.resolvingSymlinksInPath().path == directory.path, !excluded.contains(directory.path) else { continue }
+            let children: [URL]
+            do { children = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) }
+            catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { continue }
+            for child in children.sorted(by: { $0.path < $1.path }) {
+                try Task.checkCancellation()
+                let url = directory.appendingPathComponent(child.lastPathComponent)
+                var root = stat(), marker = stat()
+                guard !excluded.contains(url.path), lstat(url.path, &root) == 0, root.st_mode & S_IFMT == S_IFDIR,
+                      lstat(url.appendingPathComponent(".git").path, &marker) == 0, marker.st_mode & S_IFMT == S_IFREG
+                else { continue }
+                // The registry path is enough to show storage and keep it protected.
+                // The owner CLI verifies the registration before it can be removed.
+                candidates.append(.init(url: url, allocatedBytes: 0, device: UInt64(root.st_dev), inode: UInt64(root.st_ino)))
+            }
+        }
+        return candidates
+    }
+
+    package static func inventoryBlocker(_ candidate: GitWorktreeCandidate, exclusions: [String]) throws -> String? {
+        if candidate.url.deletingLastPathComponent().lastPathComponent == "worktrees" {
+            return "Fleet workspace is open."
+        }
+        let review = try inspect(candidate, exclusions: exclusions)
+        return review.eligible ? nil : review.status
+    }
+
     static func isReserved(_ url: URL) -> Bool { manages(url) && !closed(url) }
 
     private struct Lease: Decodable {
@@ -151,7 +185,13 @@ public enum FleetManagedCheckout {
         return try JSONDecoder().decode(Response.self, from: Data(result.output.utf8))
     }
 
-    public static func inspect(_ candidate: GitWorktreeCandidate, exclusions: [String], home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Preview {
+    public static func inspect(_ candidate: GitWorktreeCandidate, exclusions: [String],
+                               home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Preview {
+        try inspect(candidate, exclusions: exclusions, home: home, measureEligible: false)
+    }
+
+    package static func inspect(_ candidate: GitWorktreeCandidate, exclusions: [String], home: URL,
+                                measureEligible: Bool) throws -> Preview {
         guard !FolderExclusions(paths: exclusions).blocksCleanup(candidate.url) else { throw GitWorktreeError.unsafe("excluded location") }
         let result = try command(candidate, preview: true, home: home)
         guard result.id == candidate.url.lastPathComponent, result.path == candidate.url.path, result.state == "closed"
@@ -159,9 +199,11 @@ public enum FleetManagedCheckout {
         let blockers = result.blockers ?? []
         let head = result.head ?? ""
         let ignored = result.unknownIgnored ?? []
-        return Preview(candidate: candidate, head: head, blockers: blockers, ignoredPaths: ignored,
-                       eligible: result.action == "delete-worktree" && blockers.isEmpty && ignored.isEmpty
-                           && [40, 64].contains(head.count) && head.allSatisfy(\.isHexDigit))
+        let eligible = result.action == "delete-worktree" && blockers.isEmpty && ignored.isEmpty
+            && [40, 64].contains(head.count) && head.allSatisfy(\.isHexDigit)
+        let measured = measureEligible && eligible && candidate.allocatedBytes == 0
+            ? try GitWorktreeManager.measure([candidate]).first ?? candidate : candidate
+        return Preview(candidate: measured, head: head, blockers: blockers, ignoredPaths: ignored, eligible: eligible)
     }
 
     public static func remove(_ reviewed: Preview, exclusions: [String], home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {

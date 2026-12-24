@@ -1,19 +1,21 @@
 import Foundation
+import Darwin
 import DiskCore
 import Testing
 @testable import StorageDaddy
 
 /// Opt-in, read-only timing of the dashboard review on the Mac's saved project roots.
 @MainActor struct LocalCleanupDiscoveryTests {
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["STORAGEDADDY_TIME_LOCAL_REVIEW"] == "1"), .timeLimit(.minutes(10)))
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["STORAGEDADDY_TIME_LOCAL_REVIEW"] == "1"), .timeLimit(.minutes(15)))
     func measureLocalReview() async throws {
         let preferences = try #require(UserDefaults(suiteName: "local.fleet.storagedaddy"))
         let model = ExplorerModel(developerCleanupPreferences: preferences, exclusionPreferences: preferences)
         let capacity = try #require(StartupCapacity(report: SystemInventory.collect()))
         let start = ContinuousClock.now
+        let before = cpuSeconds()
         model.openSpaceTarget(capacity)
         var sawItems = false, sawWorktrees = false, sawModules = false
-        while model.busy {
+        while model.busy || model.measuringCulpritInventory {
             if let plan = model.developerCleanupPlan {
                 if !sawItems && !plan.items.isEmpty && model.canEditCleanupReview {
                     print("First actionable review", start.duration(to: .now))
@@ -54,5 +56,14 @@ import Testing
         let modulesFound = rows.filter { $0.id.hasSuffix("/ModuleCache") && $0.quickClean }
         print("Swift module caches", modulesFound.count, modulesFound.reduce(Int64.zero) { $0 + $1.bytes })
         #expect(model.developerCleanupOutcome == nil)
+    }
+
+    private func cpuSeconds() -> Double {
+        [RUSAGE_SELF, RUSAGE_CHILDREN].reduce(0) { sum, who in
+            var usage = rusage()
+            guard getrusage(who, &usage) == 0 else { return sum }
+            return sum + Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+                + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+        }
     }
 }

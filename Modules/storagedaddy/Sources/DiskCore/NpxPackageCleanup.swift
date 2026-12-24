@@ -10,6 +10,12 @@ struct InstalledPackageCleanup: Sendable {
     let recovery: URL
     private let isNpx: Bool
 
+    func remappingNodes(_ lookup: [Int: Int]) -> Self? {
+        let remapped = ids.compactMap { lookup[$0] }
+        guard remapped.count == ids.count else { return nil }
+        return Self(ids: remapped, bytes: bytes, recovery: recovery, isNpx: isNpx)
+    }
+
     private struct Inventory: Decodable {
         struct Package: Decodable { let integrity: String? }
         let packages: [String: Package]
