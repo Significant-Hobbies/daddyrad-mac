@@ -11,26 +11,37 @@ public struct PerformanceActivityOverview: View {
     @State private var history: [LiveViewModel.MemoryPoint] = []
     @State private var paused = false
 
-    public init(session: PerformanceWorkspaceSession) { live = session.live }
+    private let diskUsage: Double?
+
+    public init(session: PerformanceWorkspaceSession, diskUsage: Double? = nil) {
+        live = session.live
+        self.diskUsage = diskUsage
+    }
 
     private struct Reading {
         let date: Date
         let cpu: String
         let ram: String
         let pressure: String
+        let cpuUsage: Double?
+        let memoryUsage: Double?
 
         @MainActor init(_ snapshot: LiveSnapshot) {
             date = snapshot.date
             pressure = snapshot.pressure
             if let cores = snapshot.system.usedCPUCores, cores.isFinite, cores >= 0 {
                 let fraction = min(1, cores / Double(max(1, ProcessInfo.processInfo.processorCount)))
+                cpuUsage = fraction
                 cpu = fraction.formatted(.percent.precision(.fractionLength(1)))
             } else {
+                cpuUsage = nil
                 cpu = "—"
             }
             if let headroom = snapshot.system.memoryHeadroomRatio, (0...1).contains(headroom) {
+                memoryUsage = 1 - headroom
                 ram = LiveViewModel.bytes(UInt64(Double(ProcessInfo.processInfo.physicalMemory) * (1 - headroom)))
             } else {
+                memoryUsage = nil
                 ram = "—"
             }
         }
@@ -48,17 +59,26 @@ public struct PerformanceActivityOverview: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("System activity").font(.headline)
+                Text("System activity").font(.custom("Georgia-Bold", size: 23)).foregroundStyle(Color(red: 0.97, green: 0.93, blue: 0.82))
                 Spacer()
                 if let reading {
                     Text((paused ? "Paused · " : "") + reading.date.formatted(date: .omitted, time: .standard))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                metric("CPU utilization", reading?.cpu)
-                metric("Estimated RAM in use", reading?.ram)
-                metric("Memory pressure", reading?.pressure)
+            VStack(spacing: 19) {
+                if let diskUsage {
+                    metric("Storage", diskUsage.formatted(.percent.precision(.fractionLength(0))), diskUsage,
+                           Color(red: 1, green: 0.62, blue: 0.51))
+                }
+                metric("CPU", reading?.cpu, reading?.cpuUsage, Color(red: 0.97, green: 0.77, blue: 0.47))
+                metric("Memory", reading?.ram, reading?.memoryUsage, PerformanceTheme.mintInk)
+                    .help("Estimated RAM in use")
+            }.padding(.vertical, 14)
+            HStack {
+                Text("Memory pressure").foregroundStyle(.secondary)
+                Spacer()
+                Text(reading?.pressure ?? "Measuring…")
             }
             if history.count >= 2 {
                 Chart(history) { point in
@@ -79,10 +99,18 @@ public struct PerformanceActivityOverview: View {
         .task { live.start() }
     }
 
-    private func metric(_ title: String, _ value: String?) -> some View {
-        GridRow {
-            Text(title).foregroundStyle(.secondary)
-            Text(value ?? "Measuring…").monospacedDigit().gridColumnAlignment(.trailing)
-        }.font(.callout)
+    private func metric(_ title: String, _ value: String?, _ usage: Double?, _ color: Color) -> some View {
+        HStack(spacing: 16) {
+            Text(title).foregroundStyle(.secondary).frame(width: 68, alignment: .leading)
+            GeometryReader { bounds in
+                Capsule().fill(Color.white.opacity(0.15)).overlay(alignment: .leading) {
+                    if let usage {
+                        Capsule().fill(color).frame(width: bounds.size.width * min(1, max(0, usage)))
+                    }
+                }
+            }.frame(height: 9)
+            Text(value ?? "—").monospacedDigit().fontWeight(.semibold)
+                .frame(minWidth: 84, alignment: .trailing)
+        }.font(.system(size: 16)).accessibilityElement(children: .combine)
     }
 }

@@ -60,7 +60,9 @@ struct DashboardView: View {
                 }
             ZStack {
                 if let page = LivePage(rawValue: destination) {
-                    LiveWorkloadsView(model: live, page: page, recordSlowdown: {
+                    LiveWorkloadsView(model: live, page: page, switchProcessView: embedded ? { next in
+                        destination = next.rawValue
+                    } : nil, recordSlowdown: {
                         destination = "Diagnose"
                         if !model.isRecording { model.markSlowMoment() }
                     })
@@ -122,14 +124,14 @@ struct DashboardView: View {
                                     .accessibilityLabel(model.baselineStorageError ?? "Known-good baseline storage unavailable")
                             }
                           }
-                        }.padding(.horizontal, 30).padding(.top, 24)
+                        }.padding(.horizontal, 32).padding(.top, 32)
                         if let error = model.errorMessage, model.report != nil {
-                            Text(error).font(.callout).foregroundStyle(PerformanceTheme.coral).padding(.horizontal, 30)
+                            Text(error).font(.callout).foregroundStyle(PerformanceTheme.coral).padding(.horizontal, 32)
                         }
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
                                 diagnosisContent.frame(maxWidth: .infinity)
-                                AppResponseSettingsView(live: live).padding(.horizontal, 30).padding(.vertical, 10)
+                                AppResponseSettingsView(live: live).padding(.horizontal, 32).padding(.vertical, 10)
                             }
                         }
                     }
@@ -309,7 +311,7 @@ struct DashboardView: View {
             .padding(20)
             .background(PerformanceTheme.surface, in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(PerformanceTheme.divider))
-            .padding(.horizontal, 30).padding(.vertical, 20)
+            .padding(.horizontal, 32).padding(.vertical, 20)
         } else {
             StartDiagnosisView(
                 selectedLength: $model.selectedLength,

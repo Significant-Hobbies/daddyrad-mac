@@ -40,10 +40,12 @@ struct ApplicationsView: View {
                 SMSectionHeader("Applications", size: 26).accessibilityLabel("Applications")
                 DoodleArt(topic: .applications).frame(width: 72, height: 72)
                 Spacer()
+                Button("Review app data") { m.workspace = .appData }
+                    .disabled(m.busy || applications.removalBusy)
                 if applications.loading { Button("cancel", action: applications.cancel).accessibilityLabel("Cancel") }
                 Button("refresh", action: applications.refresh).accessibilityLabel("Refresh").disabled(applications.loading || applications.removalBusy)
             }
-            Text("Apps are discovered automatically in Applications, your personal Applications folder, and macOS app folders. Bundle sizes load in the background; support data is excluded. Use Scan Folder for apps stored elsewhere.").foregroundStyle(Tints.secondaryText)
+            Text("Sizes cover the apps themselves. Review app data to inspect support files from a folder scan.").foregroundStyle(Tints.secondaryText)
             applicationSummary
             if let notice = applications.removalNotice {
                 Label(notice, systemImage: "checkmark.circle").font(.callout).foregroundStyle(Tints.mint)
@@ -155,7 +157,7 @@ struct ApplicationsView: View {
                 }
             }
         }
-        .padding(28)
+        .padding(32)
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
         .background(AppColors.canvas)

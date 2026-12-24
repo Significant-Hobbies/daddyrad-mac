@@ -47,7 +47,7 @@ struct FocusDeskView: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: compact ? 22 : 30) {
                 UsageAllowanceView(stacked: narrowFilters, sideBySide: pageSize.width >= 680,
-                                   showsSidebar: pageSize.width >= 960, explain: onExplain.map { explain in
+                                   illustrated: pageSize.width >= 960, explain: onExplain.map { explain in
                     {
                         if let dashboard, dashboard.sessionCount > 0 {
                             explain("\(dashboard.sessionCount.formatted()) indexed local sessions in this view. Check the displayed provider allowances for remaining usage.")
@@ -72,7 +72,7 @@ struct FocusDeskView: View {
                     .frame(minHeight: 40)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).modifier(ContextHover())
                 .accessibilityLabel(showDiagnostics ? "Hide usage diagnostics" : "Show usage diagnostics")
 
                 if showDiagnostics {
@@ -183,9 +183,9 @@ struct FocusDeskView: View {
                 }
                 }
             }
-            .padding(compact ? 24 : 32)
+            .padding(pageSize.width < 680 ? 20 : 32)
             .frame(maxWidth: 1220, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -498,7 +498,7 @@ struct FocusDeskView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).modifier(ContextHover())
                 .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
                 if expanded.wrappedValue { content() }
             }

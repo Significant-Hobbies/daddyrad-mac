@@ -7,7 +7,7 @@ def required_resource_bundles(products: Path) -> list:
         "BrowserDaddy_BrowserDaddy": ("BrowserDaddyIcon.png", "BrowserDaddyScout.png", "Adult.txt", "Gambling.txt", "LICENSE.txt", "SOURCE.json"),
         "PerformanceDaddy_PerformanceDaddy": ("PerformanceDaddy.png", "PageDoodles.png"),
         "SaaSMakerUI_SaaSMakerUI": ("Fonts/Figtree.ttf",),
-        "daddyrad_daddyrad": ("FieldDoctor.svg", "Review.png"),
+        "daddyrad_daddyrad": ("FieldDoctor.svg", "Review.png", "Tea.svg", "Garden.svg", "Kite.svg", "Stars.svg"),
     }
     bundles = []
     for name, files in required.items():

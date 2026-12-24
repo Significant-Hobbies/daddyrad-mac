@@ -75,7 +75,7 @@ struct FilenameSearchView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SMWorkspaceHeader("Find Files", subtitle: "Fuzzy filename search across your scan, powered by FinderSearch. Results use scan metadata; rescan to include changes.") {
+            SMWorkspaceHeader("Find Files", subtitle: "Search by name in the latest scan. Scan again to include changes.") {
                 EmptyView()
             }
             SMSearchField("Filename or filters, e.g. report ext:pdf", text: $query,
@@ -99,7 +99,15 @@ struct FilenameSearchView: View {
                 StorageEmptyView("Search needs attention", systemImage: "exclamationmark.magnifyingglass", description: Text(error))
                 Button("Try again") { retry = UUID() }
             } else if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                StorageEmptyView("Find a file in your scan", systemImage: "magnifyingglass", description: Text("Search filenames with typo tolerance, or narrow results by extension, size, kind and modification date."))
+                Divider()
+                Text("Quick searches").font(.headline)
+                HStack(spacing: 10) {
+                    Button("PDFs") { query = "ext:pdf" }
+                    Button("Over 100 MB") { query = "size:>100mb" }
+                    Button("Last 7 days") { query = "mtime:<7d" }
+                    Button("Folders") { query = "kind:dir" }
+                }
+                Spacer()
             } else if searchModel.hits.isEmpty {
                 StorageEmptyView("No matching files", systemImage: "magnifyingglass", description: Text("Try a shorter filename, fewer filters, or search the whole scan."))
             } else if let scan = m.scan {
@@ -151,6 +159,6 @@ struct FilenameSearchView: View {
                     .disabled(m.staged.contains(node.id) || m.busy || node.parent == nil)
             } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Actions for \(node.name)")
-        }.padding(.vertical, 12)
+        }.padding(.vertical, 12).padding(.horizontal, 10).modifier(StorageRowHover())
     }
 }

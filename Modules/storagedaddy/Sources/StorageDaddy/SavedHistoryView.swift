@@ -17,11 +17,13 @@ struct SavedHistoryView: View {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
-                        SMSectionHeader("History", size: 26).accessibilityLabel("History")
-                        Text("Local scan history and changes over time.").foregroundStyle(Tints.secondaryText)
+                        SMSectionHeader("Scan history & recovery", size: 26)
+                        Text("Compare saved scans or restore files moved with Easy Move.").foregroundStyle(Tints.secondaryText)
                     }
                     DoodleArt(topic: .snapshots).frame(width: 80, height: 80)
                     Spacer()
+                    Button("Restore moved files…", systemImage: "arrow.uturn.backward") { m.moves.showHistory() }
+                        .disabled(m.moves.busy || m.busy)
                     if !m.savedSnapshots.isEmpty {
                         Button("refresh", systemImage: "arrow.clockwise") { Task { await m.refreshSnapshotHistory() } }.accessibilityLabel("Refresh")
                             .disabled(m.snapshotHistoryLoading)

@@ -207,7 +207,7 @@ private extension String {
     private func showRoutingError() {
         let alert = NSAlert()
         alert.messageText = "Couldn’t open the link"
-        alert.informativeText = "Open Browser → Link router & profiles and choose an installed browser."
+        alert.informativeText = "In Settings, select “Open links in a browser profile” and choose an installed browser."
         alert.runModal()
     }
 
@@ -276,8 +276,8 @@ struct DaddyradApp: App {
                     DispatchQueue.main.async { NotificationCenter.default.post(name: .findWorkspaceTool, object: nil) }
                 }.keyboardShortcut("k", modifiers: .command)
                 Divider()
-                ForEach(Workspace.allCases) { workspace in
-                    Button(workspace.rawValue) { navigate(workspace.tools[0]) }
+                ForEach(MacTask.daily) { task in
+                    Button(task.rawValue) { navigate(task.start) }
                 }
                 Divider()
                 Button("System widget") { sessions.storage.showWidget() }
@@ -319,20 +319,25 @@ struct DaddyradApp: App {
 struct Shell: View {
     let sessions: Sessions
     @ObservedObject var nav: Navigation
+    @State private var findingTool = false
     @State private var explanation: CodexWorkspaceExplanation?
 
     var body: some View {
-        HSplitView {
-            WorkspaceSidebar(nav: nav)
-                .padding(.top, 28)
-                .frame(minWidth: 218, idealWidth: 248, maxWidth: 278, maxHeight: .infinity)
-                .background(Ember.sidebar)
-            GeometryReader { bounds in
+        GeometryReader { bounds in
+            HStack(spacing: 0) {
+                TaskSidebar(nav: nav, findingTool: $findingTool, showUsageHero: bounds.size.width >= 1229)
+                Rectangle().fill(Journal.rule).frame(width: 1)
                 workspaceContent
-                    .frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
             }
-            .background(Ember.canvas)
+        }
+        .background(Journal.paper)
+        .onReceive(NotificationCenter.default.publisher(for: .findWorkspaceTool)) { _ in findingTool = true }
+        .sheet(isPresented: $findingTool, onDismiss: { nav.query = "" }) {
+            ToolFinder(nav: nav) { findingTool = false }
+                .frame(width: 540, height: 560)
+                .preferredColorScheme(.dark)
         }
         .environment(\.smPalette, Ember.palette)
         .sheet(item: $explanation) { $0.sheet() }

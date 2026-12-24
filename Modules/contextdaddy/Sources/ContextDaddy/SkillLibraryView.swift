@@ -369,10 +369,10 @@ struct SkillLibraryView: View {
     private var simpleActions: some View {
         HStack {
             Button("Clean up duplicates", systemImage: "square.on.square") { openOrganization(.cleanup) }.accessibilityLabel("Clean up duplicates")
+            Button("Plugins") { model.skillsMode = .plugins }
             Menu("More") {
                 Button(SkillsMode.ledger.rawValue) { model.skillsMode = .ledger }
                 Button(SkillsMode.redundancy.rawValue) { model.skillsMode = .redundancy }
-                Button("manage plugins…") { model.skillsMode = .plugins }.accessibilityLabel("Manage plugins…")
                 Button("create skill…") { showCreate = true }.accessibilityLabel("Create skill…")
                 Button("import skill…") { importFolder() }.accessibilityLabel("Import skill…")
                 Button("search locations…") { showLocations = true }.accessibilityLabel("Search locations…")
@@ -755,14 +755,14 @@ struct SkillLibraryView: View {
                                         Text(activity).font(.caption2).foregroundStyle(DaddyTheme.mint).lineLimit(2)
                                     }
                                 }.frame(width: width * 0.22, alignment: .leading)
-                            }.buttonStyle(.plain).accessibilityLabel("Inspect \(skill.name)")
+                            }.buttonStyle(.plain).modifier(ContextHover()).accessibilityLabel("Inspect \(skill.name)")
                             locationCell(skill).frame(width: width * 0.23, alignment: .leading)
                             Text(agentLabel(skill)).frame(width: width * 0.18, alignment: .leading)
                             Text(SkillOrganizationIndex.invocation(skill, runtime: agent)).frame(width: width * 0.16, alignment: .leading)
                             Text("\(counts[skill.id, default: 1])").frame(width: 60, alignment: .leading)
                         } else {
                             VStack(alignment: .leading, spacing: 7) {
-                                Button(skill.name) { selectedID = skill.id }.font(.headline).buttonStyle(.plain)
+                                Button(skill.name) { selectedID = skill.id }.font(.headline).buttonStyle(.plain).modifier(ContextHover())
                                 if let evidence = externalSources[skill.id] {
                                     Text(evidence.kind.rawValue).font(.caption2).foregroundStyle(evidence.kind == .unresolved ? DaddyTheme.amber : DaddyTheme.muted)
                                 }
@@ -797,7 +797,7 @@ struct SkillLibraryView: View {
     private func columnHeading(_ field: SkillSortField, width: CGFloat) -> some View {
         Button(field.rawValue + (sortField == field ? (ascending ? " ↑" : " ↓") : " ↕")) {
             if sortField == field { ascending.toggle() } else { sortField = field; ascending = true }
-        }.buttonStyle(.plain).foregroundStyle(DaddyTheme.mint).frame(width: width, alignment: .leading)
+        }.buttonStyle(.plain).modifier(ContextHover()).foregroundStyle(DaddyTheme.mint).frame(width: width, alignment: .leading)
     }
     private func locationCell(_ skill: SkillRecord) -> some View {
         VStack(alignment: .leading, spacing: 4) {

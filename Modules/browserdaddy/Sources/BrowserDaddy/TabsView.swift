@@ -209,7 +209,7 @@ struct TabsView: View {
                     .font(.callout)
                     .foregroundStyle(BrowserTheme.secondaryInk)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SMMacButtonStyle(.quiet))
             .help("Close tab")
             .accessibilityLabel("Close \(tab.title.isEmpty ? tab.host : tab.title)")
         }

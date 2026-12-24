@@ -23,15 +23,22 @@ struct AttentionView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                BrowserPageHeader(title: "Attention", subtitle: "Your focused time, measured as it happens.", icon: "eye")
+            VStack(alignment: .leading, spacing: 20) {
+                BrowserPageHeader(title: "Browser activity", subtitle: "Time spent in the foreground on this Mac.", icon: "eye")
                 FilterBar(showSource: false)
-                now
-                timeline
+                HStack(spacing: 18) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Focus · Top 20 sites").foregroundStyle(BrowserTheme.secondaryInk)
+                        Text(model.attentionSitesDetail.isEmpty ? "—" : fmtDur(model.attentionSitesDetail.reduce(0.0) { $0 + Double($1.value) }))
+                            .font(.custom("Georgia-Bold", size: 32)).monospacedDigit()
+                    }.frame(minWidth: 170, alignment: .leading)
+                    now
+                }.padding(16).background(BrowserTheme.mint.opacity(0.28), in: RoundedRectangle(cornerRadius: 14))
                 appsAndSites
+                timeline
                 pattern
             }
-            .padding(.horizontal, 30).padding(.top, 30).padding(.bottom, 40)
+            .padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 40)
             .frame(maxWidth: 1_200)
             .frame(maxWidth: .infinity)
         }
@@ -65,16 +72,12 @@ struct AttentionView: View {
                         .font(.callout)
                         .foregroundStyle(BrowserTheme.secondaryInk)
                 }
-                Label("2s polls · active = input within 60s · second-monitor "
-                      + "tabs don't count", systemImage: "info.circle")
+                Label("Sampled every 2s · Active within 60s of input · Second monitor excluded", systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
         }
-        .padding(20)
-        .background(BrowserTheme.palette.background)
-        .overlay(alignment: .top) { Rectangle().fill(BrowserTheme.divider).frame(height: 1) }
-        .overlay(alignment: .bottom) { Rectangle().fill(BrowserTheme.divider).frame(height: 1) }
+        .padding(.leading, 16).overlay(alignment: .leading) { Divider() }
     }
 
     // MARK: - day timeline
@@ -189,29 +192,34 @@ struct AttentionView: View {
     private var appsAndSites: some View {
         BrowserBand(label: "WHERE IT GOES",
                     subtitle: "Active time per app and per site — open time shown too") {
-            VStack(alignment: .leading, spacing: 13) {
-                let maxA = max(1, model.attentionAppsDetail.map(\.value).max() ?? 1)
-                let totA = model.attentionAppsDetail.reduce(0) { $0 + $1.value }
-                ForEach(Array(model.attentionAppsDetail.prefix(10).enumerated()),
-                        id: \.offset) { _, a in
-                    VStack(alignment: .leading, spacing: 3) {
-                        RankRow(value: fmtDur(Double(a.value)), label: a.label,
-                                note: pct(a.value, of: totA) + " · " + a.extra)
-                        ShareBar(fraction: Double(a.value) / Double(maxA))
-                            .frame(height: 4)
+            HStack(alignment: .top, spacing: 22) {
+                VStack(alignment: .leading, spacing: 13) {
+                    Text("Apps").font(.headline)
+                    let maxA = max(1, model.attentionAppsDetail.map(\.value).max() ?? 1)
+                    let totA = model.attentionAppsDetail.reduce(0) { $0 + $1.value }
+                    ForEach(Array(model.attentionAppsDetail.prefix(10).enumerated()),
+                            id: \.offset) { _, a in
+                        VStack(alignment: .leading, spacing: 3) {
+                            RankRow(value: fmtDur(Double(a.value)), label: a.label,
+                                    note: pct(a.value, of: totA) + " · " + a.extra)
+                            ShareBar(fraction: Double(a.value) / Double(maxA))
+                                .frame(height: 4)
+                        }
                     }
-                }
-                if !model.attentionSitesDetail.isEmpty {
-                    Divider().overlay(BrowserTheme.divider)
-                    Text("by site").font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Divider()
+                VStack(alignment: .leading, spacing: 13) {
+                    Text("Sites").font(.headline)
+                    if model.attentionSitesDetail.isEmpty {
+                        Text("No focused sites recorded.").foregroundStyle(BrowserTheme.secondaryInk)
+                    }
                     let totS = model.attentionSitesDetail.reduce(0) { $0 + $1.value }
                     ForEach(Array(model.attentionSitesDetail.prefix(12).enumerated()),
                             id: \.offset) { _, s in
                         RankRow(value: fmtDur(Double(s.value)), label: s.label,
                                 note: pct(s.value, of: totS) + " · " + s.extra)
                     }
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

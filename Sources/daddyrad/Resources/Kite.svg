@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 236" width="1200" height="708">
+<g fill="none" stroke="#f5ead6" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="#90897a" stroke-width="1.6" d="M42 206Q105 204 145 206M157 206L316 205M328 205L358 205"/>
+<g transform="translate(70 107) scale(1 1)">
+<path fill="#1b1b19" d="M18 81C5 81 3 69 5 58C8 44-5 32 2 15C10-4 35-3 46 10C56 22 48 36 57 48C71 67 56 84 41 82Z"/>
+<path d="M21 81L17 93L8 92M44 82L49 93L58 92M30 23L30 26M41 22L41 25" stroke-width="3.7"/>
+</g><path d="M106 168Q125 144 145 148M146 148C214 158 240 32 293 59"/>
+<path d="M247 49L291 14L343 33L313 106Z" fill="#f59a83"/><path fill="#98d9af" d="M247 49L291 14L313 106Z"/><path stroke="#32312e" d="M291 16L312 103M249 49L341 33"/>
+<path d="M313 106Q359 133 310 157T343 184M141 68Q186 46 195 64Q201 77 183 76M153 83L115 95"/>
+<path fill="#f7c274" d="M317 120L342 136L343 115L318 139Z"/>
+<path stroke="#98d9af" d="M222 201Q217 184 207 187M222 201Q225 180 235 182M253 203l4-8"/>
+<path transform="translate(70 70) scale(0.8)" fill="#f2bf77" stroke="#f2bf77" d="M0-10Q0-1 8 0Q0 0 0 10Q0 1-8 0Q0 0 0-10Z"/><path transform="translate(232 119) scale(1)" fill="#f2bf77" stroke="#f2bf77" d="M0-10Q0-1 8 0Q0 0 0 10Q0 1-8 0Q0 0 0-10Z"/><path transform="translate(368 73) scale(0.7)" fill="#98d9af" stroke="#98d9af" d="M0-10Q0-1 8 0Q0 0 0 10Q0 1-8 0Q0 0 0-10Z"/>
+</g></svg>
