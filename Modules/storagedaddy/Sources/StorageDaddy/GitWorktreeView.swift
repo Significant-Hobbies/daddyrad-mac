@@ -115,7 +115,8 @@ final class GitWorktreeReviewModel: ObservableObject {
         presented = false; review = nil; managed = nil; explorer?.busy = false
         if refreshOnClose, let explorer, let home = explorer.culpritSearchHome {
             explorer.dashboard.refresh()
-            explorer.openSpaceTarget(explorer.spaceTarget, home: home, preservingSelection: true)
+            explorer.openSpaceTarget(explorer.spaceTarget, home: home, preservingSelection: true, rescan: true,
+                                     measureReviewFolders: explorer.measuringReviewFolders)
         }
         explorer = nil
     }

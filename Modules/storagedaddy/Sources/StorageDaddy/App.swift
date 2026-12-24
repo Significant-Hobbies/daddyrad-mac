@@ -312,7 +312,7 @@ struct FileTypeStats: Sendable {
             let policy = FolderExclusions(paths: excludedFolders)
             culpritInventory?.entries.removeAll { policy.blocksCleanup($0.url) }
             if developerCleanupOutcome == nil, let home = culpritSearchHome, !culpritInventoryCancelled {
-                startCulpritInventory(home: home, keepingResults: true)
+                startCulpritInventory(home: home, keepingResults: true, measureReviewFolders: measuringReviewFolders)
             }
         }
     }
@@ -908,6 +908,7 @@ struct FileTypeStats: Sendable {
         let folders: [String]
         let exclusions: [String]
         let access: FullDiskAccessStatus
+        let measureFolders: Bool
     }
 
     private struct SavedCleanupReview {
@@ -922,10 +923,11 @@ struct FileTypeStats: Sendable {
     private var cleanupReviewKey: CleanupReviewKey?
     var canReuseCleanupReview: Bool {
         guard let savedCleanupReview else { return false }
-        return savedCleanupReview.key == cleanupReviewKey
+        return savedCleanupReview.key == cleanupReviewKey && savedCleanupReview.inventory != nil
     }
 
-    private var measuringReviewFolders = false
+    private(set) var measuringReviewFolders = false
+    private var inventoryFinished = false
 
     func openSpaceTarget(_ capacity: StartupCapacity?, home: URL = FileManager.default.homeDirectoryForCurrentUser,
                          preservingSelection: Bool = false, retainingUnaffectedPlan: Bool = false,
@@ -944,10 +946,10 @@ struct FileTypeStats: Sendable {
         workspace = .cleanup
         let access = FullDiskAccessProbe.status(homeDirectory: home)
         let key = CleanupReviewKey(home: home.standardizedFileURL, folders: developerCleanupFolders.sorted(),
-                                   exclusions: excludedFolders.sorted(), access: access)
+                                   exclusions: excludedFolders.sorted(), access: access, measureFolders: measureReviewFolders)
         cleanupReviewKey = key
         reusedCleanupReviewDate = nil
-        if !rescan, !retainingUnaffectedPlan, let saved = savedCleanupReview, saved.key == key {
+        if !rescan, !retainingUnaffectedPlan, let saved = savedCleanupReview, saved.key == key, saved.inventory != nil {
             stopCulpritInventory()
             developerCleanupOutcome = nil
             developerCleanupError = saved.warning
@@ -1012,6 +1014,7 @@ struct FileTypeStats: Sendable {
     private func startCulpritInventory(home: URL, keepingResults: Bool, measureReviewFolders: Bool = false) {
         stopCulpritInventory()
         if !keepingResults { culpritInventory = nil }
+        inventoryFinished = false
         retainingCulpritInventory = keepingResults
         measuringCulpritInventory = true
         let folders = developerCleanupFolders
@@ -1025,7 +1028,8 @@ struct FileTypeStats: Sendable {
             }
             guard !Task.isCancelled, let self else { return }
             culpritInventory = result
-            if canReuseCleanupReview {
+            inventoryFinished = true
+            if savedCleanupReview?.key == cleanupReviewKey {
                 savedCleanupReview?.inventory = result
             }
             measuringCulpritInventory = false
@@ -1548,7 +1552,7 @@ struct FileTypeStats: Sendable {
                 publishReview(plan, runID: runID)
                 if cacheHome != nil, let key = cleanupReviewKey {
                     savedCleanupReview = SavedCleanupReview(key: key, checkedAt: Date(), warning: developerCleanupError,
-                                                           plan: plan, inventory: culpritInventory)
+                                                           plan: plan, inventory: inventoryFinished ? culpritInventory : nil)
                 }
                 if cacheHome == nil { developerCleanupFolders = plan.scopes.map(\.path) }
                 progress = "\(plan.items.count) developer folders found"

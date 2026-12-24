@@ -310,7 +310,7 @@ struct LargeStorageReviewTests {
         #expect(model.reusedCleanupReviewDate != nil)
         #expect(model.developerCleanupPlan?.id == planID)
         #expect(!model.busy && !model.measuringCulpritInventory)
-        model.openSpaceTarget(nil, home: home, rescan: true, measureReviewFolders: true)
+        model.openSpaceTarget(nil, home: home, measureReviewFolders: true)
         await model.waitForCurrentStorageOperation()
         for _ in 0..<200 where model.measuringCulpritInventory { try await Task.sleep(for: .milliseconds(25)) }
         #expect(model.reusedCleanupReviewDate == nil)
