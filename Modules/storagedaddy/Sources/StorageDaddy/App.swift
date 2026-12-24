@@ -1496,26 +1496,28 @@ struct FileTypeStats: Sendable {
                 }
                 expanded = expanded.addingGenerated(generated)
                 if !generated.isEmpty { await showInitialCleanupReview(expanded, runID: runID) }
-                let remaining = try await projectPlan
-                let projects = split ? DeveloperCleanupReview.projectScopes(npm.scopes + remaining.scopes) : remaining
-                var measured = projects.reclaimable(on: device, caches: allCaches, exclusions: exclusions).addingGenerated(generated)
-                measured.projectsMeasured = true
-                measured.managedInventory = retired
-                await showInitialCleanupReview(measured, runID: runID)
-                // du opens checkout folders. Run it after the project and Fleet
-                // activity probes so our own measurement cannot block cleanup.
+                // Measure only after the lease and activity probes finish. Retired
+                // trees are separate from project scans and can be reviewed first.
                 let reports = try await fleetReviews
                 try Task.checkCancellation()
                 let sized = try GitWorktreeManager.measure(retired)
                 if !sized.isEmpty && sized.allSatisfy({ $0.allocatedBytes == 0 }) {
                     await reportInventoryFailure("Fleet sizes unavailable. Refresh when the disk is less busy.", runID: runID)
                 }
-                measured.managedInventory = sized
-                await showInitialCleanupReview(measured, runID: runID)
                 let byPath = Dictionary(uniqueKeysWithValues: sized.map { ($0.id, $0) })
                 let verified = reports.compactMap { preview in
                     byPath[preview.candidate.id].flatMap { preview.measured($0) }
                 }
+                if !sized.isEmpty {
+                    expanded.managedInventory = sized
+                    await showInitialCleanupReview(expanded.addingWorktrees(verified), runID: runID)
+                }
+                let remaining = try await projectPlan
+                let projects = split ? DeveloperCleanupReview.projectScopes(npm.scopes + remaining.scopes) : remaining
+                var measured = projects.reclaimable(on: device, caches: allCaches, exclusions: exclusions).addingGenerated(generated)
+                measured.projectsMeasured = true
+                measured.managedInventory = sized
+                await showInitialCleanupReview(measured.addingWorktrees(verified), runID: runID)
                 let manager = GitWorktreeManager()
                 var linked: [GitWorktreeReview] = []
                 for candidate in measured.idleWorktrees where !FleetManagedCheckout.manages(candidate.url) {

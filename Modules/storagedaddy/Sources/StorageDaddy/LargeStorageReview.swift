@@ -63,7 +63,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 catch { return Inventory(errors: ["Large files: " + error.localizedDescription]) }
             }
             group.addTask {
-                do { return Inventory(entries: try await discover(home: home, exclusions: exclusions, uvOnly: true)) }
+                do { return Inventory(entries: try await discover(home: home, exclusions: exclusions, uvOnly: true, measureFolders: measureReviewFolders)) }
                 catch { return Inventory(errors: ["Large files: " + error.localizedDescription]) }
             }
             if home.resolvingSymlinksInPath().path == FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path {

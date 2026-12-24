@@ -415,7 +415,7 @@ struct DeveloperCleanupReviewTests {
         let prior = try #require(refreshed.developerCleanupPlan)
         try #require(!refreshed.developerCleanupSelectedIDs.isEmpty)
         refreshed.setDeveloperCleanupSelection([], planID: prior.id)
-        refreshed.openSpaceTarget(nil, home: home)
+        refreshed.openSpaceTarget(nil, home: home, rescan: true)
         await refreshed.waitForCurrentStorageOperation()
         #expect(refreshed.developerCleanupPlan?.id != prior.id)
         #expect(refreshed.developerCleanupPlan?.recommendedItems.count == 1)

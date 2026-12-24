@@ -74,7 +74,7 @@ package struct ReviewedTrashBatch: Sendable {
             do {
                 guard folder.deletingLastPathComponent().path == root.path, !excluded.blocksCleanup(folder),
                       GeneratedCacheCandidate.physicalDirectory(folder, owned: true),
-                      GeneratedCacheCandidate.untrackedIfInCheckout(folder) else { continue }
+                      GeneratedCacheCandidate.untrackedIfInCheckout(folder, reviewedFolder: true) else { continue }
                 let scan = try await DiskScanner.scan(root: folder, excludedFolders: exclusions)
                 guard validBuildTree(scan), let node = scan.nodes.first, node.allocatedBytes > 0 else { continue }
                 items.append(Item(node: node, tree: scan))
@@ -147,7 +147,7 @@ package struct ReviewedTrashBatch: Sendable {
                 throw CleanupPreflightError.excludedFolder(url.path)
             }
             try CleanupSafety.validate(url: url, expected: item.node, root: root)
-            if item.tree != nil, !GeneratedCacheCandidate.untrackedIfInCheckout(url) {
+            if item.tree != nil, !GeneratedCacheCandidate.untrackedIfInCheckout(url, reviewedFolder: true) {
                 throw CleanupPreflightError.changedRecord(path: url.path)
             }
         }

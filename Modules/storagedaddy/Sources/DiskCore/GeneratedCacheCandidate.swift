@@ -346,11 +346,16 @@ public struct GeneratedCacheCandidate: Sendable {
         return workspace
     }
 
-    static func untrackedIfInCheckout(_ url: URL) -> Bool {
+    static func untrackedIfInCheckout(_ url: URL, reviewedFolder: Bool = false) -> Bool {
         var parent = url.deletingLastPathComponent()
         while parent.path != "/" {
             var info = stat()
             if lstat(parent.appendingPathComponent(".git").path, &info) == 0 {
+                if reviewedFolder {
+                    // A manually reviewed folder may have a tracked sibling.
+                    return GitCheckoutProbe.isIgnored(url, in: parent) &&
+                        GitCheckoutProbe.runLocal(at: parent, arguments: ["ls-files", "--cached", "-z", "--", url.path]) == ""
+                }
                 // check-ignore rejects literal pathspecs. Require the whole build
                 // directory to be ignored and ensure no files are force-tracked.
                 let relative = String(url.path.dropFirst(parent.path.count + 1))
