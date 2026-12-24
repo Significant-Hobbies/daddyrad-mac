@@ -209,7 +209,7 @@ struct CleanupSummary: Codable, Sendable {
         model.refreshExcludedFolders()
         guard model.canStartDeveloperCleanup else { return }
         needsExclusionRefresh = false
-        model.openSpaceTarget(nil, home: home)
+        model.openSpaceTarget(nil, home: home, rescan: true, measureReviewFolders: true)
         summary.scanning = true
         rows = []
         Task { await capacity() }

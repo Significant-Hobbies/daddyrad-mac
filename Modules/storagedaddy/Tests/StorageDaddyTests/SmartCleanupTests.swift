@@ -16,6 +16,11 @@ struct SmartCleanupTests {
         let smart = SmartCleanup(model: model, home: home)
         smart.enter()
         await model.waitForCurrentStorageOperation()
+        let original = try #require(model.developerCleanupPlan)
+        smart.scan(force: true)
+        await model.waitForCurrentStorageOperation()
+        #expect(model.developerCleanupPlan?.id != original.id)
+        #expect(model.reusedCleanupReviewDate == nil)
         var notifications: [Bool] = []
         let observation = smart.$needsExclusionRefresh.removeDuplicates().sink { notifications.append($0) }
         defer { observation.cancel() }

@@ -213,7 +213,9 @@ struct LargeStorageReviewTests {
         #expect(first.knownKind == .releaseBuild && first.ordinaryFile == nil && first.vm == nil)
         #expect(first.explanation.hasPrefix("2 previous builds"))
         var inventory = LargeStorageEntry.Inventory(entries: [first])
-        inventory.omitCleanedLocations([newest.path])
+        let row = try #require(CleanupRow.ranked(plan: nil, outcome: nil, entries: [first]).first)
+        #expect(row.action(unchecked: []) == .trash)
+        inventory.omitCleanedLocations(Set(try #require(first.trashBatch).paths))
         #expect(inventory.entries.isEmpty)
         let remaining = try #require(await LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
             exclusions: [newest.appendingPathComponent("artifact").path], minimumBytes: 1).first)

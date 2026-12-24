@@ -625,7 +625,13 @@ private struct CleanupSheet: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { file in Text(file.id + "\nThis will still occupy disk space.") }
+        } message: { file in
+            if let batch = file.trashBatch {
+                Text("\(batch.count) reviewed items in \(file.id) will move to Trash. Other contents stay in place. Empty Trash to free space.")
+            } else {
+                Text(file.id + "\nThis will still occupy disk space.")
+            }
+        }
     }
 
     private func clean() {

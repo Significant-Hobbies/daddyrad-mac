@@ -94,7 +94,11 @@ final class GitWorktreeReviewModel: ObservableObject {
                         continue
                     }
                     try Task.checkCancellation()
-                    try await manager.remove(reviewed: checked, excludedFolders: explorer.currentExcludedFolders)
+                    // Finish the current removal before honouring Stop on the next checkout.
+                    let current = explorer.currentExcludedFolders
+                    try await Task.detached(priority: .utility) { [manager] in
+                        try await manager.remove(reviewed: checked, excludedFolders: current)
+                    }.value
                 }
                 result.removed.insert(candidate.id)
             } catch is CancellationError { break }

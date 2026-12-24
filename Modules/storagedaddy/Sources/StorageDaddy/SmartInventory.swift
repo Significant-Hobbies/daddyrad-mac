@@ -143,7 +143,7 @@ struct CleanupRow: Identifiable {
         return ids
     }
 
-    var trashable: Bool { file?.ordinaryFile != nil || file?.releaseFolder != nil }
+    var trashable: Bool { file?.ordinaryFile != nil || file?.releaseFolder != nil || file?.trashBatch != nil }
 
     static func ranked(plan: DeveloperCleanupReview?, outcome: DeveloperCleanupReview.Outcome?,
                        entries: [LargeStorageEntry]) -> [Self] {
@@ -205,8 +205,9 @@ struct CleanupRow: Identifiable {
         let covered = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
         for file in entries {
             if file.knownKind == .releaseBuild && !covered.contains(file.id) {
-                let nested = rows.filter { $0.id.hasPrefix(file.id + "/") }.reduce(Int64(0)) { $0 + $1.bytes }
-                let note = nested > 0 ? " Cache bytes are listed separately. Trash moves the entire backup." : ""
+                let members = FolderExclusions(paths: file.trashBatch?.paths ?? [file.id], resolveAliases: false)
+                let nested = rows.filter { members.contains($0.id) }.reduce(Int64(0)) { $0 + $1.bytes }
+                let note = nested > 0 ? " Cache bytes are listed separately. Trash moves the reviewed backups including their caches." : ""
                 rows.append(Self(group: .other, title: file.title, id: file.id, bytes: max(0, file.bytes - nested),
                                  file: file, reason: file.explanation + note))
                 continue
