@@ -221,6 +221,43 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertFalse(restored.configuration.blocks(hostname: adult.value, outgoing: true, at: now))
     }
 
+    func testNativeOnlyDisabledRulesStayOffAfterImportAndRename() throws {
+        let host = BlockingHostname("imported.test")!
+        let schedule = ScheduledSiteBlock(hostname: host, weekdays: [1], startMinute: 10, endMinute: 20)!
+        let replacement = ScheduledSiteBlock(hostname: BlockingHostname("other.test")!, weekdays: [1], startMinute: 10, endMinute: 20)!
+        let local = try CommittedBlockingRules(catalog: Self.catalog)
+        let native = try local.addingSite(host).addingScheduledSite(schedule)
+            .settingPause(.site(host), until: .distantFuture).settingPause(.schedule(schedule), until: .distantFuture)
+        for merged in [try local.preserving(native.configuration),
+                       try CommittedBlockingRules(local: local.configuration, preserving: [native.configuration], catalog: Self.catalog)] {
+            let edited = try merged.replacingScheduledSite(schedule, with: replacement)
+            XCTAssertEqual(edited.configuration.pauseEnd(for: .site(host)), .distantFuture)
+            XCTAssertEqual(edited.configuration.pauseEnd(for: .schedule(replacement)), .distantFuture)
+        }
+    }
+
+    @MainActor
+    func testAutomaticActivationCannotReverseMasterOff() async throws {
+        let file = try rulesFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let baseline = try CommittedBlockingRules(catalog: Self.catalog)
+        let start = BlockingFilterState(enabled: true, payload: try baseline.providerPayload().data)
+        let preferences = MemoryBlockingPreferences(state: start)
+        var complete: (@MainActor () -> Void)?
+        let controller = BlockingController(rulesURL: file, preview: false, preferences: preferences,
+            extensionAvailable: true, extensionActivation: { complete = $0 })
+        try await waitUntil { controller.ready && controller.enabled && !controller.busy }
+        XCTAssertTrue(controller.addSite("changed.test"))
+        try await waitUntil { complete != nil }
+        try await preferences.disable()
+        XCTAssertFalse(start.matchesSnapshot(preferences.state))
+        XCTAssertFalse(start.matchesSnapshot(BlockingFilterState(enabled: true, payload: Data())))
+        complete?()
+        try await waitUntil { !controller.busy && !controller.enabled }
+        XCTAssertFalse(preferences.state.enabled)
+        XCTAssertEqual(preferences.applyCount, 0)
+    }
+
     func testCustomBreaksRespectOverlapsAndRemovalSurvivesStaleNativeRules() throws {
         let host = BlockingHostname("custom.test")!
         let schedule = ScheduledSiteBlock(hostname: host, weekdays: Set(1...7), startMinute: 0, endMinute: 1439)!
@@ -1106,7 +1143,7 @@ private final class MemoryBlockingPreferences: BlockingPreferences {
         state = BlockingFilterState(enabled: false, payload: state.payload)
     }
 
-    func apply(_ payload: CommittedBlockingPayload, afterActivation: Bool) async throws {
+    func apply(_ payload: CommittedBlockingPayload, expected: BlockingFilterState, afterActivation: Bool) async throws {
         activationFlags.append(afterActivation)
         beforeApply?()
         applyCount += 1

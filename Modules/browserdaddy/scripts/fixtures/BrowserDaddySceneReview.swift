@@ -181,5 +181,5 @@ private final class SceneFixturePreferences: BlockingPreferences {
         return BlockingFilterState(enabled: false, payload: nil)
     }
     func disable() async throws { throw CocoaError(.userCancelled) }
-    func apply(_ payload: CommittedBlockingPayload, afterActivation: Bool) async throws { applyCount += 1 }
+    func apply(_ payload: CommittedBlockingPayload, expected: BlockingFilterState, afterActivation: Bool) async throws { applyCount += 1 }
 }

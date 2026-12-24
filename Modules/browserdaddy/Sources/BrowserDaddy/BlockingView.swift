@@ -165,7 +165,7 @@ struct BlockingView: View {
                 }
             }
             if controller.showsRuleDeliveryRetry {
-                Button("Retry sync") { controller.enable() }
+                Button("Retry sync") { controller.sync() }
                     .disabled(controller.busy || controller.pendingApproval)
             } else if filterNeedsRefresh {
                 Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
@@ -310,7 +310,7 @@ struct BlockingView: View {
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }
                 if hasPausedSample {
-                    Text("Resume paused sample sites to check protection.")
+                    Text("Turn on the sample sites to check protection. Use Restore a default rule for any you removed.")
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }
                 HStack {
@@ -474,7 +474,9 @@ struct RulePauseControl: View {
         TimelineView(.explicit([now] + (end.flatMap { $0 == .distantFuture ? nil : [$0] } ?? []))) { context in
             let pause = controller.configuration.pauseEnd(for: rule, at: context.date)
             HStack(spacing: 10) {
-                if let pause, pause != .distantFuture {
+                if controller.enabled && !controller.busy && controller.pauseUnconfirmed {
+                    Text("Unconfirmed").font(.caption).foregroundStyle(.orange)
+                } else if let pause, pause != .distantFuture {
                     Text("Off until \(pause.formatted(date: .omitted, time: .shortened))")
                         .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }

@@ -265,10 +265,10 @@ public struct CommittedBlockingRules: Sendable, Equatable {
             result.replacedSites = replacedSites.isEmpty ? nil : replacedSites
             result.replacedSchedules = replacedSchedules.isEmpty ? nil : replacedSchedules
         }
-        for previous in configurations { Self.merge(previous, into: &result) }
         // Never resurrect a break after an explicit local resume from an older native snapshot.
         result.removedDefaults = local?.removedDefaults ?? []
         result.pauses = local?.pauses ?? configurations.first?.pauses ?? [:]
+        for previous in configurations { Self.merge(previous, into: &result) }
         configuration = result
     }
 
@@ -308,8 +308,10 @@ public struct CommittedBlockingRules: Sendable, Equatable {
         for category in previous.categories {
             sites.formUnion((previous.lists[category] ?? []).subtracting(result.lists[category] ?? []))
         }
+        let imported = previous.pauses.filter { !result.contains($0.key) }
         result.sites.formUnion(sites.subtracting(result.replacedSites ?? []))
         result.scheduledSites.formUnion(previous.scheduledSites.subtracting(result.replacedSchedules ?? []))
+        for (rule, end) in imported where result.contains(rule) { result.pauses[rule] = end }
     }
 
     public func replacingSite(_ original: BlockingHostname, with replacement: BlockingHostname) throws -> Self {
@@ -324,7 +326,7 @@ public struct CommittedBlockingRules: Sendable, Equatable {
         var result = configuration
         guard result.scheduledSites.remove(original) != nil else { throw BlockingEditError.missingRule }
         guard original != replacement, !result.scheduledSites.contains(replacement) else { throw BlockingEditError.duplicateRule }
-        if let end = result.pauses.removeValue(forKey: .schedule(original)), original.hostname == replacement.hostname {
+        if let end = result.pauses.removeValue(forKey: .schedule(original)) {
             result.pauses[.schedule(replacement)] = end
         }
         result.replacedSchedules = (result.replacedSchedules ?? []).union([original])
