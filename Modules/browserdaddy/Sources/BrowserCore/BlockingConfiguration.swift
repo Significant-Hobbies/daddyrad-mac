@@ -27,6 +27,13 @@ public struct BlockingConfiguration: Codable, Sendable, Equatable {
     fileprivate var replacedSites: Set<BlockingHostname>?
     fileprivate var replacedSchedules: Set<ScheduledSiteBlock>?
 
+    // The installed provider restores its baseline on every load. Keep removed
+    // defaults off on the wire and retain their removal separately on this Mac.
+    public fileprivate(set) var removedDefaults: Set<BlockingRule> = []
+    public var visibleSites: Set<BlockingHostname> {
+        sites.filter { !removedDefaults.contains(.site($0)) }
+    }
+
     // Keep the full baseline on the wire. Older filters ignore breaks and retain protection.
     public fileprivate(set) var pauses: [BlockingRule: Date] = [:]
 
@@ -47,7 +54,7 @@ public struct BlockingConfiguration: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case version, sites, categories, lists, strictUnknownDestinations, scheduledSites
-        case replacedSites, replacedSchedules, pauses
+        case replacedSites, replacedSchedules, pauses, removedDefaults
     }
 
     public init(from decoder: Decoder) throws {
@@ -58,6 +65,7 @@ public struct BlockingConfiguration: Codable, Sendable, Equatable {
         lists = try values.decode([BlockingCategory: Set<BlockingHostname>].self, forKey: .lists)
         strictUnknownDestinations = try values.decodeIfPresent(Bool.self, forKey: .strictUnknownDestinations) ?? false
         scheduledSites = values.contains(.scheduledSites) ? try values.decode(Set<ScheduledSiteBlock>.self, forKey: .scheduledSites) : []
+        removedDefaults = try values.decodeIfPresent(Set<BlockingRule>.self, forKey: .removedDefaults) ?? []
         replacedSites = try values.decodeIfPresent(Set<BlockingHostname>.self, forKey: .replacedSites)
         replacedSchedules = try values.decodeIfPresent(Set<ScheduledSiteBlock>.self, forKey: .replacedSchedules)
         pauses = try values.decodeIfPresent([BlockingRule: Date].self, forKey: .pauses) ?? [:]
@@ -195,6 +203,14 @@ public struct BlockingConfiguration: Codable, Sendable, Equatable {
         guard version == (scheduledSites.isEmpty ? 1 : 2),
               scheduledSites.count <= ScheduledSiteBlock.maximumCount,
               pauses.keys.allSatisfy(contains),
+              removedDefaults.allSatisfy({ rule in
+                  guard pauses[rule] == .distantFuture else { return false }
+                  switch rule {
+                  case .site(let host): return CommittedBlockingRules.protectedSites.contains(host)
+                  case .category: return true
+                  case .schedule: return false
+                  }
+              }),
               categories.allSatisfy({ !(lists[$0]?.isEmpty ?? true) }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -251,6 +267,7 @@ public struct CommittedBlockingRules: Sendable, Equatable {
         }
         for previous in configurations { Self.merge(previous, into: &result) }
         // Never resurrect a break after an explicit local resume from an older native snapshot.
+        result.removedDefaults = local?.removedDefaults ?? []
         result.pauses = local?.pauses ?? configurations.first?.pauses ?? [:]
         configuration = result
     }
@@ -259,6 +276,7 @@ public struct CommittedBlockingRules: Sendable, Equatable {
 
     public func addingSite(_ site: BlockingHostname) throws -> Self {
         var result = configuration
+        if result.removedDefaults.remove(.site(site)) != nil { result.pauses[.site(site)] = nil }
         result.sites.insert(site)
         result.replacedSites?.remove(site)
         if result.replacedSites?.isEmpty == true { result.replacedSites = nil }
@@ -295,13 +313,11 @@ public struct CommittedBlockingRules: Sendable, Equatable {
     }
 
     public func replacingSite(_ original: BlockingHostname, with replacement: BlockingHostname) throws -> Self {
-        guard !Self.protectedSites.contains(original) else { throw BlockingEditError.protectedWebsite }
-        var result = configuration
-        guard result.sites.remove(original) != nil else { throw BlockingEditError.missingRule }
-        guard original != replacement, !result.sites.contains(replacement) else { throw BlockingEditError.duplicateRule }
-        result.pauses.removeValue(forKey: .site(original))
-        result.replacedSites = (result.replacedSites ?? []).union([original])
-        return try Self(configuration: result).addingSite(replacement)
+        guard configuration.visibleSites.contains(original) else { throw BlockingEditError.missingRule }
+        guard !configuration.visibleSites.contains(replacement) else { throw BlockingEditError.duplicateRule }
+        let updated = try removingRule(.site(original)).addingSite(replacement)
+        guard let end = configuration.pauseEnd(for: .site(original)) else { return updated }
+        return try updated.settingPause(.site(replacement), until: end)
     }
 
     public func replacingScheduledSite(_ original: ScheduledSiteBlock, with replacement: ScheduledSiteBlock) throws -> Self {
@@ -318,6 +334,7 @@ public struct CommittedBlockingRules: Sendable, Equatable {
     public func settingPause(_ rule: BlockingRule, until end: Date?) throws -> Self {
         guard configuration.contains(rule) else { throw BlockingEditError.missingRule }
         var result = configuration
+        result.removedDefaults.remove(rule)
         result.pauses[rule] = end
         let updated = Self(configuration: result)
         _ = try updated.providerPayload()
@@ -328,17 +345,18 @@ public struct CommittedBlockingRules: Sendable, Equatable {
         guard configuration.contains(rule) else { throw BlockingEditError.missingRule }
         var result = configuration
         switch rule {
+        case .site(let host) where Self.protectedSites.contains(host):
+            result.removedDefaults.insert(rule)
         case .site(let host):
-            guard !Self.protectedSites.contains(host) else { throw BlockingEditError.protectedWebsite }
             result.sites.remove(host)
             result.replacedSites = (result.replacedSites ?? []).union([host])
         case .schedule(let schedule):
             result.scheduledSites.remove(schedule)
             result.replacedSchedules = (result.replacedSchedules ?? []).union([schedule])
         case .category:
-            throw BlockingEditError.protectedWebsite
+            result.removedDefaults.insert(rule)
         }
-        result.pauses.removeValue(forKey: rule)
+        result.pauses[rule] = result.removedDefaults.contains(rule) ? .distantFuture : nil
         return Self(configuration: result)
     }
 
@@ -372,11 +390,10 @@ public struct CommittedBlockingRules: Sendable, Equatable {
 }
 
 private enum BlockingEditError: LocalizedError {
-    case protectedWebsite, missingRule, duplicateRule
+    case missingRule, duplicateRule
 
     var errorDescription: String? {
         switch self {
-        case .protectedWebsite: return "This website is part of built-in protection."
         case .missingRule: return "This rule changed while you were editing. Reopen it to try again."
         case .duplicateRule: return "This rule is already saved."
         }

@@ -202,8 +202,18 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertTrue(flows.insert("socket", id: UUID(), hostname: "www.youtube.com"))
         XCTAssertTrue(flows.takeBlocked(by: policy, at: now).isEmpty)
         XCTAssertEqual(flows.takeBlocked(by: policy, at: end), ["socket"])
-        XCTAssertThrowsError(try paused.removingRule(.site(host)))
-        XCTAssertThrowsError(try paused.removingRule(.category(.adult)))
+        let removed = try paused.removingRule(.site(host)).removingRule(.category(.adult))
+        let reopened = try CommittedBlockingRules(local: BlockingConfiguration.decode(removed.configuration.localData()),
+            preserving: [baseline.configuration], catalog: Self.catalog)
+        XCTAssertFalse(reopened.configuration.visibleSites.contains(host))
+        XCTAssertTrue(reopened.configuration.removedDefaults.contains(.category(.adult)))
+        let removedPolicy = try BlockingPolicy(data: reopened.providerPayload().data, catalog: Self.catalog)
+        XCTAssertFalse(removedPolicy.blocks(hostname: host.value, outgoing: true, at: end))
+        XCTAssertFalse(removedPolicy.blocks(hostname: adult.value, outgoing: true, at: end))
+        let addedBack = try reopened.addingSite(host).settingPause(.category(.adult), until: nil)
+        XCTAssertTrue(addedBack.configuration.removedDefaults.isEmpty)
+        XCTAssertTrue(addedBack.configuration.blocks(hostname: host.value, outgoing: true))
+        XCTAssertTrue(addedBack.configuration.blocks(hostname: adult.value, outgoing: true))
         let resumed = try paused.settingPause(.site(host), until: nil)
         let restored = try CommittedBlockingRules(local: BlockingConfiguration.decode(resumed.configuration.localData()),
             preserving: [paused.configuration], catalog: Self.catalog)
@@ -273,9 +283,9 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertTrue(controller.editSite(original, replacement: protected))
         try await waitUntil { !controller.busy }
         XCTAssertTrue(controller.error.contains("already saved"))
-        XCTAssertTrue(controller.editSite(protected, replacement: BlockingHostname("other.test")!))
+        XCTAssertTrue(controller.editSite(BlockingHostname("missing.test")!, replacement: BlockingHostname("other.test")!))
         try await waitUntil { !controller.busy }
-        XCTAssertTrue(controller.error.contains("built-in protection"))
+        XCTAssertTrue(controller.error.contains("rule changed"))
         XCTAssertEqual(try Data(contentsOf: file), originalBytes)
         XCTAssertEqual(preferences.applyCount, 0)
     }
@@ -471,6 +481,37 @@ final class BlockingControllerTests: XCTestCase {
         XCTAssertTrue(controller.configuration.sites.contains(BlockingHostname("added.test")!))
         XCTAssertEqual(try BlockingConfiguration.load(from: file), controller.configuration)
         XCTAssertEqual(try BlockingConfiguration.decodeProvider(XCTUnwrap(preferences.state.payload), catalog: Self.catalog), controller.configuration)
+    }
+
+    @MainActor
+    func testMasterOffKeepsEditsLocalAndRestoresLatestRules() async throws {
+        let file = try rulesFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let baseline = try CommittedBlockingRules(catalog: Self.catalog)
+        let preferences = MemoryBlockingPreferences(state: BlockingFilterState(enabled: true, payload: try baseline.providerPayload().data))
+        let controller = BlockingController(rulesURL: file, preview: false, preferences: preferences,
+            extensionAvailable: true, pauseSupport: { true }, extensionActivation: { $0() })
+        try await waitUntil { controller.ready && controller.enabled && !controller.busy }
+        controller.setEnabled(false)
+        try await waitUntil { !controller.enabled && !controller.busy }
+        XCTAssertFalse(preferences.state.enabled)
+        let old = BlockingHostname("youtube.com")!
+        let new = BlockingHostname("replacement.test")!
+        XCTAssertTrue(controller.editSite(old, replacement: new))
+        try await waitUntil { !controller.busy }
+        XCTAssertTrue(controller.configuration.visibleSites.contains(new))
+        XCTAssertFalse(controller.configuration.visibleSites.contains(old))
+        XCTAssertEqual(preferences.applyCount, 0)
+        controller.setEnabled(true)
+        try await waitUntil { controller.nativeRulesMatch && controller.enabled && !controller.busy }
+        let policy = try BlockingPolicy(data: XCTUnwrap(preferences.state.payload), catalog: Self.catalog)
+        XCTAssertFalse(policy.blocks(hostname: old.value, outgoing: true))
+        XCTAssertTrue(policy.blocks(hostname: new.value, outgoing: true))
+        controller.setPause(.site(new), until: .distantFuture)
+        try await waitUntil { preferences.applyCount == 2 && !controller.busy }
+        let paused = try BlockingPolicy(data: XCTUnwrap(preferences.state.payload), catalog: Self.catalog)
+        XCTAssertFalse(paused.blocks(hostname: new.value, outgoing: true))
+        XCTAssertTrue(preferences.state.enabled)
     }
 
     @MainActor
@@ -1059,6 +1100,10 @@ private final class MemoryBlockingPreferences: BlockingPreferences {
             return try await withCheckedThrowingContinuation { pending = $0 }
         }
         return state
+    }
+
+    func disable() async throws {
+        state = BlockingFilterState(enabled: false, payload: state.payload)
     }
 
     func apply(_ payload: CommittedBlockingPayload, afterActivation: Bool) async throws {

@@ -130,6 +130,7 @@ struct BlockingFilterState: Sendable {
 @MainActor
 protocol BlockingPreferences {
     func load() async throws -> BlockingFilterState
+    func disable() async throws
     func apply(_ payload: CommittedBlockingPayload, afterActivation: Bool) async throws
 }
 
@@ -156,6 +157,19 @@ final class SystemBlockingPreferences: BlockingPreferences {
         try await queue.run { try await self.loadCurrent() }
     }
 
+    func disable() async throws {
+        try await queue.run {
+            // loadCurrent checks the provider identity as well as the enabled flag.
+            guard try await self.loadCurrent().enabled else { return }
+            self.manager.isEnabled = false
+            try await self.save()
+            guard try await !self.loadCurrent().enabled else {
+                throw NSError(domain: "Blocking", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "macOS still reports the filter as enabled."])
+            }
+        }
+    }
+
     private func loadCurrent() async throws -> BlockingFilterState {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             manager.loadFromPreferences { error in
@@ -175,7 +189,7 @@ final class SystemBlockingPreferences: BlockingPreferences {
 
     func apply(_ payload: CommittedBlockingPayload, afterActivation: Bool) async throws {
         let revision = UUID().uuidString
-        try await queue.run { try await self.applyCurrent(payload, revision: revision) }
+        try await queue.run { try await self.applyCurrent(payload, revision: revision, afterActivation: afterActivation) }
         guard afterActivation else { return }
         // macOS can save preferences while the new provider is still starting,
         // before it begins observing changes. Repeat only our own unchanged save.
@@ -202,8 +216,11 @@ final class SystemBlockingPreferences: BlockingPreferences {
         return vendor
     }
 
-    private func applyCurrent(_ payload: CommittedBlockingPayload, revision: String) async throws {
-        _ = try await loadCurrent()
+    private func applyCurrent(_ payload: CommittedBlockingPayload, revision: String, afterActivation: Bool) async throws {
+        let current = try await loadCurrent()
+        guard afterActivation || current.enabled else {
+            throw NSError(domain: "Blocking", code: 3, userInfo: [NSLocalizedDescriptionKey: "The filter is off. Your rules are saved."])
+        }
         if let existing = manager.providerConfiguration,
            existing.filterDataProviderBundleIdentifier != BlockingConfiguration.extensionID {
             throw NSError(domain: "Blocking", code: 1, userInfo: [NSLocalizedDescriptionKey: "Another filter configuration is present. It was not changed."])
@@ -238,7 +255,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     @Published private(set) var nativeRulesMatch = false
     static let shared = BlockingController()
     @Published private(set) var ready = false
-    private var pendingApproval = false
+    @Published private(set) var pendingApproval = false
     private var activationRequest: OSSystemExtensionRequest?
     private var activationVerified = false
     private let extensionActivation: ((@escaping @MainActor () -> Void) -> Void)?
@@ -358,7 +375,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                 if ruleDelivery == .pending && enabled && !busy { enable(); return }
                 guard self.enabled else {
                     ruleDelivery = .current
-                    self.status = "Filter disabled in macOS · enable protected rules"
+                    self.status = "Filter disabled in macOS · Your rules are saved"
                     return
                 }
                 guard self.ready else { self.status = "Filter configured · local rules unavailable"; return }
@@ -408,6 +425,32 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
         saveRuleChange { try $0.replacingScheduledSite(original, with: replacement) }
     }
 
+    func setEnabled(_ requested: Bool) {
+        guard ready, !busy, !pendingApproval, !preview, extensionBundled, requested != enabled else { return }
+        if requested {
+            activationVerified = false
+            enable()
+            return
+        }
+        refreshGeneration &+= 1
+        busy = true
+        nativeRulesMatch = false
+        status = "Turning off blocking…"
+        Task {
+            do {
+                try await preferences.disable()
+                enabled = false
+                activationVerified = false
+                ruleDelivery = .current
+                error = ""
+            } catch {
+                self.error = "Could not turn off blocking. \(error.localizedDescription)"
+            }
+            busy = false
+            refresh()
+        }
+    }
+
     func setPause(_ rule: BlockingRule, until end: Date?) {
         _ = saveRuleChange { try $0.settingPause(rule, until: end) }
     }
@@ -417,7 +460,8 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     }
 
     private func saveRuleChange(_ change: @escaping @Sendable (CommittedBlockingRules) throws -> CommittedBlockingRules) -> Bool {
-        guard ready, !busy, let committed, let rulesURL else { return false }
+        guard ready, !busy, !pendingApproval, let committed, let rulesURL else { return false }
+        status = enabled ? "Syncing changes…" : "Saving rules…"
         refreshGeneration &+= 1
         busy = true
         Task {
@@ -437,11 +481,23 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                 payload = value.1
                 configuration = value.0.configuration
                 ruleDelivery = .pending
+                nativeRulesMatch = false
                 if !value.2.isEmpty { nativeRepairWarning = value.2 }
                 if !value.3.isEmpty { nativeRecoveryNote = value.3 }
                 error = ""
-                busy = false
-                refresh()
+                if state.enabled && !preview && extensionBundled {
+                    // Reuse a running, compatible provider instead of activating it
+                    // for every edit. A disabled filter must stay off.
+                    if extensionActivation == nil {
+                        activationVerified = await pauseSupport()
+                    }
+                    busy = false
+                    enable()
+                } else {
+                    ruleDelivery = .current
+                    busy = false
+                    refresh()
+                }
             } catch {
                 busy = false
                 self.error = "Rules were not saved: \(error.localizedDescription)"
@@ -473,6 +529,7 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
     private func enable(afterActivation: Bool) {
         guard !preview, !busy, !pendingApproval, ready, let committed, let rulesURL else { return }
         if !activationVerified { activate(); return }
+        status = "Syncing changes…"
         refreshGeneration &+= 1
         busy = true
         Task {

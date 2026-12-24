@@ -177,7 +177,7 @@ struct BlockingScheduleCard: View {
                         HStack {
                             Text(schedule.hostname.value).font(.callout)
                             Spacer()
-                            RulePauseControl(controller: controller, rule: .schedule(schedule), name: schedule.hostname.value, removable: true)
+                            RulePauseControl(controller: controller, rule: .schedule(schedule), name: schedule.hostname.value)
                         }
                     }
                 }
@@ -196,7 +196,7 @@ struct BlockingScheduleCard: View {
                     Spacer()
                     Text("Midnight")
                 }.font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                Text("Blocked \(BlockingScheduleGroup.duration(group.blockedMinutes)) · \(group.availableLabel)")
+                Text("Scheduled \(BlockingScheduleGroup.duration(group.blockedMinutes)) · \(group.availableLabel)")
                     .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 if group.continuesNextDay && group.window.endMinute != 0 {
                     Text("Ends the following day. The timeline shows the hours of a 24-hour clock; selected days start the block.")
@@ -208,7 +208,7 @@ struct BlockingScheduleCard: View {
 
     @ViewBuilder private var editAction: some View {
         if group.schedules.count == 1, let schedule = group.schedules.first {
-            RulePauseControl(controller: controller, rule: .schedule(schedule), name: schedule.hostname.value, removable: true)
+            RulePauseControl(controller: controller, rule: .schedule(schedule), name: schedule.hostname.value)
             Button("Edit schedule") { edit(schedule) }
                 .accessibilityLabel("Edit schedule for \(schedule.hostname.value)")
         } else {
