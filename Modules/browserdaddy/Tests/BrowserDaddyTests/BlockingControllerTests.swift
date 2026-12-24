@@ -68,18 +68,26 @@ final class BlockingControllerTests: XCTestCase {
         try local.save(to: file)
         let preferences = MemoryBlockingPreferences()
         let controller = BlockingController(rulesURL: file, preview: false, preferences: preferences,
-            extensionAvailable: true, extensionActivation: { $0() })
+            extensionAvailable: true, pauseSupport: { true }, extensionActivation: { $0() })
         try await waitUntil { controller.ready && !controller.busy }
         var native = BlockingConfiguration()
         native.scheduledSites = [nativeSchedule]
         native.sites = [BlockingHostname("native-extra.test")!]
         preferences.state = BlockingFilterState(enabled: false, payload: try native.providerData())
+        let disabled = preferences.state
         XCTAssertTrue(controller.addScheduledSite(added))
         try await waitUntil { !controller.busy }
-        XCTAssertEqual(controller.configuration.scheduledSites, [localSchedule, nativeSchedule, added])
-        XCTAssertTrue(controller.configuration.sites.contains(BlockingHostname("native-extra.test")!))
+        XCTAssertEqual(controller.configuration.scheduledSites, [localSchedule, added])
+        XCTAssertFalse(controller.configuration.sites.contains(BlockingHostname("native-extra.test")!))
+        XCTAssertEqual(try BlockingConfiguration.load(from: file), controller.configuration)
+        XCTAssertEqual(preferences.applyCount, 0)
+        XCTAssertFalse(preferences.state.enabled)
+        XCTAssertEqual(preferences.state.payload, disabled.payload)
         controller.enable()
         try await waitUntil { preferences.applyCount == 1 && !controller.busy }
+        XCTAssertTrue(preferences.state.enabled)
+        XCTAssertEqual(controller.configuration.scheduledSites, [localSchedule, nativeSchedule, added])
+        XCTAssertTrue(controller.configuration.sites.contains(BlockingHostname("native-extra.test")!))
         XCTAssertEqual(try BlockingConfiguration.decodeProvider(XCTUnwrap(preferences.state.payload), catalog: Self.catalog), controller.configuration)
         XCTAssertEqual(try BlockingConfiguration.load(from: file), controller.configuration)
     }

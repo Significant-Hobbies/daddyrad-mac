@@ -100,7 +100,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
     }
 
     static func ordinaryFiles(in roots: [URL], exclusions: [String], volume: URL,
-                              minimumBytes: Int64 = 100_000_000, limitPerRoot: Int = 100_000) -> Inventory {
+                              minimumBytes: Int64 = 100_000_000) -> Inventory {
         var disk = stat()
         guard lstat(volume.path, &disk) == 0 else { return Inventory() }
         let policy = FolderExclusions(paths: exclusions + [volume.appendingPathComponent("Library").path])
@@ -108,7 +108,7 @@ struct LargeStorageEntry: Identifiable, Sendable {
         let fm = FileManager.default
         var walked = Set<String>()
         var found: [String: Self] = [:]
-        var capped = false
+        var trimmed = false
         for root in roots {
             let path = root.standardizedFileURL.path
             guard !Task.isCancelled, path.hasPrefix(volume.standardizedFileURL.path + "/"),
@@ -120,9 +120,8 @@ struct LargeStorageEntry: Identifiable, Sendable {
                   rootInfo.st_dev == disk.st_dev,
                   let walker = fm.enumerator(at: root, includingPropertiesForKeys: [],
                       options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }) else { continue }
-            for (index, element) in walker.enumerated() {
+            for element in walker {
                 if Task.isCancelled { return Inventory() }
-                if index >= limitPerRoot { capped = true; break }
                 guard let url = element as? URL else { continue }
                 var info = stat()
                 guard !isSensitiveComponent(url.lastPathComponent), !policy.contains(url.standardizedFileURL.path), lstat(url.path, &info) == 0, info.st_dev == disk.st_dev else {
@@ -143,11 +142,14 @@ struct LargeStorageEntry: Identifiable, Sendable {
                 found[url.path] = Self(url: url, title: url.lastPathComponent,
                     explanation: "Personal or project file. You can restore it from Trash until you empty it.", bytes: bytes,
                     ordinaryFile: ReviewedFile(root: root, node: node))
-                if found.count > 200, let smallest = found.values.min(by: { $0.bytes < $1.bytes }) { found.removeValue(forKey: smallest.id) }
+                if found.count > 200, let smallest = found.values.min(by: { $0.bytes < $1.bytes }) {
+                    trimmed = true
+                    found.removeValue(forKey: smallest.id)
+                }
             }
         }
         return Inventory(entries: found.values.sorted { $0.bytes > $1.bytes },
-                         errors: capped ? ["The large-file search stopped after \(limitPerRoot.formatted()) entries in a folder. Scan that folder for full coverage."] : [])
+                         errors: trimmed ? ["Showing the 200 largest matching personal and project files."] : [])
     }
 
     static func discover(home: URL, exclusions: [String], uvOnly: Bool? = nil) async throws -> [Self] {

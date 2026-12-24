@@ -89,15 +89,23 @@ enum CleanupGroup: String, CaseIterable, Codable {
 
 enum CleanupAction: String, CaseIterable {
     case clean = "Clean now"
-    case review = "Requires review"
+    case review = "Review before deleting"
+    case trash = "Trash only"
     case deselected = "Deselected"
     case protected = "Protected"
 }
 
 struct CleanupRow: Identifiable {
+    static func breakdown(_ rows: [Self], unchecked: Set<String>) -> [String: [CleanupAction: Int64]] {
+        rows.reduce(into: [:]) { totals, row in
+            totals[row.group.rawValue, default: [:]][row.action(unchecked: unchecked), default: 0] += row.bytes
+        }
+    }
+
     func action(unchecked: Set<String>) -> CleanupAction {
         if quickClean { return unchecked.contains(id) ? .deselected : .clean }
-        if item != nil || trashable || file?.vm != nil || file?.knownKind == .uv { return .review }
+        if item != nil || file?.vm != nil || file?.knownKind == .uv { return .review }
+        if trashable { return .trash }
         return .protected
     }
 

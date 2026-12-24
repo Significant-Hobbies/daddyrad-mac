@@ -29,7 +29,7 @@ struct CleanupSummary: Codable, Sendable {
     static func grouped(_ rows: [CleanupRow]) -> [Category] {
         Dictionary(grouping: rows, by: \.group).map { key, group in
             let ready = group.filter(\.inBatch).reduce(Int64(0)) { $0 + $1.bytes }
-            let review = group.contains { $0.action(unchecked: []) == .review }
+            let review = group.contains { [.review, .trash].contains($0.action(unchecked: [])) }
             return Category(id: key.rawValue, title: key.title, bytes: group.reduce(0) { $0 + $1.bytes },
                             count: group.count, readyBytes: ready, status: ready > 0 ? "ready" : review ? "review" : "protected")
         }.sorted { $0.bytes > $1.bytes }
@@ -139,8 +139,8 @@ struct CleanupSummary: Codable, Sendable {
     }
 
     func cleanNow(_ selection: [CleanupRow], snapshot: UUID?) {
-        guard model.isFindingStorageCulprits, !reviewing, !maintaining, !summary.scanning, !model.measuringCulprits,
-              !model.measuringCulpritInventory, model.canEditCleanupReview,
+        guard model.isFindingStorageCulprits, !reviewing, !maintaining, !model.measuringCulprits,
+              model.canEditCleanupReview,
               let plan = model.developerCleanupPlan, model.developerCleanupOutcome == nil,
               selection.allSatisfy({ $0.quickClean && !unchecked.contains($0.id) }),
               let ids = CleanupRow.selectionIDs(selection, in: plan, snapshot: snapshot),
@@ -159,6 +159,9 @@ struct CleanupSummary: Codable, Sendable {
             notice = model.developerCleanupError ?? "Cleanup couldn’t start. Refresh and try again."
             return
         }
+        // The independent large-file search never supplies quick-clean IDs.
+        // Stop it only after the reviewed plan has been accepted.
+        if model.measuringCulpritInventory { model.cancelCulpritInventory() }
         notice = nil
     }
 

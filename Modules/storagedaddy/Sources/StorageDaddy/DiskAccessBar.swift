@@ -36,7 +36,7 @@ struct DiskAccessBar: View {
 
     private var status: some View {
         let title = switch survey.access {
-        case .accessible: "Protected folder checks passed"
+        case .accessible: "Access probe passed"
         case .limited: "Limited disk access"
         default: "Disk access unverified"
         }
@@ -99,6 +99,25 @@ struct DiskAccessDetails: View {
             if count > 0 {
                 Text("macOS denied access to \(count.formatted()) folders. Their sizes are unknown.")
             }
+            if count > 0 {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(disk.deniedAreas, id: \.self) { area in
+                            HStack {
+                                Text(area).lineLimit(2)
+                                Spacer()
+                                Text(disk.footprint.deniedByArea[area, default: 0].formatted()).monospacedDigit()
+                            }
+                        }
+                    }
+                }.frame(height: min(132, CGFloat(disk.deniedAreas.count) * 24))
+                Text("Counts show denied folders. The missing bytes can’t be assigned to them reliably.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !survey.optionalFolders.isEmpty {
+                Text("Skipped " + survey.optionalFolders.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))
+                Button("Include these folders and rescan") { survey.setPersonalMeasurement(true) }
+            }
             if disk.footprint.skipped > 0 {
                 Text("\(disk.footprint.excludedCount) excluded · \(disk.footprint.sensitiveCount) sensitive · \(disk.footprint.mountCount) mounts · \(disk.footprint.unreadableCount) unreadable · \(disk.footprint.failedRecords) incomplete")
             }
@@ -110,6 +129,7 @@ struct DiskAccessDetails: View {
             DiskAccessBar(survey: survey)
         }
         .onChange(of: survey.scanning) { _, scanning in if scanning { dismiss() } }
-        .padding(16).frame(width: 330).fixedSize(horizontal: false, vertical: true)
+        .padding(16).frame(width: 350).fixedSize(horizontal: false, vertical: true)
+        .background(Ember.canvas).environment(\.colorScheme, .dark).tint(Ember.accent)
     }
 }

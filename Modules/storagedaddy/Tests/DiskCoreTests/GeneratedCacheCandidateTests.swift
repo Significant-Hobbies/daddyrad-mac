@@ -221,6 +221,33 @@ final class GeneratedCacheCandidateTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
 
+    func testSharedXcodeCacheRequiresIdleRecognizedFilesAndUnchangedReview() async throws {
+        let fixture = try Fixture()
+        defer { fixture.dispose() }
+        let cache = fixture.home.appendingPathComponent("Library/Developer/Xcode/DerivedData/ModuleCache.noindex")
+        let module = try fixture.write("AppKit-AX723.pcm", under: cache)
+        let fm = FileManager.default
+        let fresh = try await fixture.review()
+        XCTAssertTrue(fresh.isEmpty)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: module.path)
+        let approved = try await fixture.review()
+        let item = try XCTUnwrap(approved.first)
+        XCTAssertEqual(item.url.path, cache.path)
+        do { try await item.clean(excludedFolders: [module.path]); XCTFail("Excluded cache removed") } catch {}
+        let extra = try fixture.write("notes.txt", under: cache)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: extra.path)
+        let mixed = try await fixture.review()
+        XCTAssertTrue(mixed.isEmpty)
+        do { try await item.clean(excludedFolders: []); XCTFail("Changed cache removed") } catch {}
+        XCTAssertTrue(fm.fileExists(atPath: extra.path))
+        let sibling = cache.deletingLastPathComponent().appendingPathComponent("notes.txt")
+        try fm.moveItem(at: extra, to: sibling)
+        let ready = try await fixture.review()
+        try await XCTUnwrap(ready.first).clean(excludedFolders: [])
+        XCTAssertFalse(fm.fileExists(atPath: module.path))
+        XCTAssertTrue(fm.fileExists(atPath: sibling.path))
+    }
+
     private struct Fixture {
         let root: URL
         var scratch: URL { root.appendingPathComponent("tmp") }

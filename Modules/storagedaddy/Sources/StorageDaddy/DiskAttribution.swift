@@ -36,6 +36,10 @@ struct DiskAttribution: View {
                 HStack { measurement; Spacer(); warning }
                 VStack(alignment: .leading) { measurement; warning }
             }.font(.caption)
+            if disk.footprint.accessDenied > 0 && survey.access != .accessible {
+                Divider()
+                DiskAccessBar(survey: survey)
+            }
             if disk.overlap > 0 {
                 Text("Measured allocations exceed used space by " + space(disk.overlap) + ". Blocks may be shared.")
                     .font(.caption).foregroundStyle(.secondary)

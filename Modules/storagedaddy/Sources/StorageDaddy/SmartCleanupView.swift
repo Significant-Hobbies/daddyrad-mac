@@ -78,8 +78,12 @@ extension CleanupSummary.Category {
                 if !compact { Spacer() }
                 HStack {
                 Picker("View", selection: $tab) {
-                    ForEach(["Overview", "Disk", "Map", "Review", "Activity"], id: \.self) { Text($0) }
+                    ForEach(["Overview", "Disk", "Map", "Activity"], id: \.self) { Text($0) }
                 }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 350)
+                Menu {
+                    Button("Advanced cleanup…", action: details)
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("More options")
                 Button("Refresh", systemImage: "arrow.clockwise") { smart.scan(force: true); survey.load(model.currentExcludedFolders, force: true) }
                     .labelStyle(.iconOnly).disabled(!model.canStartDeveloperCleanup || smart.maintaining)
                 }
@@ -102,7 +106,7 @@ extension CleanupSummary.Category {
             } else if tab == "Activity" { activity }
             else {
                 HStack {
-                    Text(tab == "Review" ? "Cleanup candidates" : "Storage breakdown").font(.title3.bold())
+                    Text("Storage breakdown").font(.title3.bold())
                     Spacer()
                     if summary.scanning {
                         ProgressView().controlSize(.small)
@@ -114,43 +118,35 @@ extension CleanupSummary.Category {
                         }
                     } else if model.busy { Text(model.progress).lineLimit(1) }
                     else if cached { Text("Last scan · Refresh to review").foregroundStyle(.secondary) }
-                    else { Button("Detailed review", action: details) }
                 }
-                if tab != "Review" {
-                    if survey.scanning || survey.error != nil || survey.result == nil {
-                        HStack {
-                            if survey.scanning {
-                                ProgressView().controlSize(.small)
-                                Text("Measuring disk · " + survey.count.formatted() + " files")
-                                Button("Stop disk scan") { survey.stop() }.buttonStyle(.link)
-                            } else {
-                                Text(survey.error ?? "Disk scan paused")
-                                Button("Scan disk") { survey.load(model.currentExcludedFolders, force: true) }
-                            }
-                        }.font(.callout).foregroundStyle(.secondary)
-                    }
-                    if let disk = survey.result {
-                        DiskSpaceTable(disk: disk, survey: survey, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map", folders: $smart.folders, initialKind: diskFocus) { path in
-                            survey.folder = path
-                            openFolder()
-                        } review: { title, rows in
-                            guard !smart.maintaining, !smart.reviewing else { return }
-                            model.holdCleanupReview()
-                            smart.reviewing = true
-                            review = Review(title: title, rows: rows, plan: smart.rowPlanID, combined: false)
+                if survey.scanning || survey.error != nil || survey.result == nil {
+                    HStack {
+                        if survey.scanning {
+                            ProgressView().controlSize(.small)
+                            Text("Measuring disk · " + survey.count.formatted() + " files")
+                            Button("Stop disk scan") { survey.stop() }.buttonStyle(.link)
+                        } else {
+                            Text(survey.error ?? "Disk scan paused")
+                            Button("Scan disk") { survey.load(model.currentExcludedFolders, force: true) }
                         }
-                    } else if summary.categories.isEmpty {
-                        if survey.includesPersonal { stopPersonalMeasurement }
-                        Spacer()
-                    } else {
-                        if survey.includesPersonal { stopPersonalMeasurement }
-                        Text("Cleanup candidates so far").foregroundStyle(.secondary)
-                        candidateList
+                    }.font(.callout).foregroundStyle(.secondary)
+                }
+                if let disk = survey.result {
+                    DiskSpaceTable(disk: disk, survey: survey, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map", folders: $smart.folders, initialKind: diskFocus) { path in
+                        survey.folder = path
+                        openFolder()
+                    } review: { title, rows in
+                        guard !smart.maintaining, !smart.reviewing else { return }
+                        model.holdCleanupReview()
+                        smart.reviewing = true
+                        review = Review(title: title, rows: rows, plan: smart.rowPlanID, combined: false)
                     }
                 } else if summary.categories.isEmpty {
-                    ContentUnavailableView(summary.scanning ? "Measuring storage" : "No results yet",
-                        systemImage: "internaldrive", description: Text(summary.scanning ? "Results appear as they’re measured." : "Refresh or open Detailed review to check your folders."))
+                    if survey.includesPersonal { stopPersonalMeasurement }
+                    Spacer()
                 } else {
+                    if survey.includesPersonal { stopPersonalMeasurement }
+                    Text("Cleanup candidates so far").foregroundStyle(.secondary)
                     candidateList
                 }
                 footer
@@ -222,7 +218,6 @@ extension CleanupSummary.Category {
                         }.buttonStyle(.link)
                     }
                 } else if model.busy { Text(model.progress).lineLimit(1) }
-                else { Button("Detailed review", action: details).buttonStyle(.link) }
             }
             if let error = survey.error {
                 Text(error).foregroundStyle(.secondary).lineLimit(2).help(error)
@@ -231,20 +226,21 @@ extension CleanupSummary.Category {
                             categories: summary.categories, cached: cached, scanning: summary.scanning,
                             interrupted: model.culpritInventoryCancelled,
                             disabled: !model.canEditCleanupReview || smart.maintaining || smart.reviewing,
-                            eligible: ready, amounts: smart.rows.reduce(into: [:]) {
-                                $0[$1.action(unchecked: smart.unchecked), default: 0] += $1.bytes
-                            }, inspectAction: inspectAction, review: show) {
-                if bytes > 0 && !summary.scanning {
-                    HStack {
-                        Button("Clean now", role: .destructive) {
+                            breakdown: CleanupRow.breakdown(smart.rows, unchecked: smart.unchecked),
+                            inspectAction: inspectAction, review: show) {
+                if !cached {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button(model.measuringCulprits ? "Checking files…" : bytes > 0 ? "Clean now" : "Nothing selected", role: .destructive) {
                             smart.cleanNow(selection, snapshot: snapshot)
-                        }.buttonStyle(SMMacButtonStyle(.secondary))
-                            .disabled(!model.canEditCleanupReview || smart.maintaining || smart.reviewing)
-                        Button("Inspect selection") { inspectAction(.clean) }.buttonStyle(.link)
-                            .disabled(!model.canEditCleanupReview || smart.maintaining || smart.reviewing)
+                        }.buttonStyle(SMMacButtonStyle(.primary))
+                            .disabled(model.measuringCulprits || bytes == 0 || !model.canEditCleanupReview || smart.maintaining || smart.reviewing)
+                        Text("Permanently deletes selected idle caches and build files.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if ready > 0 {
+                            Button("Edit selection…") { show(nil) }.buttonStyle(.link)
+                                .disabled(!model.canEditCleanupReview || smart.maintaining || smart.reviewing)
+                        }
                     }
-                    Text("Permanently deletes verified idle caches and builds.").font(.caption)
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -296,13 +292,13 @@ extension CleanupSummary.Category {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             actions {
-                Button(summary.scanning ? "Checking storage…" : bytes > 0 ? "Clean now · \(space(bytes))" : "Nothing ready", role: .destructive) {
+                Button(model.measuringCulprits ? "Checking storage…" : bytes > 0 ? "Clean now · \(space(bytes))" : "Nothing ready", role: .destructive) {
                     smart.cleanNow(selection, snapshot: snapshot)
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
-                .disabled(summary.scanning || bytes == 0)
+                .disabled(model.measuringCulprits || bytes == 0)
                 .help("Permanently delete verified idle caches and build files.")
-                Button("Review items") { show(nil) }.buttonStyle(.link)
+                Button("Edit selection…") { show(nil) }.buttonStyle(.link)
             }.disabled(ready == 0 || !model.canEditCleanupReview || smart.maintaining)
         }.padding(18).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
     }
@@ -467,7 +463,7 @@ private struct CleanupSheet: View {
     private var selectedBytes: Int64 { selected.reduce(0) { $0 + $1.bytes } }
 
     @ViewBuilder private var reviewControls: some View {
-        Text("Only verified caches start selected. Review other folders for local changes before selecting them.")
+        Text("Review local changes before including dependencies or workspaces.")
             .font(.callout).foregroundStyle(.secondary)
         if selected.contains(where: { $0.group == .fleet }) {
             Text("Selected worktrees and their ignored build outputs will be permanently removed. Git branches stay intact.")
@@ -499,8 +495,13 @@ private struct CleanupSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(review.title).font(.title.bold())
+                Text(space(review.rows.reduce(Int64.zero) { $0 + $1.bytes })).monospacedDigit().foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(SMMacButtonStyle(.secondary))
+            }
+            if review.rows.allSatisfy({ $0.action(unchecked: []) == .trash }) {
+                Text("Moving files to Trash keeps them recoverable. Space is released when they are permanently removed.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             if workspaces {
                 WorkspaceBreakdownView(rows: review.rows, selection: $selection) { trash = $0 }
@@ -509,7 +510,7 @@ private struct CleanupSheet: View {
                     batchControls
                     reviewControls
                 }
-                TextField("Filter by name, path or reason", text: $query)
+                TextField("Filter by name, path or reason", text: $query).textFieldStyle(.roundedBorder)
                 if review.rows.contains(where: { $0.item != nil || (media && $0.trashable) }) {
                     HStack {
                         if !review.combined && Set(review.rows.map(\.group)).count > 1 {
@@ -575,7 +576,7 @@ private struct CleanupSheet: View {
                 Text("Permanent deletion skips Trash. Packages may need reinstalling and builds may need recompiling. Selected worktrees are removed from disk.").foregroundStyle(.secondary)
             }
             HStack {
-                Button("Detailed review") { dismiss(); details() }
+                Button("Advanced cleanup…") { dismiss(); details() }.buttonStyle(.link)
                 Spacer()
                 if !selected.isEmpty && media {
                     Button("Move \(selection.count) to Trash", role: .destructive) {
@@ -592,8 +593,11 @@ private struct CleanupSheet: View {
                         .disabled(!model.canEditCleanupReview)
                 }
             }
-        }.padding(22).frame(width: workspaces ? 840 : 650, height: workspaces ? 580 : review.combined ? 610 : 510)
-        .background(workspaces ? Ember.canvas : Color.clear)
+        }.padding(22).frame(width: workspaces ? 840 : 700, height: workspaces ? 580 : review.combined ? 640 : 540)
+        .background(Ember.canvas)
+        .environment(\.smPalette, Ember.palette)
+        .environment(\.colorScheme, .dark)
+        .tint(Ember.accent)
         .onAppear {
             selection = Set(review.rows.filter { $0.quickClean && !smart.unchecked.contains($0.id) }.map(\.id))
         }
