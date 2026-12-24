@@ -42,6 +42,11 @@ struct WorkspaceBreakdown {
         return row.inBatch && row.verifiedWorktree ? .checkout : .kept
     }
 
+    func visibleRows(_ filter: Kind?) -> [CleanupRow] {
+        guard let filter else { return matching }
+        return groups[filter, default: []]
+    }
+
     func visibleCheckouts(_ filter: Kind?) -> Set<String> {
         guard filter == nil || filter == .checkout else { return [] }
         return Set(groups[.checkout, default: []].map(\.id))
@@ -60,12 +65,13 @@ struct WorkspaceBreakdownView: View {
 
     var body: some View {
         let result = WorkspaceBreakdown(rows, query: query)
+        let visible = result.visibleRows(filter)
         let selectable = result.visibleCheckouts(filter)
         let selected = rows.filter { selection.contains($0.id) }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 TextField("Find a workspace, path or reason", text: $query).textFieldStyle(.roundedBorder)
-                Text("\(result.matching.count) of \(rows.count) · \(space(result.total))")
+                Text("\(visible.count) of \(rows.count) · \(space(visible.reduce(0) { $0 + $1.bytes }))")
                     .monospacedDigit().foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
