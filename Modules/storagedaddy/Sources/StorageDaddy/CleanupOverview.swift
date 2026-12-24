@@ -7,6 +7,7 @@ struct CleanupOverview<Actions: View>: View {
     let categories: [Category]
     let cached: Bool
     let scanning: Bool
+    let interrupted: Bool
     let disabled: Bool
     let eligible: Int64
     let review: (Category?) -> Void
@@ -29,9 +30,9 @@ struct CleanupOverview<Actions: View>: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if wide { summary }
                         Divider()
-                        Text(cached ? "Last scan" : "All candidates").font(.headline)
+                        Text(cached ? "Last scan" : interrupted ? "Checks stopped · Partial results" : scanning ? "Candidates so far" : "All candidates").font(.headline)
                         if categories.isEmpty {
-                            Text(scanning ? "Measuring storage…" : "No candidates found. Refresh to check again.")
+                            Text(interrupted ? "Refresh to finish checking storage." : scanning ? "Measuring storage…" : "No candidates found. Refresh to check again.")
                                 .foregroundStyle(.secondary)
                         }
                         VStack(spacing: 2) {
@@ -63,7 +64,7 @@ struct CleanupOverview<Actions: View>: View {
                     .tracking(-1).lineLimit(1).minimumScaleFactor(0.65)
                 Spacer()
                 if cached {
-                    Text(scanning ? "Checking…" : "Refresh to review").foregroundStyle(.secondary)
+                    Text(interrupted ? "Checks stopped · Refresh" : scanning ? "Checking…" : "Refresh to review").foregroundStyle(.secondary)
                 } else {
                     reviewButton
                 }

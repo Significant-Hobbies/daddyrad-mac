@@ -208,17 +208,25 @@ extension CleanupSummary.Category {
                     Text(space(free) + " free").fontWeight(.semibold) + Text(" of " + space(total)).foregroundColor(.secondary)
                 }
                 if !compact { Spacer() }
-                if summary.scanning {
-                    ProgressView().controlSize(.small)
-                    Text(model.culpritScanStage?.detail ?? "Checking storage…").lineLimit(1)
-                    Button("Stop checks") {
-                        if model.measuringCulprits { model.freezeCleanupReview() }
-                        model.cancelCulpritInventory()
-                    }.buttonStyle(.link)
+                if summary.scanning || survey.scanning {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text(survey.scanning ? "Measuring disk · " + survey.count.formatted() + " files"
+                            : model.culpritScanStage?.detail ?? "Checking storage…").lineLimit(1)
+                        Button("Stop checks") {
+                            if model.measuringCulprits { model.freezeCleanupReview() }
+                            if summary.scanning || model.measuringCulpritInventory { model.cancelCulpritInventory() }
+                            survey.stop()
+                        }.buttonStyle(.link)
+                    }
                 } else if model.busy { Text(model.progress).lineLimit(1) }
                 else { Button("Detailed review", action: details).buttonStyle(.link) }
             }
+            if let error = survey.error {
+                Text(error).foregroundStyle(.secondary).lineLimit(2).help(error)
+            }
             CleanupOverview(categories: summary.categories, cached: cached, scanning: summary.scanning,
+                            interrupted: model.culpritInventoryCancelled,
                             disabled: !model.canEditCleanupReview || smart.maintaining || smart.reviewing,
                             eligible: ready, review: show) {
                 if bytes > 0 && !summary.scanning {

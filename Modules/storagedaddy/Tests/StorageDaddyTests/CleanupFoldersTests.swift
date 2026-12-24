@@ -64,7 +64,13 @@ struct CleanupFoldersTests {
         try Data([1]).write(to: derived.appendingPathComponent("worktrees"))
         let generated = try await CleanupFolders.prepare(derived.path, excluding: [])
         #expect(generated.id == derived.path)
-        for marker in ["node-runtime/bin", "bare.git/worktrees/linked", "node-tools/lib/node_modules"] {
+        let linked = root.appendingPathComponent("Linked")
+        try fm.createDirectory(at: linked.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: linked.appendingPathComponent(".git/worktrees"), withDestinationURL: nested)
+        await #expect(throws: (any Error).self) {
+            _ = try await CleanupFolders.prepare(linked.path, excluding: [])
+        }
+        for marker in ["Build/Products/Personal.app", "node-runtime/bin", "bare.git/worktrees/linked", "node-tools/lib/node_modules"] {
             let parent = root.appendingPathComponent(UUID().uuidString)
             try fm.createDirectory(at: parent.appendingPathComponent(marker), withIntermediateDirectories: true)
             await #expect(throws: (any Error).self) {
