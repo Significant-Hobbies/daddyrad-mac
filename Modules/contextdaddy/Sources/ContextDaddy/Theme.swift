@@ -4,7 +4,7 @@ import SwiftUI
 import SaaSMakerUI
 
 enum DaddyTheme {
-    static let canvas = Color(white: 0.08)
+    static let canvas = Color(red: 0.106, green: 0.106, blue: 0.098)
     static let panel = Color(white: 0.12)
     static let raised = Color(white: 0.14)
     static let ink = Color(white: 0.94)
@@ -30,7 +30,7 @@ enum DaddyTheme {
         palette.destructive = coral
         palette.radius = 10
         palette.sansFont = "Figtree"
-        palette.displayFont = "Figtree"
+        palette.displayFont = "Georgia"
         palette.accent = palette.foreground.opacity(0.11)
         palette.input = line
         palette.displayWeight = 600
@@ -43,7 +43,9 @@ enum DaddyTheme {
         .custom("Figtree", size: size).weight(weight)
     }
 
-    static func heading(_ size: CGFloat) -> Font { type(size, .semibold) }
+    static func heading(_ size: CGFloat) -> Font {
+        size >= 27 ? .custom("Georgia", size: size) : type(size, .semibold)
+    }
 
     static func color(for quality: EvidenceQuality) -> Color {
         switch quality {

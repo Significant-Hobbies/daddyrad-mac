@@ -10,13 +10,22 @@ import SwiftUI
     public static func runFilterCheck() -> Never {
         Task { @MainActor in
             var report = ["filterBundled": BlockingController.hostIncludesFilter, "preferencesReadable": false,
-                          "filterEnabled": false, "nativeRulesVerified": false]
+                          "filterEnabled": false, "nativeRulesVerified": false, "savedRulesMatch": false]
             do {
                 let state = try await SystemBlockingPreferences().load()
                 report["preferencesReadable"] = true
                 report["filterEnabled"] = state.enabled
+                report["pauseSupportVerified"] = await FilterRuntime().check()
                 let (rules, warning, incomplete) = try state.maintenanceRules(catalog: BlockingController.bundledListCatalog)
                 report["nativeRulesVerified"] = rules != nil && warning.isEmpty && !incomplete
+                if let rules, let url = FileManager.default.containerURL(
+                    forSecurityApplicationGroupIdentifier: BlockingConfiguration.group)?
+                    .appendingPathComponent(BlockingConfiguration.filename) {
+                    let local = try BlockingConfiguration.load(from: url)
+                    let intended = try CommittedBlockingRules(local: local, preserving: [rules],
+                        catalog: BlockingController.bundledListCatalog)
+                    report["savedRulesMatch"] = try intended.providerPayload().matches(state.payload)
+                }
             } catch {
                 let message = report["preferencesReadable"] == true
                     ? "Native filter rules could not be verified."

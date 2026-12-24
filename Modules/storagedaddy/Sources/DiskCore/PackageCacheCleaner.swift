@@ -96,7 +96,8 @@ public enum PackageCacheTool: String, CaseIterable, Identifiable, Sendable {
     }
     /// Scope native prune to the reviewed directory. pnpm normally also purges its
     /// separate metadata cache, so give it a private scratch cache for this command.
-    public func pruneReviewedStore(executable: URL, directory: URL, home: URL) throws -> PackageToolCommandResult {
+    public func pruneReviewedStore(executable: URL, directory: URL, home: URL, clearUV: Bool = false,
+                                   reviewedIdentity: (device: UInt64, inode: UInt64)? = nil) throws -> PackageToolCommandResult {
         guard [.lume, .pnpm, .uv].contains(self), directory.path == directory.resolvingSymlinksInPath().path,
               try cacheDirectory(executable: executable, home: home).path == directory.path else {
             throw CocoaError(.fileWriteNoPermission)
@@ -122,10 +123,22 @@ public enum PackageCacheTool: String, CaseIterable, Identifiable, Sendable {
         if self == .uv, URL(fileURLWithPath: String(cString: storePath)).standardizedFileURL.path != directory.path {
             throw CocoaError(.fileWriteNoPermission)
         }
-        let uvArguments = ["--offline", "--no-config", "cache", "prune", "--cache-dir", directory.path]
+        let uvArguments = ["--offline", "--no-config", "cache", clearUV ? "clean" : "prune", "--cache-dir", directory.path]
         var uvEnvironment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("UV_") }
         uvEnvironment["UV_LOCK_TIMEOUT"] = "2"
         uvEnvironment["TMPDIR"] = String(cString: scratchPath)
+        // The external cache-directory lookup above can outlive the reviewed
+        // directory. Check again after all probes and before launching uv.
+        if clearUV && (self != .uv || reviewedIdentity == nil) { throw CocoaError(.fileWriteNoPermission) }
+        if let reviewedIdentity {
+            var info = stat()
+            guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                  info.st_uid == getuid(), info.st_ino == reviewedIdentity.inode,
+                  UInt64(UInt32(bitPattern: info.st_dev)) == reviewedIdentity.device,
+                  directory.resolvingSymlinksInPath().path == directory.path else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+        }
         return try PackageToolCommand.run(executable: URL(fileURLWithPath: "/usr/bin/sandbox-exec"),
             arguments: ["-D", "STORE=" + String(cString: storePath), "-D", "SCRATCH=" + String(cString: scratchPath), "-p", profile,
                         executable.path] + (self == .uv ? uvArguments : options + arguments),

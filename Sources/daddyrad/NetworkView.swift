@@ -18,20 +18,30 @@ struct NetworkView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SMWorkspaceHeader("Wi-Fi signal monitor") {
-                    if let onExplain {
-                        Button("Explain Wi-Fi readings", systemImage: "sparkle") {
-                            onExplain(explanationReading)
+                HStack {
+                    VStack(alignment: .leading, spacing: 15) {
+                        Journal.label("Network   /   Wi-Fi")
+                        Text(latest?.networkName ?? "Wi-Fi signal").font(Journal.heading(46)).foregroundStyle(Journal.cream)
+                            .lineLimit(1).truncationMode(.middle)
+                            .accessibilityAddTraits(.isHeader)
+                        HStack {
+                            if let onExplain {
+                                Button("Explain Wi-Fi readings", systemImage: "sparkle") {
+                                    onExplain(explanationReading)
+                                }
+                                .buttonStyle(SMMacButtonStyle(.secondary))
+                            }
+                            Button(paused ? "Resume sampling" : "Pause sampling",
+                                   systemImage: paused ? "play.fill" : "pause.fill") {
+                                if paused { history.removeAll() }
+                                paused.toggle()
+                            }
+                            .buttonStyle(SMMacButtonStyle(.secondary))
+                            .disabled(latest == nil && !paused)
                         }
-                        .buttonStyle(SMMacButtonStyle(.secondary))
                     }
-                    Button(paused ? "Resume sampling" : "Pause sampling",
-                           systemImage: paused ? "play.fill" : "pause.fill") {
-                        if paused { history.removeAll() }
-                        paused.toggle()
-                    }
-                    .buttonStyle(SMMacButtonStyle(.secondary))
-                    .disabled(latest == nil && !paused)
+                    Spacer()
+                    JournalArt(scene: .kite).frame(minWidth: 180, maxWidth: 244, minHeight: 142, maxHeight: 142)
                 }
 
                 if let reading = latest {
@@ -47,6 +57,7 @@ struct NetworkView: View {
                             speed("Upload now", traffic?.up, color: Workspace.storage.tint)
                         }.fixedSize(horizontal: false, vertical: true)
                     }.padding(18).macPanel()
+                    signalPanel(reading)
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Internet speed").font(.headline)
@@ -58,8 +69,7 @@ struct NetworkView: View {
                             else if let name = reading.interfaceName { speedTest.start(name) }
                         }.buttonStyle(SMMacButtonStyle(.secondary))
                             .disabled(!speedTest.running && (reading.state != .connected || reading.interfaceName == nil || paused))
-                    }
-                    signalPanel(reading)
+                    }.padding(.horizontal, 4)
                     HStack(alignment: .top, spacing: 16) {
                         metric("Signal to noise", reading.signalToNoiseDB.map { "\($0) dB" })
                         Divider()
@@ -77,7 +87,7 @@ struct NetworkView: View {
                     ProgressView("Reading Wi-Fi interface…").controlSize(.small)
                 }
             }
-            .padding(24)
+            .padding(32)
             .frame(maxWidth: 1400, alignment: .leading)
         }
         .environment(\.smPalette, SMPalette.ink.dark)
@@ -111,7 +121,7 @@ struct NetworkView: View {
                      reading.channelWidthMHz.map { "\($0) MHz" }].compactMap { $0 }
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(reading.networkName ?? "Wi-Fi connection").font(.title3.weight(.semibold))
+                Text("Connection").font(.title3.weight(.semibold))
                     .lineLimit(2).textSelection(.enabled)
                 if !radio.isEmpty {
                     Text(radio.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary)

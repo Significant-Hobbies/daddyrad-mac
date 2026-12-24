@@ -10,6 +10,7 @@ struct LiveWorkloadsView: View {
     @State private var showingAgentHookSetup = false
     @ObservedObject var model: LiveViewModel
     let page: LivePage
+    var switchProcessView: ((LivePage) -> Void)? = nil
     var recordSlowdown: (() -> Void)? = nil
     @State private var showingResourceEvidence = false
     @State private var showingHelp = false
@@ -167,8 +168,13 @@ struct LiveWorkloadsView: View {
     }
 
     @ViewBuilder private var headerActions: some View {
+            if let switchProcessView, page == .workloads || page == .memory {
+                Button(page == .memory ? "All processes" : "Memory pressure") {
+                    switchProcessView(page == .memory ? .workloads : .memory)
+                }
+            }
             if page == .agents {
-                Button("insight agent sessions") { openWindow(id: PerformanceAgentWall.windowID) }.accessibilityLabel("Insight Agent Sessions")
+                Button("Open session wall") { openWindow(id: PerformanceAgentWall.windowID) }.accessibilityLabel("Open session wall")
                     .visibleHelp("Open the focused agent activity wall")
                 Button("set up statuses…") { showingAgentHookSetup = true }.accessibilityLabel("Set up statuses…")
                     .visibleHelp("Copy local lifecycle hooks for Codex, Claude or Devin")

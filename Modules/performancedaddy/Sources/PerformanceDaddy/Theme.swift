@@ -3,7 +3,7 @@ import SaaSMakerUI
 
 enum PerformanceTheme {
     // Daddy series: exact StorageDaddy Tints and app-owned black surfaces.
-    static let fog = Color(white: 0.08)
+    static let fog = Color(red: 0.106, green: 0.106, blue: 0.098)
     static let surface = Color(white: 0.12)
     static let ink = Color(white: 0.94)
     static let secondaryInk = Color(white: 0.66)
@@ -34,7 +34,7 @@ enum PerformanceTheme {
         palette.destructive = coral
         palette.accent = palette.foreground.opacity(0.11)
         palette.radius = 10
-        palette.displayFont = "Figtree"
+        palette.displayFont = "Georgia"
         palette.input = divider
         palette.displayWeight = 600
         palette.displayTracking = -0.025

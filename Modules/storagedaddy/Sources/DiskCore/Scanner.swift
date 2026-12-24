@@ -38,7 +38,7 @@ public enum DiskScanner {
                     })
                 }
                 coordinator.name = "StorageDaddy.scan"
-                coordinator.qualityOfService = .userInitiated
+                coordinator.qualityOfService = quickCleanup ? .utility : .userInitiated
                 coordinator.start()
             }
         } onCancel: {
@@ -172,7 +172,8 @@ private struct Scanner {
             workers = DiskScanner.automaticParallelism(rootPath: rootPath, rootDevice: rootDevice,
                 parentDevice: parentDevice.map(UInt64.init), processorCount: ProcessInfo.processInfo.activeProcessorCount)
         }
-        let pool = DirectoryReadPool(workers: max(1, workers), backend: backend, cancellation: cancellation)
+        let pool = DirectoryReadPool(workers: max(1, workers), backend: backend, cancellation: cancellation,
+                                     qos: quickCleanup ? .utility : .userInitiated)
         defer { pool.stop() }
         pool.submit([ScanDirectory(id: rootID, path: rootPath, owner: nil)])
         var pending = 1
@@ -235,30 +236,31 @@ private struct Scanner {
                         guard !entry.name.hasSuffix(".app"), !entry.name.hasSuffix(".framework"), !entry.name.hasSuffix(".xpc") else { continue }
                     }
                 }
-                if !exclusions.paths.isEmpty, exclusions.contains(childPath(directory.path, entry.name)) {
+                let path = childPath(directory.path, entry.name)
+                if !exclusions.paths.isEmpty, exclusions.contains(path) {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "excluded by folder settings")
+                    recordSkip(path: path, reason: "excluded by folder settings")
                     continue
                 }
-                if !promptAvoidance.paths.isEmpty, promptAvoidance.contains(childPath(directory.path, entry.name)) {
+                if !promptAvoidance.paths.isEmpty, promptAvoidance.contains(path) {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "skipped to avoid a macOS permission prompt")
+                    recordSkip(path: path, reason: "skipped to avoid a macOS permission prompt")
                     continue
                 }
                 guard !isSensitiveComponent(entry.name) else {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "excluded by sensitive path policy")
+                    recordSkip(path: path, reason: "excluded by sensitive path policy")
                     continue
                 }
                 guard entry.device == rootDevice, !entry.isMountPoint else {
                     nodes[directory.id].isScanIncomplete = true
-                    recordSkip(path: childPath(directory.path, entry.name), reason: "mount boundary (protected volume)")
+                    recordSkip(path: path, reason: "mount boundary (protected volume)")
                     continue
                 }
                 let childID = appendNode(parent: directory.id, metadata: entry, liveOwner: directory.owner)
-                reportProgress(path: childPath(directory.path, entry.name))
+                reportProgress(path: path)
                 if entry.isDirectory, !entry.isSymlink {
-                    childDirectories.append(ScanDirectory(id: childID, path: childPath(directory.path, entry.name),
+                    childDirectories.append(ScanDirectory(id: childID, path: path,
                                                           owner: directory.owner ?? childID, insideDeveloperArtifact: insideArtifact))
                 }
             }
@@ -465,16 +467,23 @@ private final class ScanCancellation: @unchecked Sendable {
     }
 }
 
+private struct ExpectedDirectory: Sendable {
+    let device: UInt64
+    let inode: UInt64
+}
+
 private struct ScanDirectory: Sendable {
     let id: Int
     let path: String
     let owner: Int?
     var insideDeveloperArtifact = false
+    var expected: ExpectedDirectory? = nil
 }
 
 private struct CompletedDirectory: Sendable {
     let directory: ScanDirectory
     let result: Result<[EntryMetadata], Error>
+    let failedRecords: Int
 }
 
 /// Fixed blocking readers overlap kernel I/O and parsing with result assembly.
@@ -487,7 +496,7 @@ private final class DirectoryReadPool: @unchecked Sendable {
     private let completionsAvailable = DispatchSemaphore(value: 0)
     private let readyCondition = NSCondition()
     private let group = DispatchGroup()
-    private let queue = DispatchQueue(label: "StorageDaddy.metadata", qos: .userInitiated, attributes: .concurrent)
+    private let queue: DispatchQueue
     private let readers: [DirectoryReader]
     private let maximumReady: Int
     private var jobs: [ScanDirectory] = []
@@ -497,7 +506,8 @@ private final class DirectoryReadPool: @unchecked Sendable {
     private let maximumReadyBytes = 4 * 1024 * 1024
     private var stoppingResults = false
 
-    init(workers: Int, backend: ScanBackend, cancellation: ScanCancellation) {
+    init(workers: Int, backend: ScanBackend, cancellation: ScanCancellation, qos: DispatchQoS) {
+        queue = DispatchQueue(label: "StorageDaddy.metadata", qos: qos, attributes: .concurrent)
         maximumReady = workers * 2
         readers = (0..<workers).map { _ in DirectoryReader(backend: backend, cancellation: cancellation) }
         for reader in readers {
@@ -508,7 +518,7 @@ private final class DirectoryReadPool: @unchecked Sendable {
                     let result: Result<[EntryMetadata], Error> = Result {
                         try autoreleasepool {
                             try cancellation.check()
-                            var entries = try reader.childEntries(at: job.path)
+                            var entries = try reader.childEntries(at: job.path, expected: job.expected, allowPartial: job.expected != nil)
                             entries.sort { $0.name < $1.name }
                             return entries
                         }
@@ -520,7 +530,7 @@ private final class DirectoryReadPool: @unchecked Sendable {
                         readyCondition.unlock()
                         return
                     }
-                    ready.append(CompletedDirectory(directory: job, result: result))
+                    ready.append(CompletedDirectory(directory: job, result: result, failedRecords: reader.failedRecords))
                     readyBytes += bytes
                     readyCondition.unlock()
                     completionsAvailable.signal()
@@ -593,13 +603,17 @@ private final class DirectoryReader: @unchecked Sendable {
         self.cancellation = cancellation
     }
 
-    func childEntries(at path: String) throws -> [EntryMetadata] {
+    private(set) var failedRecords = 0
+
+    func childEntries(at path: String, expected: ExpectedDirectory? = nil, allowPartial: Bool = false) throws -> [EntryMetadata] {
+        failedRecords = 0
         guard backend != .foundation else { return try foundationChildEntries(at: path) }
         do {
-            let entries = try bulkChildEntries(at: path)
+            let entries = try bulkChildEntries(at: path, expected: expected, allowPartial: allowPartial)
             backendCounters.bulkDirectories += 1
             return entries
         } catch is BulkFallback {
+            guard expected == nil else { throw POSIXError(.ENOTSUP) }
             // Only capability failures use Foundation. A malformed packed record
             // or a per-entry error remains observable as a skipped directory.
             backendCounters.bulkFallbacks += 1
@@ -618,14 +632,20 @@ private final class DirectoryReader: @unchecked Sendable {
     /// `getattrlistbulk` vends each entry's metadata in a packed buffer. This
     /// primary path avoids a metadata syscall per file; `lstat` is retained for
     /// the selected root and the Foundation fallback only.
-    private func bulkChildEntries(at path: String) throws -> [EntryMetadata] {
-        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+    private func bulkChildEntries(at path: String, expected: ExpectedDirectory?, allowPartial: Bool) throws -> [EntryMetadata] {
+        let flags = expected == nil ? O_NOFOLLOW : O_NOFOLLOW_ANY
+        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | flags)
         guard descriptor >= 0 else {
             let code = errno
             if supportsFoundationFallback(code) { throw BulkFallback.unavailable }
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         defer { close(descriptor) }
+        if let expected {
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, UInt64(info.st_dev) == expected.device,
+                  info.st_ino == expected.inode else { throw POSIXError(.ESTALE) }
+        }
 
         var attributes = attrlist()
         attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
@@ -653,13 +673,39 @@ private final class DirectoryReader: @unchecked Sendable {
             }
             guard count > 0 else { break }
             try buffer.withUnsafeBytes { rawBytes in
-                try parseBulkEntries(from: rawBytes, count: Int(count), into: &entries)
+                try parseBulkEntries(from: rawBytes, count: Int(count), into: &entries, allowPartial: allowPartial)
             }
         }
         return entries
     }
 
-    private func parseBulkEntries(from bytes: UnsafeRawBufferPointer, count: Int, into entries: inout [EntryMetadata]) throws {
+    // Even when a requested field is unavailable, every field reported as
+    // present must fit in this record. A bad length cannot be resynchronized.
+    private func validatePartial(_ fields: attribute_set_t, bytes: UnsafeRawBufferPointer, start: Int, end: Int) throws {
+        var fixed = start
+        let name = has(fields.commonattr, ATTR_CMN_NAME)
+        if name { fixed += MemoryLayout<attrreference_t>.size }
+        if has(fields.commonattr, ATTR_CMN_DEVID) { fixed += MemoryLayout<dev_t>.size }
+        if has(fields.commonattr, ATTR_CMN_OBJTYPE) { fixed += MemoryLayout<fsobj_type_t>.size }
+        if has(fields.commonattr, ATTR_CMN_MODTIME) { fixed += MemoryLayout<timespec>.size }
+        if has(fields.commonattr, ATTR_CMN_FILEID) { fixed += MemoryLayout<UInt64>.size }
+        if has(fields.dirattr, ATTR_DIR_MOUNTSTATUS) { fixed += MemoryLayout<UInt32>.size }
+        if has(fields.fileattr, ATTR_FILE_LINKCOUNT) { fixed += MemoryLayout<UInt32>.size }
+        if has(fields.fileattr, ATTR_FILE_DATALENGTH) { fixed += MemoryLayout<off_t>.size }
+        if has(fields.fileattr, ATTR_FILE_DATAALLOCSIZE) { fixed += MemoryLayout<off_t>.size }
+        if has(fields.forkattr, ATTR_CMNEXT_PRIVATESIZE) { fixed += MemoryLayout<off_t>.size }
+        if has(fields.forkattr, ATTR_CMNEXT_CLONEID) { fixed += MemoryLayout<UInt64>.size }
+        if has(fields.forkattr, ATTR_CMNEXT_EXT_FLAGS) { fixed += MemoryLayout<UInt64>.size }
+        guard fixed <= end else { throw ScannerFailure.malformedBulkRecord }
+        if name {
+            let ref = try read(attrreference_t.self, from: bytes, at: start, through: end)
+            let position = start + Int(ref.attr_dataoffset)
+            guard position >= fixed, ref.attr_length > 0, position <= end - Int(ref.attr_length),
+                  bytes[position + Int(ref.attr_length) - 1] == 0 else { throw ScannerFailure.malformedBulkRecord }
+        }
+    }
+
+    fileprivate func parseBulkEntries(from bytes: UnsafeRawBufferPointer, count: Int, into entries: inout [EntryMetadata], allowPartial: Bool) throws {
         var offset = 0
         for index in 0 ..< count {
             if index & 255 == 0 { try cancellation.check() }
@@ -675,12 +721,22 @@ private final class DirectoryReader: @unchecked Sendable {
             }
 
             let returned = try read(attribute_set_t.self, from: bytes, at: returnedOffset, through: recordEnd)
+            let fieldStart = cursor + (has(returned.commonattr, ATTR_CMN_ERROR) ? MemoryLayout<UInt32>.size : 0)
             // ATTR_CMN_ERROR is packed directly after RETURNED_ATTRS only when
             // an entry reports an error. Successful records omit it.
             if has(returned.commonattr, ATTR_CMN_ERROR) {
                 let entryError = try read(UInt32.self, from: bytes, at: cursor, through: recordEnd)
                 cursor += MemoryLayout<UInt32>.size
                 guard entryError == 0 else {
+                    // An error for one child says nothing about its parent. The
+                    // read-only survey can retain the other records. Cleanup and
+                    // direct listings still fail closed on incomplete metadata.
+                    if allowPartial {
+                        try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
+                        failedRecords += 1
+                        offset = recordEnd
+                        continue
+                    }
                     throw POSIXError(POSIXErrorCode(rawValue: Int32(bitPattern: entryError)) ?? .EIO)
                 }
             }
@@ -689,7 +745,11 @@ private final class DirectoryReader: @unchecked Sendable {
                   has(returned.commonattr, ATTR_CMN_OBJTYPE),
                   has(returned.commonattr, ATTR_CMN_MODTIME),
                   has(returned.commonattr, ATTR_CMN_FILEID) else {
-                throw BulkFallback.missingMetadata
+                guard allowPartial else { throw BulkFallback.missingMetadata }
+                try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
+                failedRecords += 1
+                offset = recordEnd
+                continue
             }
 
             let reference = try read(attrreference_t.self, from: bytes, at: cursor, through: recordEnd)
@@ -724,7 +784,11 @@ private final class DirectoryReader: @unchecked Sendable {
                 cursor += MemoryLayout<UInt32>.size
                 mountPoint = status & UInt32(DIR_MNTSTATUS_MNTPOINT) != 0
             } else if directory {
-                throw BulkFallback.missingMetadata
+                guard allowPartial else { throw BulkFallback.missingMetadata }
+                try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
+                failedRecords += 1
+                offset = recordEnd
+                continue
             }
 
             // Unknown link counts conservatively retain identity tracking.
@@ -759,7 +823,11 @@ private final class DirectoryReader: @unchecked Sendable {
             }
             if !directory, !symlink,
                (!has(returned.fileattr, ATTR_FILE_DATALENGTH) || !has(returned.fileattr, ATTR_FILE_DATAALLOCSIZE)) {
-                throw BulkFallback.missingMetadata
+                guard allowPartial else { throw BulkFallback.missingMetadata }
+                try validatePartial(returned, bytes: bytes, start: fieldStart, end: recordEnd)
+                failedRecords += 1
+                offset = recordEnd
+                continue
             }
 
             entries.append(
@@ -838,6 +906,15 @@ private enum ScannerFailure: LocalizedError {
 /// Internal test instrumentation. It is deliberately absent from the public API.
 enum DiskScannerDiagnostics {
     static let shared = DiskScannerDiagnosticsStore()
+
+    static func decode(_ data: Data, count: Int, allowPartial: Bool) throws -> ([String], Int) {
+        let reader = DirectoryReader(backend: .bulk, cancellation: ScanCancellation())
+        var entries: [EntryMetadata] = []
+        try data.withUnsafeBytes {
+            try reader.parseBulkEntries(from: $0, count: count, into: &entries, allowPartial: allowPartial)
+        }
+        return (entries.map(\.name), reader.failedRecords)
+    }
 }
 
 struct DiskScannerBackendCounters: Sendable, Equatable {
@@ -1014,4 +1091,223 @@ package func isSensitiveComponent(_ name: String) -> Bool {
         if normalized == stem || normalized.hasPrefix("\(stem).") { return true }
     }
     return false
+}
+
+/// Streaming startup inventory. Retain folder totals, never millions of file records.
+/// Individual files are listed on demand from the same metadata reader.
+package struct DiskFootprint: Sendable {
+    package struct Entry: Identifiable, Sendable {
+        package let path: String
+        package let name: String
+        package let directory: Bool
+        package let inode: UInt64
+        package let bytes: Int64
+        package let modified: Date
+        package var id: String { path }
+    }
+
+    package struct Bucket: Hashable, Sendable {
+        package let kind: String
+        package let path: String
+        package init(_ kind: String, _ path: String) { self.kind = kind; self.path = path }
+    }
+
+    package var buckets: [Bucket: Int64] = [:]
+    package var sizes: [UInt64: Int64] = [:]
+    package var skipped: Int { excludedCount + sensitiveCount + mountCount + unreadableCount + failedRecords }
+    package var failedRecords = 0
+    package var areaBytes: [String: Int64] = [:]
+    package var excludedCount = 0
+    package var sensitiveCount = 0
+    package var mountCount = 0
+    package var unreadableCount = 0
+    static func precedes(_ area: String, _ bucket: Bucket, _ previousArea: String, _ previous: Bucket) -> Bool {
+        (area, bucket.kind, bucket.path) < (previousArea, previous.kind, previous.path)
+    }
+
+    package var deniedByArea: [String: Int] = [:]
+    package var accessDenied: Int { deniedByArea.values.reduce(0, +) }
+
+    // Match the same areas for readable allocations and denied directories.
+    // Never persist a failed path or use a count to estimate missing bytes.
+    package static func area(_ path: String, home: String) -> String {
+        let prefix = "/System/Volumes/Data"
+        let local = path.hasPrefix(prefix + "/") ? String(path.dropFirst(prefix.count)) : path
+        let library = home + "/Library/"
+        if local == home + "/Library" { return "Other user library folders" }
+        if local.hasPrefix(library) {
+            let name = String(local.dropFirst(library.count).prefix { $0 != "/" })
+            switch name {
+            case "Group Containers", "Containers", "Daemon Containers", "Application Support", "Metadata",
+                 "Messages", "Safari", "Mail", "CloudStorage", "Mobile Documents", "Caches", "Developer":
+                return "~/Library/" + name
+            default: return "Other user library folders"
+            }
+        }
+        if local == home || local.hasPrefix(home + "/") { return "Other home folders" }
+        if local == "/Users" || local.hasPrefix("/Users/") { return "Other users & shared files" }
+        if local == "/private/var" || local.hasPrefix("/private/var/") { return "/private/var" }
+        if local == "/Library" || local.hasPrefix("/Library/") { return "/Library" }
+        if local == "/System" || local.hasPrefix("/System/") { return "/System" }
+        return "Other locations"
+    }
+    package var unreadable: [String] = []
+    package var files = 0
+    package init() {}
+
+    private struct Folder {
+        let parent: Int
+        let inode: UInt64
+        var bytes: Int64 = 0
+        var partial = false
+    }
+
+    // Foundation shortens /private/var aliases when normalizing exclusions.
+    // Compare both representations, including below the APFS Data mount.
+    private static func blocked(_ path: String, by policy: FolderExclusions) -> Bool {
+        if policy.contains(path) { return true }
+        let data = "/System/Volumes/Data"
+        let local = path.hasPrefix(data + "/") ? String(path.dropFirst(data.count)) : path
+        return policy.contains(URL(fileURLWithPath: local).standardizedFileURL.path)
+    }
+
+    private static func directory(_ root: String, _ policy: FolderExclusions) throws -> ExpectedDirectory {
+        let url = URL(fileURLWithPath: root)
+        guard !isSensitivePath(url), !blocked(root, by: policy), let physical = realpath(root, nil) else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        defer { free(physical) }
+        guard String(cString: physical) == root else { throw CocoaError(.fileReadNoPermission) }
+        let info = try lstat(at: root)
+        guard isDirectory(info) else { throw CocoaError(.fileReadNoSuchFile) }
+        return ExpectedDirectory(device: UInt64(info.st_dev), inode: info.st_ino)
+    }
+
+    package static func list(_ root: String, excluding paths: [String]) throws -> [Entry] {
+        let policy = FolderExclusions(paths: paths)
+        let expected = try directory(root, policy)
+        let reader = DirectoryReader(backend: .bulk, cancellation: ScanCancellation())
+        return try reader.childEntries(at: root, expected: expected).compactMap { item in
+            let path = childPath(root, item.name)
+            guard !item.isMountPoint, !item.isSymlink, item.device == expected.device,
+                  !isSensitiveComponent(item.name), !blocked(path, by: policy) else { return nil }
+            return Entry(path: path, name: item.name, directory: item.isDirectory,
+                         inode: item.inode, bytes: item.allocatedBytes, modified: item.modified)
+        }
+    }
+
+    package enum RepositoryMarker { case none, repository, linked }
+
+    package static func measure(_ root: String, excluding paths: [String],
+                                classify: (String, Bucket, RepositoryMarker) -> Bucket,
+                                progress: (Int) -> Void) throws -> Self {
+        let policy = FolderExclusions(paths: paths)
+        let expected = try directory(root, policy)
+        let blockedNames = Set(paths.flatMap { path in
+            [URL(fileURLWithPath: path).lastPathComponent, URL(fileURLWithPath: path).resolvingSymlinksInPath().lastPathComponent]
+        })
+        let cancellation = ScanCancellation()
+        let pool = DirectoryReadPool(workers: 4, backend: .parallel, cancellation: cancellation, qos: .utility)
+        defer { cancellation.cancel(); pool.stop() }
+        var result = Self()
+        var folders = [Folder(parent: -1, inode: expected.inode)]
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let data = "/System/Volumes/Data"
+        let boundaries: Set<String> = [data, data + "/Users", data + "/private", data + home, data + home + "/Library"]
+        var owners = [0: (Bucket("other", root), Self.area(root, home: home))]
+        var seen: [AllocationIdentity: (owner: Bucket, area: String, bytes: Int64)] = [:]
+        var pending = 1
+        var last = ContinuousClock.now
+        pool.submit([ScanDirectory(id: 0, path: root, owner: nil, expected: expected)])
+        while pending > 0 {
+            try Task.checkCancellation()
+            let next = pool.next()
+            let (id, path) = (next.directory.id, next.directory.path)
+            let (inherited, area) = owners.removeValue(forKey: id)!
+            pending -= 1
+            let entries: [EntryMetadata]
+            do { entries = try next.result.get() } catch {
+                if id == 0 { throw CocoaError(.fileReadNoPermission) }
+                folders[id].partial = true
+                result.unreadableCount += 1
+                let failure = error as NSError
+                if (failure.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(failure.code)) ||
+                    (failure.domain == NSCocoaErrorDomain && failure.code == NSFileReadNoPermissionError) {
+                    result.deniedByArea[area, default: 0] += 1
+                }
+                // Prefer shallow examples. Never retain excluded or sensitive names.
+                if result.unreadable.count < 64 || (result.unreadable.count < 256 && path.split(separator: "/").count <= 7) {
+                    result.unreadable.append(path)
+                }
+                continue
+            }
+            if next.failedRecords > 0 {
+                result.failedRecords += next.failedRecords
+                folders[id].partial = true
+            }
+            let splitArea = boundaries.contains(path)
+            let marker = entries.first {
+                $0.name == ".git" && !$0.isSymlink && !$0.isMountPoint && $0.device == expected.device &&
+                    (!blockedNames.contains($0.name) || !blocked(childPath(path, $0.name), by: policy))
+            }
+            let bucket = classify(path, inherited, marker.map { $0.isDirectory ? .repository : .linked } ?? .none)
+            var children: [ScanDirectory] = []
+            var bytes: Int64 = 0
+            for item in entries {
+                let skipped = result.skipped
+                if item.isMountPoint || item.device != expected.device {
+                    result.mountCount += 1
+                } else if isSensitiveComponent(item.name) {
+                    result.sensitiveCount += 1
+                } else if blockedNames.contains(item.name) && blocked(childPath(path, item.name), by: policy) {
+                    result.excludedCount += 1
+                }
+                if skipped != result.skipped {
+                    folders[id].partial = true
+                    continue
+                }
+                if item.isSymlink { continue }
+                if item.isDirectory {
+                    let child = folders.count
+                    folders.append(Folder(parent: id, inode: item.inode))
+                    let location = childPath(path, item.name)
+                    owners[child] = (bucket, splitArea ? Self.area(location, home: home) : area)
+                    children.append(ScanDirectory(id: child, path: location, owner: nil,
+                                                  expected: ExpectedDirectory(device: item.device, inode: item.inode)))
+                } else {
+                    result.files += 1
+                    // Explorer reports each visible file. The disk breakdown charges shared
+                    // blocks once, with ownership independent of worker completion order.
+                    folders[id].bytes += item.allocatedBytes
+                    if let key = item.allocationIdentity {
+                        if let old = seen[key] {
+                            // A repository marker can change the category but must
+                            // never move a shared allocation between physical areas.
+                            guard Self.precedes(area, bucket, old.area, old.owner) else { continue }
+                            result.areaBytes[old.area, default: 0] -= old.bytes
+                            result.buckets[old.owner, default: 0] -= old.bytes
+                        }
+                        seen[key] = (bucket, area, item.allocatedBytes)
+                    }
+                    bytes += item.allocatedBytes
+                }
+            }
+            if bytes > 0 { result.areaBytes[area, default: 0] += bytes }
+            if bytes > 0 || bucket != inherited { result.buckets[bucket, default: 0] += bytes }
+            pending += children.count
+            pool.submit(children.reversed())
+            if last.duration(to: .now) > .seconds(1) { progress(result.files); last = .now }
+        }
+        for i in folders.indices.reversed() {
+            let folder = folders[i]
+            if folder.parent >= 0 {
+                folders[folder.parent].bytes += folder.bytes
+                if folder.partial { folders[folder.parent].partial = true }
+            }
+            result.sizes[folder.inode] = folder.bytes
+            if folder.partial { result.partial.insert(folder.inode) }
+        }
+        return result
+    }
+    package var partial: Set<UInt64> = []
 }

@@ -41,6 +41,107 @@ final class GitWorktreeManagerTests: XCTestCase {
         return try XCTUnwrap(all.first { $0.url.lastPathComponent == "linked" })
     }
 
+    func testMaximumReviewRequiresIdleMergedTemporaryTreeWithoutIgnoredFiles() async throws {
+        let f = try fixture(detached: true)
+        let candidate = try await linked(f)
+        let manager = GitWorktreeManager(activeUse: { _ in })
+        let future = Date().addingTimeInterval(172800)
+        let recent = try await manager.maximumReview(candidate, exclusions: [])
+        XCTAssertNil(recent)
+        let clean = try await manager.maximumReview(candidate, exclusions: [], now: future)
+        XCTAssertGreaterThan(try XCTUnwrap(clean).candidate.allocatedBytes, 0)
+        let excluded = try await manager.maximumReview(candidate, exclusions: [candidate.id], now: future)
+        XCTAssertNil(excluded)
+        try Data("keep".utf8).write(to: f.linked.appendingPathComponent("local.cache"))
+        let ignored = try await manager.maximumReview(candidate, exclusions: [], now: future)
+        XCTAssertNil(ignored)
+        let rebasing = try fixture(detached: true)
+        let rebaseCandidate = try await linked(rebasing)
+        let admin = try git(rebasing.linked, ["rev-parse", "--git-dir"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        try FileManager.default.createDirectory(at: URL(fileURLWithPath: admin).appendingPathComponent("rebase-merge"), withIntermediateDirectories: false)
+        let pending = try await manager.maximumReview(rebaseCandidate, exclusions: [], now: future)
+        XCTAssertNil(pending)
+        let other = try fixture(detached: true)
+        try git(other.linked, ["commit", "--allow-empty", "-m", "pending"])
+        let unmerged = try await manager.maximumReview(try await linked(other), exclusions: [], now: future)
+        XCTAssertNil(unmerged)
+    }
+
+    func testRetiredBuildRequiresCleanIgnoredRegisteredOutputAndNoLease() async throws {
+        let fixture = try fixture()
+        let home = fixture.root.resolvingSymlinksInPath()
+        let registry = FleetManagedCheckout.registry(home: home)
+        let root = registry.appendingPathComponent("retired/fixture")
+        let fm = FileManager.default
+        for name in ["manifests", "retired", "jobs"] {
+            try fm.createDirectory(at: registry.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try Data("dist/\n".utf8).write(to: fixture.main.appendingPathComponent(".gitignore"))
+        try Data("{}".utf8).write(to: fixture.main.appendingPathComponent("package.json"))
+        try git(fixture.main, ["add", ".gitignore", "package.json"])
+        try git(fixture.main, ["commit", "-qm", "add build rules"])
+        try git(fixture.main, ["worktree", "add", "--detach", root.path, "HEAD"])
+        let manifest = ["id": "fixture", "path": root.path, "state": "closed"]
+        try JSONEncoder().encode(manifest).write(to: registry.appendingPathComponent("manifests/fixture.json"))
+        let assets = root.appendingPathComponent("dist/client/_astro")
+        try fm.createDirectory(at: assets, withIntermediateDirectories: true)
+        let asset = assets.appendingPathComponent("bundle.js")
+        try Data(repeating: 7, count: 8192).write(to: asset)
+        var info = stat()
+        XCTAssertEqual(lstat(root.path, &info), 0)
+        let tree = GitWorktreeCandidate(url: root, allocatedBytes: 0, device: UInt64(info.st_dev), inode: info.st_ino)
+        let result = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [], home: home)
+        let output = try XCTUnwrap(result)
+        XCTAssertEqual(output.url.path, root.appendingPathComponent("dist").path)
+        let excluded = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [assets.path], home: home)
+        XCTAssertNil(excluded)
+        let job = registry.appendingPathComponent("jobs/alive.json")
+        try JSONEncoder().encode(["id": "fixture"]).write(to: job)
+        let leased = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [], home: home)
+        XCTAssertNil(leased)
+        try fm.removeItem(at: job)
+        try git(root, ["add", "-f", "dist/client/_astro/bundle.js"])
+        let tracked = try await FleetManagedCheckout.RetiredBuild.review(tree, exclusions: [], home: home)
+        XCTAssertNil(tracked)
+    }
+
+    func testBatchInventoryRequiresMergedHistoryAndRemovalRechecksIt() async throws {
+        let fixture = try fixture()
+        let candidate = try await linked(fixture)
+        let manager = GitWorktreeManager(activeUse: { _ in })
+        let blocker = try await manager.inventoryBlocker(candidate: candidate, excludedFolders: [])
+        XCTAssertNil(blocker)
+        let review = try await manager.inspect(candidate: candidate, requiringMerge: true)
+        XCTAssertTrue(review.canRemove)
+
+        // Move the locally verified default ref away from this checkout after review.
+        try git(fixture.main, ["branch", "-m", "main", "alternate"])
+        try git(fixture.main, ["checkout", "--orphan", "new-default"])
+        try git(fixture.main, ["commit", "-q", "--allow-empty", "-m", "unrelated history"])
+        try git(fixture.main, ["update-ref", "refs/remotes/origin/main", "HEAD"])
+        try git(fixture.main, ["update-ref", "refs/remotes/origin/feature", "feature"])
+        try git(fixture.main, ["branch", "--set-upstream-to=origin/feature", "feature"])
+        let newBlocker = try await manager.inventoryBlocker(candidate: candidate, excludedFolders: [])
+        XCTAssertEqual(newBlocker, "Merge into the remote default branch could not be verified.")
+        do {
+            try await manager.remove(reviewed: review)
+            XCTFail("A stale review approved removal")
+        } catch is GitWorktreeError {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: candidate.id))
+    }
+
+    func testMissingWorktreeDoesNotHideMeasuredSibling() async throws {
+        let fixture = try fixture()
+        let candidate = try await linked(fixture)
+        let file = candidate.url.appendingPathComponent("generated.cache")
+        try Data(repeating: 9, count: 8192).write(to: file)
+        let unknown = GitWorktreeCandidate(url: candidate.url.deletingLastPathComponent().appendingPathComponent("missing"),
+                                          allocatedBytes: 0, device: 0, inode: 0)
+        let measured = try GitWorktreeManager.measure([unknown, candidate])
+        XCTAssertEqual(measured[0].allocatedBytes, 0)
+        XCTAssertGreaterThanOrEqual(measured[1].allocatedBytes, 8192)
+    }
+
     func testQuickReviewExtendsOnlyToVerifiedSiblingsAndOwnedTemporaryCheckouts() async throws {
         let fixture = try fixture()
         let fm = FileManager.default
@@ -89,6 +190,11 @@ final class GitWorktreeManagerTests: XCTestCase {
         let plan = try await DeveloperCleanupPlan.prepare(root: fixture.root, quickCleanup: true)
         XCTAssertEqual(plan.idleWorktrees.map(\.url.path), [project.path])
         XCTAssertGreaterThan(plan.idleWorktrees.first?.allocatedBytes ?? 0, 0)
+        let quickReview = try await DeveloperCleanupPlan.prepare(root: fixture.root, quickCleanup: true, measureLinked: false)
+        XCTAssertEqual(quickReview.idleWorktrees.map(\.url.path), [project.path])
+        XCTAssertEqual(quickReview.idleWorktrees.first?.allocatedBytes, 0)
+        XCTAssertEqual(quickReview.items.map(\.path), plan.items.map(\.path))
+        XCTAssertEqual(quickReview.items.map(\.keptReason), plan.items.map(\.keptReason))
         let item = try XCTUnwrap(plan.items.first { $0.path == modules.path })
         XCTAssertTrue(item.keptReason?.contains("tracked") == true)
         let outcome = await plan.clean(ids: [item.id], permanently: true)

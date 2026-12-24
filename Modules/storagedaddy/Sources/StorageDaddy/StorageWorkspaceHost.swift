@@ -6,6 +6,8 @@ import DiskCore
 @MainActor
 public final class StorageWorkspaceSession: ObservableObject {
     let model: ExplorerModel
+    lazy var smart = SmartCleanup(model: model)
+    lazy var survey = DiskSurvey { [weak model] in model?.currentExcludedFolders ?? [] }
     fileprivate let settingsUpdates = AppUpdates()
     @Published public private(set) var cleanupCandidates: [StorageWorkspaceCandidate] = []
     @Published public private(set) var cleanupProgress = ""
@@ -28,6 +30,9 @@ public final class StorageWorkspaceSession: ObservableObject {
             if let previous = standalone.object(forKey: key) { defaults.set(previous, forKey: key) }
         }
         model = ExplorerModel(developerCleanupPreferences: defaults, exclusionPreferences: standalone, agentDirectory: agentDirectory)
+        model.$excludedFolders.removeDuplicates().sink { [weak self] paths in
+            self?.survey.invalidateIfNeeded(paths)
+        }.store(in: &observers)
         model.$progress.combineLatest(model.$culpritSearchHome)
             .map { $1 == nil ? "" : $0 }.removeDuplicates().assign(to: &$cleanupProgress)
         model.$busy.combineLatest(model.$culpritSearchHome)
@@ -56,6 +61,7 @@ public final class StorageWorkspaceSession: ObservableObject {
         guard !started else { return }
         started = true
         model.scanSchedule.start()
+        smart.start()
     }
 
     public var activeWorkDescription: String? { model.activeWorkDescription }
@@ -108,7 +114,9 @@ public final class StorageWorkspaceSession: ObservableObject {
             }
         case "quick-cleanup": model.openQuickCleanup()
         case "worktrees", "git-worktrees", "developer", "developer-insights": model.workspace = .developer
-        case "explore", "disk-explorer-file-search": model.openStorage(.explore)
+        case "explore": model.workspace = .explore
+        case "scan-results": break
+        case "disk-explorer-file-search": model.openStorage(.explore)
         case "files", "find-files": model.workspace = .findFiles
         case "duplicates": model.workspace = .duplicates
         case "applications": model.workspace = .applications
@@ -146,7 +154,7 @@ public struct StorageWorkspaceCandidate: Identifiable, Sendable {
             let scope = plan.scopes[item.id.scope]
             let kind: String
             if let generated = scope.generated { kind = generated.title }
-            else if scope.worktree != nil { kind = "Inactive worktree" }
+            else if scope.worktree != nil || scope.linked != nil { kind = "Inactive worktree" }
             else if let cache = scope.cache { kind = cache.displayName }
             else if URL(fileURLWithPath: item.path).lastPathComponent == "node_modules" { kind = "Installed dependencies" }
             else { kind = "Build artifact" }
@@ -176,7 +184,9 @@ public struct StorageWorkspaceView: View {
 
     public var body: some View {
         Group {
-            if route == "settings" {
+            if route == "explore" {
+                DiskBrowser(survey: session.survey, model: model)
+            } else if route == "settings" {
                 StorageSettingsView(updates: session.settingsUpdates, embedded: true)
             } else {
                 ExplorerView(runsLaunchActions: false, embedded: true,
@@ -194,7 +204,7 @@ public struct StorageWorkspaceView: View {
             case .dashboard: "dashboard"
             case .cleanup: "cleanup"
             case .developer: "developer"
-            case .explore: "explore"
+            case .explore: "scan-results"
             case .findFiles: "files"
             case .applications: "applications"
             case .duplicates: "duplicates"

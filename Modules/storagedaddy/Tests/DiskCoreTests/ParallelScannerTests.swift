@@ -4,6 +4,49 @@ import XCTest
 @testable import DiskCore
 
 final class ParallelScannerTests: XCTestCase {
+    func testSharedCoverageAreaIsIndependentOfCategory() {
+        let original = DiskFootprint.Bucket("Developer", "/home/Library/Developer")
+        for kind in ["Caches", "Source"] {
+            let changed = DiskFootprint.Bucket(kind, "/home/Library/Caches/repo")
+            XCTAssertTrue(DiskFootprint.precedes("Caches", changed, "Developer", original))
+            XCTAssertFalse(DiskFootprint.precedes("Developer", original, "Caches", changed))
+        }
+    }
+
+    func testSurveyRetainsGoodRecordsWhileStrictReadersRejectMissingFields() throws {
+        func bytes<T>(_ value: T) -> Data { withUnsafeBytes(of: value) { Data($0) } }
+        func record(_ fields: attribute_set_t, _ content: Data) -> Data {
+            bytes(UInt32(4 + MemoryLayout<attribute_set_t>.size + content.count)) + bytes(fields) + content
+        }
+        var fields = attribute_set_t()
+        let missing = record(fields, Data())
+        fields.commonattr = UInt32(ATTR_CMN_NAME)
+        let truncated = record(fields, Data())
+        XCTAssertThrowsError(try DiskScannerDiagnostics.decode(truncated, count: 1, allowPartial: true))
+        fields.commonattr = UInt32(ATTR_CMN_MODTIME)
+        XCTAssertThrowsError(try DiskScannerDiagnostics.decode(record(fields, Data()), count: 1, allowPartial: true))
+        fields.commonattr = UInt32(ATTR_CMN_ERROR)
+        let denied = record(fields, bytes(UInt32(EPERM)))
+        fields.commonattr = UInt32(ATTR_CMN_NAME | ATTR_CMN_DEVID | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_FILEID)
+        let fixed = bytes(dev_t(1)) + bytes(fsobj_type_t(VREG.rawValue)) + bytes(timespec()) + bytes(UInt64(12))
+        func file(_ payload: Data) -> Data {
+            let offset = MemoryLayout<attrreference_t>.size + fixed.count + payload.count
+            let name = bytes(attrreference_t(attr_dataoffset: Int32(offset), attr_length: 2))
+            return record(fields, name + fixed + payload + Data([97, 0]))
+        }
+        let missingSize = file(Data())
+        fields.fileattr = UInt32(ATTR_FILE_DATALENGTH | ATTR_FILE_DATAALLOCSIZE)
+        let good = file(bytes(Int64(1)) + bytes(Int64(4096)))
+        for bad in [missing, denied, missingSize] {
+            let batch = good + bad + good
+            let (names, failures) = try DiskScannerDiagnostics.decode(batch, count: 3, allowPartial: true)
+            XCTAssertEqual(names, ["a", "a"])
+            XCTAssertEqual(failures, 1)
+            XCTAssertThrowsError(try DiskScannerDiagnostics.decode(batch, count: 3, allowPartial: false))
+        }
+        XCTAssertThrowsError(try DiskScannerDiagnostics.decode(Data([0,0,0,0]), count: 1, allowPartial: true))
+    }
+
     func testStartupDataUsesVolumeReadersEvenWhenParentDeviceMatches() {
         XCTAssertEqual(DiskScanner.automaticParallelism(rootPath: "/System/Volumes/Data", rootDevice: 1, parentDevice: 1, processorCount: 18), 16)
         XCTAssertEqual(DiskScanner.automaticParallelism(rootPath: "/System/Volumes/Data/Users", rootDevice: 1, parentDevice: 1, processorCount: 18), 4)

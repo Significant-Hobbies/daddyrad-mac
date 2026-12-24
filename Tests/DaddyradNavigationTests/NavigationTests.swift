@@ -5,6 +5,18 @@ import XCTest
 
 @MainActor
 final class NavigationTests: XCTestCase {
+    func testDailyArtFollowsLocalCalendarDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Kolkata"))
+        let start = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let week = try (0...7).map { day in
+            Illustration.daily(on: try XCTUnwrap(calendar.date(byAdding: .day, value: day, to: start)), calendar: calendar)
+        }
+        XCTAssertEqual(Set(week.prefix(7)).count, 7)
+        XCTAssertEqual(week[0], week[7])
+        XCTAssertEqual(week[0], Illustration.daily(on: start.addingTimeInterval(86399), calendar: calendar))
+    }
+
     func testNotificationTapsOpenTheirSourceWorkspace() {
         XCTAssertEqual(HostDelegate.notificationRoute(id: "browserdaddy.alert.1", title: "").workspace, .browser)
         XCTAssertEqual(HostDelegate.notificationRoute(id: "contextdaddy.allowance.codex.codex.primary", title: ""), Workspace.agents.tools[0])
@@ -20,22 +32,21 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(Set(Workspace.agents.tools.map(\.key)), Set(ContextRoute.allCases.map(\.rawValue)))
         let tools = Workspace.allCases.flatMap(\.tools)
         XCTAssertEqual(Set(tools.map(\.id)).count, tools.count)
-        XCTAssertEqual(Workspace.storage.tools.first?.key, "cleanup")
+        XCTAssertEqual(Workspace.storage.tools.first?.key, "smart-cleanup")
+        XCTAssertEqual(MacTask.clean.start.key, "smart-cleanup")
+        XCTAssertTrue(Workspace.storage.tools.contains { $0.key == "worktrees" })
         XCTAssertEqual(Workspace.performance.tools.first?.key, "culprits")
     }
 
     func testEveryDestinationCanBeOpenedThroughItsWorkspaceEvenWhenKeysOverlap() throws {
-        let suite = "daddyrad.navigation." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let nav = Navigation(defaults: defaults)
+        let nav = Navigation()
         XCTAssertEqual(nav.selected, .home)
         for item in Workspace.allCases.flatMap(\.tools) {
-            nav.expanded = []
             nav.query = "search"
             nav.open(item.workspace, item.key)
-            XCTAssertEqual(nav.selected, item)
-            XCTAssertEqual(nav.expanded, [item.workspace])
+            let aliases = ["Performance/traces": "diagnose", "Performance/follow-up": "diagnose", "Browser/dashboard": "history"]
+            XCTAssertEqual(nav.selected.workspace, item.workspace)
+            XCTAssertEqual(nav.selected.key, aliases[item.id] ?? item.key)
             XCTAssertTrue(nav.query.isEmpty)
         }
         let previous = nav.selected
@@ -53,15 +64,30 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(nav.selected, .home)
     }
 
-    func testSidebarDisclosureSurvivesRelaunch() throws {
-        let suite = "daddyrad.navigation." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let nav = Navigation(defaults: defaults)
-        nav.toggle(.browser)
-        nav.toggle(.overview)
-        XCTAssertEqual(Navigation(defaults: defaults).expanded, [.browser])
-        nav.toggle(.browser)
-        XCTAssertTrue(Navigation(defaults: defaults).expanded.isEmpty)
+    func testTaskCatalogKeepsSpecialistsOutOfEverydayNavigation() {
+        let routes = TaskTool.catalog + TaskTool.specialist
+        XCTAssertEqual(Set(routes.map(\.id)).count, routes.count)
+        XCTAssertEqual(Set(Workspace.allCases.flatMap(\.tools).map(\.id)).subtracting(routes.map(\.id)),
+                       ["Performance/traces", "Performance/configuration", "Performance/follow-up", "Browser/dashboard"])
+        XCTAssertEqual(MacTask.daily.dropFirst().map { $0.tools.count }, [4, 4, 4, 2, 5, 4])
+        for tool in TaskTool.specialist {
+            let parent = TaskTool.sidebarItem(for: tool.destination)
+            XCTAssertEqual(parent?.task, tool.task)
+            XCTAssertEqual(parent?.destination.key, tool.parentKey)
+        }
+        for (query, key) in ["plugins": "plugins", "follow-up": "diagnose", "browsing dashboard": "history",
+                             "memory pressure": "memory", "app data": "app-data", "restore moved files": "easy-move"] {
+            XCTAssertEqual(TaskTool.results(query).first?.destination.key, key, query)
+        }
+        XCTAssertEqual(TaskTool.results("plugins").map(\.destination.key), ["plugins"])
+        XCTAssertFalse(TaskTool.results("agents").contains { $0.parentKey != nil })
+        XCTAssertEqual(TaskTool.results("").map(\.task), [.home, .clean, .files, .performance, .network, .agents, .browser])
+        XCTAssertEqual(TaskTool.results("agent access").first?.task, .settings)
+        XCTAssertEqual(TaskTool.results("traces").first?.destination.key, "diagnose")
+        XCTAssertEqual(TaskTool.results("Git worktrees").first?.destination.key, "worktrees")
+        XCTAssertEqual(TaskTool.results("network ports").first?.task, .network)
+        XCTAssertEqual(TaskTool.results("usage").first(where: { $0.task == .agents })?.destination.key, "usage")
+        XCTAssertEqual(TaskTool.results("  ").count, 7)
+        XCTAssertTrue(TaskTool.results("nonsense").isEmpty)
     }
 }

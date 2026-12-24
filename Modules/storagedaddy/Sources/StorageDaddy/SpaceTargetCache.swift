@@ -25,10 +25,11 @@ struct SpaceTargetCache: Sendable {
         }
     }
 
-    static func discover(home: URL, exclusions: [String], includeUV: Bool = true) throws -> [Self] {
+    static func discover(home: URL, exclusions: [String], includeUV: Bool = true, only: Set<PackageCacheTool>? = nil) throws -> [Self] {
         var result: [Self] = []
         for (tool, paths): (PackageCacheTool, [String]) in [(.go, ["Library/Caches/go-build"]), (.npm, [".npm"]), (.pip, ["Library/Caches/pip", ".cache/pip"]), (.uv, [".cache/uv", "Library/Caches/uv"])] {
             try Task.checkCancellation()
+            if let only, !only.contains(tool) { continue }
             if tool == .uv && !includeUV { continue }
             let expected = paths
                 .map { home.appendingPathComponent($0).standardizedFileURL }
@@ -69,7 +70,7 @@ struct SpaceTargetCache: Sendable {
                     device: id.0, inode: id.1, bytes: measuredBytes, exclusions: exclusions)
     }
 
-    func pruneUV(exclusions: [String]) throws {
+    func pruneUV(exclusions: [String], clear: Bool = false) throws {
         try Task.checkCancellation()
         guard tool == .uv, directory.path == directory.resolvingSymlinksInPath().path,
               !FolderExclusions(paths: exclusions).blocksCleanup(directory),
@@ -79,10 +80,11 @@ struct SpaceTargetCache: Sendable {
         if let lockReason {
             throw NSError(domain: "SpaceTargetCache", code: 1, userInfo: [NSLocalizedDescriptionKey: lockReason])
         }
-        let result = try tool.pruneReviewedStore(executable: executable, directory: directory, home: home)
+        let result = try tool.pruneReviewedStore(executable: executable, directory: directory, home: home, clearUV: clear,
+                                                 reviewedIdentity: (device, inode))
         guard result.status == 0 else {
             throw NSError(domain: "SpaceTargetCache", code: Int(result.status), userInfo: [NSLocalizedDescriptionKey:
-                "uv could not complete pruning. The cache may have changed. Scan again before retrying."])
+                "uv could not complete cleanup. The cache may have changed. Scan again before retrying."])
         }
     }
 
@@ -161,7 +163,7 @@ struct SpaceTargetCache: Sendable {
     /// The manager still owns locking when it runs after this point-in-time check.
     var lockReason: String? { deferredReason ?? Self.lockReason(tool: tool, directory: measured) }
 
-    private static func lockReason(tool: PackageCacheTool, directory: URL) -> String? {
+    static func lockReason(tool: PackageCacheTool, directory: URL) -> String? {
         if tool == .go || tool == .pip || tool == .npm {
             do { try CleanupActiveUse.validateCacheIsIdle(directory); return nil }
             catch { return error.localizedDescription }

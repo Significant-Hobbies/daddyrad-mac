@@ -146,10 +146,12 @@ struct DeveloperView: View {
                     projectDependencies
                 }
                 cleanupOpportunities
-                GitWorktreeView()
-                PackageCacheCleanersView()
-                NpxCacheReviewView()
-                DeveloperReportView()
+                DisclosureGroup("Git worktrees") { GitWorktreeView().padding(.top, 12) }
+                DisclosureGroup("Package caches") {
+                    PackageCacheCleanersView().padding(.top, 12)
+                    NpxCacheReviewView()
+                }
+                DisclosureGroup("Detailed report") { DeveloperReportView().padding(.top, 12) }
                 Button { showsCategories.toggle() } label: {
                     Label(showsCategories ? "Hide category breakdown" : "Show category breakdown", systemImage: showsCategories ? "chevron.up" : "chevron.down")
                 }.buttonStyle(SMMacButtonStyle(.secondary))
@@ -161,7 +163,7 @@ struct DeveloperView: View {
                 }
                 Text("Matches cover only the selected folder. Zero means no recognized files here, not zero usage across your Mac. Skipped items are excluded. Session counts describe files, not active contexts or tokens.")
                     .font(.callout).foregroundStyle(Tints.secondaryText).fixedSize(horizontal: false, vertical: true)
-            }.padding(28)
+            }.padding(32)
         }.background(AppColors.canvas).buttonStyle(SMMacButtonStyle(.secondary))
     }
     private var storageFamilyGrid: some View {
@@ -241,9 +243,10 @@ struct DeveloperView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("scan results").font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(2).foregroundStyle(Tints.secondaryText)
-                SMSectionHeader("Developer Insights", size: 26).accessibilityLabel("Developer Insights")
-                Text("Know what belongs to each project—and what removing it would change.").foregroundStyle(Tints.secondaryText)
+                SMSectionHeader("Developer storage", size: 26)
+                Text("Inspect build files, packages and caches in this scan.").foregroundStyle(Tints.secondaryText)
+                Button("Review project artifacts") { m.workspace = .projects }
+                    .disabled(m.busy)
             }
             DoodleArt(topic: .overview).frame(width: 90, height: 90)
             Spacer(minLength: 16)

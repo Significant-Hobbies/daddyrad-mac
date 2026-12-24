@@ -52,13 +52,23 @@ import Testing
     session.activate("cleanup")
     session.resumeDeferredDiscovery()
     #expect(!session.model.isFindingStorageCulprits)
+    session.activate("explore")
     session.model.busy = true
+    session.smart.enter()
+    #expect(session.model.workspace == .cleanup)
     source.set(["/fixture/later"], forKey: "excludedFolders")
     session.model.refreshExcludedFolders()
     #expect(session.model.currentExcludedFolders == ["/fixture/later"])
     #expect(session.model.excludedFolders.contains("/fixture/protected"))
     session.model.busy = false
     #expect(session.model.excludedFolders == ["/fixture/later"])
+    session.smart.reviewing = true
+    source.set(["/fixture/protected", "/fixture/new-exclusion"], forKey: "excludedFolders")
+    session.model.refreshExcludedFolders()
+    session.smart.resumeAfterExclusionChange()
+    #expect(session.smart.needsExclusionRefresh)
+    #expect(!session.model.busy)
+    session.smart.reviewing = false
     #expect(!session.model.agentAccess.enabled)
     #expect(!session.model.agentAccess.listening)
     #expect(!session.model.busy)

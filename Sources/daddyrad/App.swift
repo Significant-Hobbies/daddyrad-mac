@@ -1,3 +1,4 @@
+import SaaSMakerUI
 import AppKit
 import BrowserWorkspaceKit
 import ContextDaddy
@@ -90,6 +91,8 @@ private extension String {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         launched = true
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(openCleanupReview),
+            name: Notification.Name("local.fleet.daddyrad.smartCleanupReview"), object: nil)
         nativeHealth.setActive(NSApplication.shared.isActive)
         if Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
             let center = UNUserNotificationCenter.current()
@@ -120,6 +123,11 @@ private extension String {
                 if self?.requestedMain == true { self?.presentMain() }
             }
         }
+    }
+
+    @objc private func openCleanupReview(_ notification: Notification) {
+        sessions.nav.open(.storage, "smart-cleanup")
+        presentMain()
     }
 
     private func presentMain() {
@@ -199,7 +207,7 @@ private extension String {
     private func showRoutingError() {
         let alert = NSAlert()
         alert.messageText = "Couldn’t open the link"
-        alert.informativeText = "Open Browser → Link router & profiles and choose an installed browser."
+        alert.informativeText = "In Settings, select “Open links in a browser profile” and choose an installed browser."
         alert.runModal()
     }
 
@@ -268,8 +276,8 @@ struct DaddyradApp: App {
                     DispatchQueue.main.async { NotificationCenter.default.post(name: .findWorkspaceTool, object: nil) }
                 }.keyboardShortcut("k", modifiers: .command)
                 Divider()
-                ForEach(Workspace.allCases) { workspace in
-                    Button(workspace.rawValue) { navigate(workspace.tools[0]) }
+                ForEach(MacTask.daily) { task in
+                    Button(task.rawValue) { navigate(task.start) }
                 }
                 Divider()
                 Button("System widget") { sessions.storage.showWidget() }
@@ -284,7 +292,6 @@ struct DaddyradApp: App {
             Button("Open daddyrad") { navigate(.home) }
             Button("Find space to clean") {
                 navigate(Workspace.storage.tools[0])
-                sessions.storage.findSpaceToClean()
             }
             Menu("Performance") {
                 PerformanceWorkspaceMenu(session: sessions.performance) { route in
@@ -312,21 +319,27 @@ struct DaddyradApp: App {
 struct Shell: View {
     let sessions: Sessions
     @ObservedObject var nav: Navigation
+    @State private var findingTool = false
     @State private var explanation: CodexWorkspaceExplanation?
 
     var body: some View {
-        HSplitView {
-            WorkspaceSidebar(nav: nav)
-                .padding(.top, 28)
-                .frame(minWidth: 218, idealWidth: 248, maxWidth: 278, maxHeight: .infinity)
-                .background(Color(white: 0.10))
-            GeometryReader { bounds in
+        GeometryReader { bounds in
+            HStack(spacing: 0) {
+                TaskSidebar(nav: nav, findingTool: $findingTool, showUsageHero: bounds.size.width >= 1229)
+                Rectangle().fill(Journal.rule).frame(width: 1)
                 workspaceContent
-                    .frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
             }
-            .background(Color(white: 0.08))
         }
+        .background(Journal.paper)
+        .onReceive(NotificationCenter.default.publisher(for: .findWorkspaceTool)) { _ in findingTool = true }
+        .sheet(isPresented: $findingTool, onDismiss: { nav.query = "" }) {
+            ToolFinder(nav: nav) { findingTool = false }
+                .frame(width: 540, height: 560)
+                .preferredColorScheme(.dark)
+        }
+        .environment(\.smPalette, Ember.palette)
         .sheet(item: $explanation) { $0.sheet() }
         .background(WindowChrome())
         .ignoresSafeArea(.container, edges: .top)
@@ -338,7 +351,11 @@ struct Shell: View {
         case .overview:
             MacOverview(sessions: sessions) { explain(.macHealth, $0) }
         case .storage:
-            StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
+            if nav.selected.key == "smart-cleanup" {
+                SmartCleanupView(session: sessions.storage, openFolder: { nav.open(.storage, "explore") }) { nav.open(.storage, "cleanup") }
+            } else {
+                StorageWorkspaceView(session: sessions.storage, route: nav.selected.key) { nav.open(.storage, $0) }
+            }
         case .performance:
             PerformanceWorkspaceView(session: sessions.performance,
                 route: PerformanceRoute(rawValue: nav.selected.key) ?? .culprits,
@@ -378,7 +395,7 @@ private struct WindowChrome: NSViewRepresentable {
             if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor, editor.string.isEmpty {
                 window.makeFirstResponder(nil)
             }
-            window.backgroundColor = NSColor(white: 0.08, alpha: 1)
+            window.backgroundColor = NSColor(Ember.canvas)
             window.styleMask.insert(.fullSizeContentView)
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true

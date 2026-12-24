@@ -155,7 +155,7 @@ struct UnifiedUsageHistoryView: View {
                         .frame(height: 28)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).modifier(ContextHover())
                     .accessibilityLabel("Filter \(agent.capitalized)")
                     .accessibilityValue(included ? "Included" : "Excluded")
                 }
@@ -298,7 +298,7 @@ private struct QuietChoiceMenu<Value: Hashable>: View {
             .padding(.horizontal, 10).frame(height: 28)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).modifier(ContextHover())
         .fixedSize()
         .accessibilityLabel(title.capitalized)
         .accessibilityValue(selectedTitle)

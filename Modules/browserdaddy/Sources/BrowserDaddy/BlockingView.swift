@@ -36,8 +36,8 @@ struct BlockingView: View {
             VStack(alignment: .leading, spacing: 26) {
                 pageHeading
                 SMCard { filterStatus }
+                websiteRules
                 schedules
-                alwaysBlocked
                 protectionDetails
             }
             .frame(maxWidth: 960, alignment: .leading)
@@ -58,7 +58,10 @@ struct BlockingView: View {
                 BlockingWebsiteSheet(controller: controller, original: original)
             }
         }
-        .onAppear { protectionCheck.startObservingNetwork() }
+        .onAppear {
+            protectionCheck.startObservingNetwork()
+            if controller.ready { controller.refresh() }
+        }
         .onDisappear { protectionCheck.stopObservingNetwork() }
         .onChange(of: controller.configuration) { _, _ in protectionCheck.invalidate() }
         .onChange(of: controller.enabled) { _, _ in protectionCheck.invalidate() }
@@ -79,10 +82,10 @@ struct BlockingView: View {
             HStack(spacing: 8) {
                 Button("Add schedule", systemImage: "calendar.badge.plus") { editor = .newSchedule }
                     .buttonStyle(SMMacButtonStyle(.primary))
-                    .disabled(!controller.ready || controller.busy || scheduleLimitReached)
+                    .disabled(!controller.ready || controller.busy || controller.pendingApproval || scheduleLimitReached)
                     .accessibilityIdentifier("add-schedule")
                 Button("Block website", systemImage: "plus") { editor = .newWebsite }
-                    .disabled(!controller.ready || controller.busy)
+                    .disabled(!controller.ready || controller.busy || controller.pendingApproval)
             }
         }
     }
@@ -117,10 +120,9 @@ struct BlockingView: View {
             } else {
                 VStack(spacing: 16) {
                     ForEach(scheduleGroups) { group in
-                        BlockingScheduleCard(group: group, editingEnabled: controller.ready && !controller.busy,
-                                             filterEnabled: controller.enabled) {
-                            editor = .schedule($0)
-                        }
+                        BlockingScheduleCard(group: group, editingEnabled: controller.ready && !controller.busy && !controller.pendingApproval,
+                                             filterEnabled: controller.enabled, edit: { editor = .schedule($0) },
+                                             controller: controller)
                     }
                 }
             }
@@ -148,35 +150,34 @@ struct BlockingView: View {
                 Image(systemName: "shield.lefthalf.filled")
                     .foregroundStyle(controller.enabled ? BrowserTheme.palette.brand : BrowserTheme.palette.mutedForeground)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(controller.enabled ? "macOS filter enabled" : "Website filter")
+                    Text(!controller.ready ? "Website blocking" : controller.enabled ? "Blocking on" : "Blocking off")
                         .font(.callout.weight(.semibold))
-                    Text(controller.status)
+                    Text(controller.nativeRulesMatch && !controller.busy ? "Rules synced with macOS" : controller.status)
                         .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }
                 Spacer(minLength: 8)
                 if controller.busy { ProgressView().controlSize(.small) }
-                if controller.extensionBundled && !controller.enabled {
-                    Button("Enable filter") { controller.enable() }
-                        .disabled(controller.busy || !controller.ready)
-                }
-                if controller.extensionBundled && controller.showsRuleDeliveryRetry {
-                    Button("Apply protected rules") { controller.enable() }
-                        .disabled(controller.busy)
-                }
-                if filterNeedsRefresh {
-                    Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
+                if controller.extensionBundled {
+                    Toggle("Website blocking", isOn: Binding(get: { controller.enabled }, set: { controller.setEnabled($0) }))
+                        .toggleStyle(.switch).tint(BrowserTheme.palette.brand).labelsHidden()
+                        .disabled(controller.busy || !controller.ready || controller.pendingApproval)
+                        .accessibilityIdentifier("website-blocking-switch")
                 }
             }
+            if controller.showsRuleDeliveryRetry {
+                Button("Retry sync") { controller.sync() }
+                    .disabled(controller.busy || controller.pendingApproval)
+            } else if filterNeedsRefresh {
+                Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
+            }
             DisclosureGroup("Check protection", isExpanded: $showProtectionCheck) {
-                protectionCheckBand.padding(.top, 10)
+                TimelineView(.everyMinute) { _ in
+                    TimelineView(.explicit(breakUpdates)) { _ in protectionCheckBand.padding(.top, 10) }
+                }
             }
             .font(.callout)
             DisclosureGroup("Filter settings") {
                 HStack(spacing: 8) {
-                    if controller.extensionBundled && controller.enabled && !controller.showsRuleDeliveryRetry {
-                        Button("Apply protected rules") { controller.enable() }
-                            .disabled(controller.busy || !controller.ready)
-                    }
                     if !filterNeedsRefresh {
                         Button("Refresh status") { controller.refresh() }.disabled(controller.busy)
                     }
@@ -212,47 +213,44 @@ struct BlockingView: View {
         return result
     }
 
-    private var alwaysBlocked: some View {
+    private var websiteRules: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SMSectionHeader("Always blocked", size: 20)
-            let saved = controller.configuration.sites
-            let custom = saved.subtracting(CommittedBlockingRules.protectedSites).sorted { $0.value < $1.value }
+            SMSectionHeader("Website rules", size: 20)
+            let config = controller.configuration
             if !controller.ready {
                 Text(controller.loadError.isEmpty ? "Loading saved rules…" : "Saved rules could not load.")
                     .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
             } else {
-                if custom.isEmpty {
-                    Text("Websites you add appear here.")
-                        .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                }
-                ForEach(custom, id: \.self) { host in
+                Text(controller.enabled
+                    ? "Changes sync automatically. Other rules can still block the same site."
+                    : "Changes are saved for the next time you turn blocking on.")
+                    .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                ForEach(config.visibleSites.sorted { $0.value < $1.value }, id: \.self) { host in
                     websiteRow(host.value, icon: "globe") {
-                        Button("Edit website") { editor = .website(host) }
-                            .disabled(controller.busy)
-                            .accessibilityLabel("Edit website \(host.value)")
+                        RulePauseControl(controller: controller, rule: .site(host), name: host.value,
+                                         edit: { editor = .website(host) })
                     }
                 }
-                DisclosureGroup("Built-in protection") {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("These baseline rules are managed by daddyrad.")
-                            .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
-                            .padding(.top, 8)
-                        ForEach(BlockingCategory.allCases.filter { controller.configuration.categories.contains($0) }, id: \.self) { category in
-                            builtInRow(category.title)
-                        }
-                        ForEach(saved.intersection(CommittedBlockingRules.protectedSites).sorted { $0.value < $1.value }, id: \.self) { host in
-                            builtInRow(host.value)
-                        }
+                ForEach(BlockingCategory.allCases.filter { config.categories.contains($0) && !config.removedDefaults.contains(.category($0)) }, id: \.self) { category in
+                    websiteRow(category.title, icon: "shield") {
+                        RulePauseControl(controller: controller, rule: .category(category), name: category.title)
                     }
                 }
-                .font(.callout)
+                if !config.removedDefaults.isEmpty {
+                    Menu("Restore a default rule") {
+                        ForEach(CommittedBlockingRules.protectedSites.sorted { $0.value < $1.value }, id: \.self) { host in
+                            if config.removedDefaults.contains(.site(host)) {
+                                Button(host.value) { controller.setPause(.site(host), until: nil) }
+                            }
+                        }
+                        ForEach(BlockingCategory.allCases, id: \.self) { category in
+                            if config.removedDefaults.contains(.category(category)) {
+                                Button(category.title) { controller.setPause(.category(category), until: nil) }
+                            }
+                        }
+                    }.fixedSize().disabled(controller.busy || controller.pendingApproval)
+                }
             }
-        }
-    }
-
-    private func builtInRow(_ title: String) -> some View {
-        websiteRow(title, icon: "lock") {
-            Text("Built-in").font(.caption).foregroundStyle(BrowserTheme.secondaryInk)
         }
     }
 
@@ -311,6 +309,10 @@ struct BlockingView: View {
                     Text("Your rules block example.com. The allowed control will be inconclusive.")
                         .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
                 }
+                if hasPausedSample {
+                    Text("Turn on the sample sites to check protection. Use Restore a default rule for any you removed.")
+                        .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                }
                 HStack {
                     Button("Check protection") {
                         protectionCheck.start(configuration: controller.configuration, eligible: canCheckProtection)
@@ -327,14 +329,28 @@ struct BlockingView: View {
         }
     }
 
+    private var breakUpdates: [Date] {
+        let now = Date()
+        return [now] + controller.configuration.pauses.values.filter { $0 > now && $0 != .distantFuture }.sorted()
+    }
+
+    private var hasPausedSample: Bool {
+        controller.ready && ProtectionCheckTarget.allCases.contains {
+            $0.isProtected && !controller.configuration.blocks(hostname: $0.rawValue, outgoing: true)
+        }
+    }
+
     private var canCheckProtection: Bool {
-        controller.ready && !controller.busy && controller.enabled && controller.extensionBundled
+        controller.nativeRulesMatch && !hasPausedSample && controller.ready && !controller.busy && controller.enabled && controller.extensionBundled
     }
 
     @ViewBuilder private var protectionCheckResult: some View {
         switch protectionCheck.state {
         case .idle:
-            if !canCheckProtection {
+            if controller.enabled && !controller.nativeRulesMatch {
+                Text("Check protection is unavailable until macOS confirms the saved rules.")
+                    .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
+            } else if !canCheckProtection && !hasPausedSample {
                 Text("Enable the bundled protected filter before checking.")
                     .font(.callout).foregroundStyle(BrowserTheme.palette.mutedForeground)
             }
@@ -375,7 +391,7 @@ private struct BlockingWebsiteSheet: View {
         WebsiteRuleInput.hostname(website)
     }
 
-    private var saved: Set<BlockingHostname> { controller.configuration.sites }
+    private var saved: Set<BlockingHostname> { controller.configuration.visibleSites }
 
     private var canSave: Bool {
         guard let replacement else { return false }
@@ -442,5 +458,54 @@ private struct BlockingWebsiteSheet: View {
         if submission.resolve(saved: saved, busy: controller.busy, error: controller.error, replacing: original) {
             dismiss()
         }
+    }
+}
+
+struct RulePauseControl: View {
+    @ObservedObject var controller: BlockingController
+    let rule: BlockingRule
+    let name: String
+    var edit: (() -> Void)?
+    @State private var confirmingRemoval = false
+
+    var body: some View {
+        let now = Date()
+        let end = controller.configuration.pauseEnd(for: rule, at: now)
+        TimelineView(.explicit([now] + (end.flatMap { $0 == .distantFuture ? nil : [$0] } ?? []))) { context in
+            let pause = controller.configuration.pauseEnd(for: rule, at: context.date)
+            HStack(spacing: 10) {
+                if controller.enabled && !controller.busy && controller.pauseUnconfirmed {
+                    Text("Unconfirmed").font(.caption).foregroundStyle(.orange)
+                } else if let pause, pause != .distantFuture {
+                    Text("Off until \(pause.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption).foregroundStyle(BrowserTheme.palette.mutedForeground)
+                }
+                Menu {
+                    if let edit { Button("Edit website…", action: edit) }
+                    if pause != nil { Button("Resume blocking") { controller.setPause(rule, until: nil) } }
+                    Menu("Pause for") {
+                        ForEach([5, 15, 30, 60], id: \.self) { minutes in
+                            Button("\(minutes) minutes") {
+                                controller.setPause(rule, until: Date().addingTimeInterval(Double(minutes * 60)))
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("Remove rule…", role: .destructive) { confirmingRemoval = true }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Options for \(name)")
+                .confirmationDialog("Remove this rule for \(name)?", isPresented: $confirmingRemoval) {
+                    Button("Remove rule", role: .destructive) { controller.removeRule(rule) }
+                }
+                Toggle("Block \(name)", isOn: Binding(get: { pause == nil }, set: { active in
+                    controller.setPause(rule, until: active ? nil : .distantFuture)
+                }))
+                .toggleStyle(.switch).tint(BrowserTheme.palette.brand).controlSize(.small).labelsHidden()
+            }
+        }
+        .disabled(controller.busy || !controller.ready || controller.pendingApproval)
     }
 }

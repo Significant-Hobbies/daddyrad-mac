@@ -3,7 +3,7 @@ import SaaSMakerUI
 import AppKit
 
 enum AppColors {
-    static let canvas = adaptive(dark: NSColor(white: 0.08, alpha: 1), light: NSColor(white: 0.98, alpha: 1))
+    static let canvas = adaptive(dark: NSColor(srgbRed: 0.106, green: 0.106, blue: 0.098, alpha: 1), light: NSColor(white: 0.98, alpha: 1))
     static let panel = adaptive(dark: NSColor(white: 0.12, alpha: 1), light: .white)
     static let ink = adaptive(dark: NSColor(white: 0.94, alpha: 1), light: NSColor(white: 0.08, alpha: 1))
     static let secondary = adaptive(dark: NSColor(white: 0.66, alpha: 1), light: NSColor(white: 0.34, alpha: 1))
@@ -47,7 +47,7 @@ enum DaddyTheme {
         palette.warning = DaddyPalette.amber
         palette.destructive = DaddyPalette.coral
         palette.radius = 10
-        palette.displayFont = "Figtree"
+        palette.displayFont = "Georgia"
         palette.displayLowercase = false
         palette.uiLowercase = false
         palette.displayWeight = 600
@@ -76,4 +76,31 @@ extension View {
 
     /// Keep the caller's spacing and its single scroll surface.
     func storagePanel() -> some View { modifier(Panel()) }
+}
+
+/// Shared by the host window and the embedded storage workspace.
+public enum Ember {
+    public static let canvas = rgb(0x141414)
+    public static let sidebar = rgb(0x1c1c1c)
+    public static let panel = rgb(0x242424)
+    public static let accent = rgb(0xffba76)
+    public static let palette: SMPalette = {
+        var p = SMPalette.ink.dark.brand(accent, foreground: canvas)
+        p.background = canvas
+        p.card = panel
+        p.surface = panel
+        p.foreground = rgb(0xf5f5f5)
+        p.mutedForeground = rgb(0xbbbbbb)
+        p.border = rgb(0x393939)
+        p.hairline = p.border
+        return p
+    }()
+    static let tiles: [[Color]] = [
+        [rgb(0x167869), rgb(0x103c39)], [rgb(0xb05c30), rgb(0x65341e)],
+        [rgb(0x356e99), rgb(0x1d394e)], [rgb(0x9c4740), rgb(0x542d25)],
+        [rgb(0x58674a), rgb(0x303e2c)]
+    ]
+    private static func rgb(_ value: Int) -> Color {
+        Color(red: Double(value >> 16) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
+    }
 }
