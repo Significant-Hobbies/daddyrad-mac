@@ -231,16 +231,20 @@ extension CleanupSummary.Category {
                             categories: summary.categories, cached: cached, scanning: summary.scanning,
                             interrupted: model.culpritInventoryCancelled,
                             disabled: !model.canEditCleanupReview || smart.maintaining || smart.reviewing,
-                            eligible: ready, review: show) {
+                            eligible: ready, amounts: smart.rows.reduce(into: [:]) {
+                                $0[$1.action(unchecked: smart.unchecked), default: 0] += $1.bytes
+                            }, inspectAction: inspectAction, review: show) {
                 if bytes > 0 && !summary.scanning {
                     HStack {
-                        Button("Clean now · " + space(bytes), role: .destructive) {
+                        Button("Clean now", role: .destructive) {
                             smart.cleanNow(selection, snapshot: snapshot)
                         }.buttonStyle(SMMacButtonStyle(.secondary))
                             .disabled(!model.canEditCleanupReview || smart.maintaining || smart.reviewing)
-                        Text("Permanently deletes verified idle caches and builds.").font(.caption)
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Button("Inspect selection") { inspectAction(.clean) }.buttonStyle(.link)
+                            .disabled(!model.canEditCleanupReview || smart.maintaining || smart.reviewing)
                     }
+                    Text("Permanently deletes verified idle caches and builds.").font(.caption)
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -361,6 +365,16 @@ extension CleanupSummary.Category {
                 }
             }
         }
+    }
+
+    private func inspectAction(_ action: CleanupAction) {
+        guard !smart.maintaining, !smart.reviewing else { return }
+        let rows = smart.rows.filter { $0.action(unchecked: smart.unchecked) == action }
+        guard !rows.isEmpty else { return }
+        model.holdCleanupReview()
+        smart.reviewing = true
+        review = Review(title: action == .clean ? "Selected for Clean now" : action.rawValue,
+                        rows: rows, plan: smart.rowPlanID, combined: false)
     }
 
     private func show(_ category: CleanupSummary.Category?) {
@@ -498,7 +512,22 @@ private struct CleanupSheet: View {
                 TextField("Filter by name, path or reason", text: $query)
                 if review.rows.contains(where: { $0.item != nil || (media && $0.trashable) }) {
                     HStack {
-                        Button(query.isEmpty ? "Select eligible" : "Select matching") { selection.formUnion(filtered.filter { $0.item != nil || (media && $0.trashable) }.map(\.id)) }
+                        if !review.combined && Set(review.rows.map(\.group)).count > 1 {
+                            Menu("Select group") {
+                                ForEach(CleanupGroup.allCases, id: \.self) { group in
+                                    let candidates = filtered.filter { $0.group == group && $0.item != nil }
+                                    if !candidates.isEmpty {
+                                        Button(group.title + " · " + space(candidates.reduce(0) { $0 + $1.bytes })) {
+                                            selection.formUnion(candidates.map(\.id))
+                                        }
+                                    }
+                                }
+                            }.fixedSize()
+                        } else {
+                            Button(query.isEmpty ? "Select eligible" : "Select matching") {
+                                selection.formUnion(filtered.filter { $0.item != nil || (media && $0.trashable) }.map(\.id))
+                            }
+                        }
                         Button("Clear") { selection.removeAll() }
                         Spacer()
                         Text("\(selection.count) selected · \(space(selected.reduce(0) { $0 + $1.bytes }))")

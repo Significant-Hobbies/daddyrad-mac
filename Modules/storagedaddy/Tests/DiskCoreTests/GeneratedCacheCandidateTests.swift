@@ -191,6 +191,36 @@ final class GeneratedCacheCandidateTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: profileData.path))
     }
 
+    func testSwiftModuleCacheRequiresRecognizedIdleContentsAndRechecksChanges() async throws {
+        let fixture = try Fixture()
+        defer { fixture.dispose() }
+        let project = fixture.scratch.appendingPathComponent("Demo")
+        let source = try fixture.write("Package.swift", under: project)
+        _ = try fixture.write(".build/build.db", under: project)
+        let cache = project.appendingPathComponent(".build/arm64-apple-macosx/debug/ModuleCache")
+        let module = try fixture.write("ABC123/AppKit-AB123.pcm", under: cache)
+        let fresh = try await fixture.review()
+        XCTAssertTrue(fresh.isEmpty)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: module.path)
+        let candidates = try await fixture.review()
+        let candidate = try XCTUnwrap(candidates.first)
+        XCTAssertEqual(candidate.url.path, cache.path)
+        let blocked = try await GeneratedCacheCandidate.discover(home: fixture.home, temporary: fixture.scratch,
+            chromeStore: nil, excludedFolders: [module.path])
+        XCTAssertTrue(blocked.isEmpty)
+        let personal = try fixture.write("ABC123/notes.txt", under: cache)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: personal.path)
+        let mixed = try await fixture.review()
+        XCTAssertTrue(mixed.isEmpty)
+        do { try await candidate.clean(excludedFolders: []); XCTFail("Changed cache was removed") } catch {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: personal.path))
+        try FileManager.default.moveItem(at: personal, to: project.appendingPathComponent("notes.txt"))
+        let approved = try await fixture.review()
+        try await XCTUnwrap(approved.first).clean(excludedFolders: [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+    }
+
     private struct Fixture {
         let root: URL
         var scratch: URL { root.appendingPathComponent("tmp") }

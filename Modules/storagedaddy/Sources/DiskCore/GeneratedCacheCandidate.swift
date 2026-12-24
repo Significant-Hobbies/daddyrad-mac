@@ -10,6 +10,7 @@ public struct GeneratedCacheCandidate: Sendable {
         case chrome(store: URL)
         case xcode(derivedData: URL, workspace: URL)
         case metro(project: URL)
+        case swiftModules(project: URL)
         case packages(store: URL, workspace: URL?)
     }
 
@@ -88,6 +89,14 @@ public struct GeneratedCacheCandidate: Sendable {
             derivedData(child.appendingPathComponent("build"))
             packages(child)
             packages(child.appendingPathComponent(".build"))
+            if swiftPackage(child) {
+                for relative in swiftModulePaths {
+                    let cache = child.appendingPathComponent(relative)
+                    if !policy.blocksCleanup(cache), physicalDirectory(cache, owned: true) {
+                        locations[cache] = .swiftModules(project: child)
+                    }
+                }
+            }
             // Release jobs put DerivedData beside exports, archives and signing
             // metadata. Only inventory recognized caches below the dd directory.
             let releases = child.appendingPathComponent("build")
@@ -126,6 +135,7 @@ public struct GeneratedCacheCandidate: Sendable {
                 case .packages(let store, let workspace):
                     let owner = workspace?.deletingPathExtension() ?? (store.lastPathComponent == ".build" ? store.deletingLastPathComponent() : store)
                     title = owner.lastPathComponent + " · Downloaded Swift packages"
+                case .swiftModules(let project): title = project.lastPathComponent + " · Swift module cache"
                 case .metro(let project): title = project.lastPathComponent + " · Metro transform cache"
                 }
                 ready.append(Self(url: url, title: title, kind: kind, scan: scan, originalExclusions: excludedFolders))
@@ -203,10 +213,26 @@ public struct GeneratedCacheCandidate: Sendable {
             guard url.path == store.appendingPathComponent("checkouts").path, untrackedIfInCheckout(url),
                   SwiftPackageCopies.verified(url, store: store, policy: policy)
             else { throw CleanupPreflightError.changedRecord(path: url.path) }
+        case .swiftModules(let project):
+            guard swiftPackage(project), swiftModulePaths.contains(where: { project.appendingPathComponent($0).path == url.path }),
+                  untrackedIfInCheckout(url) else { throw CleanupPreflightError.changedRecord(path: url.path) }
         case .metro(let owner):
             guard url.path == owner.appendingPathComponent(".metro-cache").path,
                   CleanupGuidance.isRegenerableFolder(path: url.path), untrackedIfInCheckout(url)
             else { throw CleanupPreflightError.changedRecord(path: url.path) }
+        }
+    }
+
+    private static let swiftModulePaths = ["arm64", "x86_64"].flatMap { arch in
+        ["debug", "release"].map { ".build/\(arch)-apple-macosx/\($0)/ModuleCache" }
+    }
+
+    private static func swiftPackage(_ project: URL) -> Bool {
+        guard physicalDirectory(project, owned: true), physicalDirectory(project.appendingPathComponent(".build"), owned: true) else { return false }
+        return ["Package.swift", ".build/build.db"].allSatisfy { name in
+            var info = stat()
+            return lstat(project.appendingPathComponent(name).path, &info) == 0 &&
+                info.st_mode & S_IFMT == S_IFREG && info.st_uid == getuid()
         }
     }
 
@@ -221,6 +247,16 @@ public struct GeneratedCacheCandidate: Sendable {
                     guard node.isDirectory, let parent = node.parent, scan.nodes[parent].parent == 0 else { return false }
                 }
             } else if CleanupGuidance.isGitCheckoutMarker(node.name) { return false }
+            if case .swiftModules = kind {
+                guard !node.isSymlink, let parent = node.parent else { return false }
+                if node.isDirectory {
+                    guard parent == 0, node.name.wholeMatch(of: /[A-Z0-9]+/) != nil else { return false }
+                } else {
+                    guard node.modified < Date().addingTimeInterval(-3600),
+                          node.name.wholeMatch(of: /[A-Za-z0-9_]+-[A-Z0-9]+\.(pcm|swiftmodule)/) != nil ||
+                          ["modules.timestamp", "Session.modulevalidation"].contains(node.name) else { return false }
+                }
+            }
             if case .xcode = kind, node.parent == 0 {
                 let allowed: Bool
                 switch url.lastPathComponent {
@@ -333,7 +369,7 @@ public struct GeneratedCacheCandidate: Sendable {
         case .packages(let store, let workspace):
             if let workspace { return [store.deletingLastPathComponent(), workspace.deletingLastPathComponent()] }
             return [store.lastPathComponent == ".build" ? store.deletingLastPathComponent() : store]
-        case .metro(let owner): return [owner]
+        case .metro(let owner), .swiftModules(let owner): return [owner]
         }
     }
 

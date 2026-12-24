@@ -87,7 +87,20 @@ enum CleanupGroup: String, CaseIterable, Codable {
     }
 }
 
+enum CleanupAction: String, CaseIterable {
+    case clean = "Clean now"
+    case review = "Requires review"
+    case deselected = "Deselected"
+    case protected = "Protected"
+}
+
 struct CleanupRow: Identifiable {
+    func action(unchecked: Set<String>) -> CleanupAction {
+        if quickClean { return unchecked.contains(id) ? .deselected : .clean }
+        if item != nil || trashable || file?.vm != nil || file?.knownKind == .uv { return .review }
+        return .protected
+    }
+
     let group: CleanupGroup
     let title: String
     let id: String
@@ -146,11 +159,25 @@ struct CleanupRow: Identifiable {
                     verifiedCache: scope.generated != nil))
             }
             let covered = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
+            // Attribute held children before their workspace. An actionable child
+            // must never hide the rest of a protected checkout.
+            var listed = Set(rows.map(\.id))
+            let outputs = Set(plan.checkedWorktrees.values.compactMap { $0.output?.url.path })
+            for held in plan.withheld where !outputs.contains(held.item.path) && held.item.device == device && held.item.allocatedBytes > 0 &&
+                !covered.blocksCleanup(URL(fileURLWithPath: held.item.path)) && listed.insert(held.item.path).inserted {
+                let url = URL(fileURLWithPath: held.item.path)
+                let cache = plan.scopes[held.item.id.scope].cache
+                rows.append(Self(group: cache != nil ? .packages : url.lastPathComponent == "node_modules" ? .dependencies : .builds,
+                    title: cache?.displayName ?? url.lastPathComponent, id: held.item.path, bytes: held.item.allocatedBytes, reason: held.reason))
+            }
+            let measured = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
             for tree in plan.idleWorktrees where tree.allocatedBytes > 0 && FleetManagedCheckout.manages(tree.url) &&
-                !covered.blocksCleanup(tree.url) {
+                !measured.contains(tree.id) {
                 let report = plan.checkedWorktrees[tree.id]
-                var remaining = tree.allocatedBytes
-                if let build = report?.output, let root = build.scan.nodes.first, root.allocatedBytes <= remaining {
+                let nested = rows.lazy.filter { $0.id.hasPrefix(tree.id + "/") }.reduce(Int64.zero) { $0 + $1.bytes }
+                var remaining = max(0, tree.allocatedBytes - nested)
+                if let build = report?.output, !measured.blocksCleanup(build.url),
+                   let root = build.scan.nodes.first, root.allocatedBytes <= remaining {
                     remaining -= root.allocatedBytes
                     if !plan.removedLocations.contains(build.url.path) {
                         let entry = LargeStorageEntry(url: build.url, title: tree.url.lastPathComponent + " / dist",
@@ -160,17 +187,11 @@ struct CleanupRow: Identifiable {
                                          file: entry, reason: entry.explanation))
                     }
                 }
+                guard remaining > 0 else { continue }
                 let fallback = plan.projectsMeasured ? "No verified removal available" : "Awaiting eligibility checks"
+                let note = nested > 0 ? " · Excludes separately listed folders" : ""
                 rows.append(Self(group: .fleet, title: tree.url.lastPathComponent, id: tree.id,
-                    bytes: remaining, reason: report?.status ?? fallback))
-            }
-            let measured = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)
-            for held in plan.withheld where held.item.device == device && held.item.allocatedBytes > 0 &&
-                !measured.blocksCleanup(URL(fileURLWithPath: held.item.path)) {
-                let url = URL(fileURLWithPath: held.item.path)
-                let cache = plan.scopes[held.item.id.scope].cache
-                rows.append(Self(group: cache != nil ? .packages : url.lastPathComponent == "node_modules" ? .dependencies : .builds,
-                    title: cache?.displayName ?? url.lastPathComponent, id: held.item.path, bytes: held.item.allocatedBytes, reason: held.reason))
+                    bytes: remaining, reason: (report?.status ?? fallback) + note))
             }
         }
         let covered = FolderExclusions(paths: rows.map(\.id), resolveAliases: false)

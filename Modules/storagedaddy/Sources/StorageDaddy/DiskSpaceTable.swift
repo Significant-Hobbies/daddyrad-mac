@@ -92,7 +92,7 @@ struct DiskSpaceTable: View {
     @State private var showingCoverage = false
 
     var body: some View {
-        let attributed = Dictionary(grouping: rows.filter { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }) {
+        let attributed = Dictionary(grouping: rows) {
             disk.category(for: $0)
         }
         ScrollViewReader { reader in
@@ -250,7 +250,7 @@ struct DiskSpaceTable: View {
 
     private func line(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
         let bytes = disk.groups[kind, default: 0]
-        let amount = matches.filter { $0.quickClean && !unchecked.contains($0.id) }.reduce(Int64.zero) { $0 + $1.bytes }
+        let amount = matches.filter { $0.action(unchecked: unchecked) == .clean }.reduce(Int64.zero) { $0 + $1.bytes }
         let fraction = Double(bytes) / Double(max(1, kind.parent == kind ? disk.total - disk.free : disk.groups[kind.parent, default: 0]))
         return HStack(spacing: 8) {
             Button { if kind == .unknown { rowAccess = true } else { toggle(kind) } } label: {
@@ -276,7 +276,7 @@ struct DiskSpaceTable: View {
                 Text("—").foregroundStyle(.tertiary).frame(width: compact ? 68 : 118, alignment: .trailing)
             } else {
                 reviewButton(kind, matches) {
-                    Text(amount > 0 ? space(amount) : "Review")
+                    Text(amount > 0 ? space(amount) : matches.allSatisfy { $0.action(unchecked: unchecked) == .protected } ? "Kept" : "Review")
                         .foregroundStyle(amount > 0 ? Color.mint : Color.secondary).monospacedDigit()
                         .frame(width: compact ? 68 : 118, alignment: .trailing).contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Review " + kind.rawValue)
@@ -286,8 +286,23 @@ struct DiskSpaceTable: View {
 
     @ViewBuilder private func detail(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
         let locations = disk.locations[kind] ?? []
+        let groups = Dictionary(grouping: matches) { $0.action(unchecked: unchecked) }
+        let unlisted = disk.groups[kind, default: 0] - matches.reduce(Int64.zero) { $0 + $1.bytes }
         VStack(alignment: .leading, spacing: 9) {
             Text(kind.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(CleanupAction.allCases, id: \.self) { action in
+                if let subset = groups[action] {
+                    reviewButton(kind, subset) {
+                        Text(action.rawValue + " · " + space(subset.reduce(Int64.zero) { $0 + $1.bytes }))
+                    }.buttonStyle(.link)
+                }
+            }
+            if unlisted > 0 {
+                Text(space(unlisted) + " outside the cleanup list").foregroundStyle(.secondary)
+            } else if unlisted < 0 {
+                Text("Cleanup estimates exceed this measurement. Refresh to check for changes or shared files.")
+                    .foregroundStyle(.secondary)
+            }
             if kind == .system, let adjustment = disk.poolAdjustment, adjustment > 0 {
                 coverageLine("APFS pool adjustment", space(adjustment))
             }

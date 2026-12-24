@@ -1,6 +1,6 @@
 import Combine
 import Foundation
-import DiskCore
+@testable import DiskCore
 import Testing
 @testable import StorageDaddy
 
@@ -139,6 +139,19 @@ struct SmartCleanupTests {
         #expect(throws: (any Error).self) { try CleanupSafety.validate(url: media.url, expected: file.node, root: file.root) }
     }
 
+    @Test func protectedWorkspaceRetainsOnlyUnlistedBytes() throws {
+        let tree = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Fleet/Agent Workspaces.noindex/retired/demo")
+        let child = DeveloperCleanupReview.Item(id: .init(scope: 0, node: 1), path: tree.path + "/node_modules",
+            allocatedBytes: 70, keptReason: nil, canDeletePermanently: true, device: 1, inode: 2)
+        let plan = DeveloperCleanupReview(scopes: [.init(url: tree)], items: [child],
+            managedInventory: [.init(url: tree, allocatedBytes: 100, device: 1, inode: 1)], startupDevice: 1)
+        let rows = CleanupRow.ranked(plan: plan, outcome: nil, entries: [])
+        #expect(rows.map(\.bytes) == [70, 30])
+        #expect(rows.map { $0.action(unchecked: []) } == [.review, .protected])
+        #expect(rows.last?.id == tree.path)
+    }
+
     @Test func summaryOmitsPathsAndDoesNotRepeatCoveredFiles() throws {
         let root = URL(fileURLWithPath: "/Users/test/private/project/node_modules")
         let item = DeveloperCleanupReview.Item(id: .init(scope: 0, node: 1), path: root.path,
@@ -172,6 +185,10 @@ struct SmartCleanupTests {
         var verified = rows[3]
         verified.verifiedWorktree = true
         #expect(verified.inBatch)
+        #expect(verified.action(unchecked: []) == .review)
+        #expect(rows[0].action(unchecked: []) == .clean)
+        #expect(rows[0].action(unchecked: ["/go"]) == .deselected)
+        #expect(rows[2].action(unchecked: []) == .review)
         #expect(!verified.quickClean)
         #expect(rows.filter(\.quickClean).map(\.id) == ["/go"])
         let batch = rows.filter(\.inBatch)

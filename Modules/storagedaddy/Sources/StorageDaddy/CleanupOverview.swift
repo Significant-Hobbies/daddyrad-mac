@@ -12,6 +12,8 @@ struct CleanupOverview<Actions: View>: View {
     let interrupted: Bool
     let disabled: Bool
     let eligible: Int64
+    let amounts: [CleanupAction: Int64]
+    let inspectAction: (CleanupAction) -> Void
     let review: (Category?) -> Void
     @ViewBuilder let actions: () -> Actions
     @State private var hovered: String?
@@ -65,9 +67,9 @@ struct CleanupOverview<Actions: View>: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(cached ? "Eligible at last scan" : "Eligible for review").foregroundStyle(.secondary)
+            Text(cached ? "Eligible at last scan" : "Selected for Clean now").foregroundStyle(.secondary)
             HStack {
-                Text(space(cached ? categories.reduce(0) { $0 + $1.readyBytes } : eligible)).font(.system(size: 32, weight: .semibold))
+                Text(space(cached ? categories.reduce(0) { $0 + $1.readyBytes } : amounts[.clean, default: 0])).font(.system(size: 32, weight: .semibold))
                     .tracking(-1).lineLimit(1).minimumScaleFactor(0.65)
                 Spacer()
                 if cached {
@@ -77,6 +79,25 @@ struct CleanupOverview<Actions: View>: View {
                 }
             }
             actions()
+            if !cached {
+                ForEach(CleanupAction.allCases, id: \.self) { action in
+                    if action != .clean, let bytes = amounts[action], bytes > 0 {
+                        Button { inspectAction(action) } label: {
+                            HStack {
+                                Circle().fill(action == .clean ? Color.mint : action == .review ? Ember.accent : Color.secondary)
+                                    .frame(width: 7, height: 7)
+                                Text(action.rawValue)
+                                Spacer()
+                                Text(space(bytes)).monospacedDigit()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }.frame(minHeight: 28).contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(disabled)
+                        .accessibilityLabel("Inspect " + action.rawValue + ", " + space(bytes))
+                    }
+                }
+                Text("Review includes items that only move to Trash. Protected files stay in place.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

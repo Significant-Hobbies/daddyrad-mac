@@ -41,6 +41,18 @@ import Testing
         print("Sized Fleet", plan.managedInventory.filter { $0.allocatedBytes > 0 }.count,
               "retired outputs", plan.checkedWorktrees.values.compactMap(\.output).count,
               "output bytes", plan.checkedWorktrees.values.compactMap(\.output).reduce(Int64(0)) { $0 + ($1.scan.nodes.first?.allocatedBytes ?? 0) })
+        let rows = CleanupRow.ranked(plan: plan, outcome: nil, entries: [])
+        for action in CleanupAction.allCases {
+            let matches = rows.filter { $0.action(unchecked: model.uncheckedCleanupPaths) == action }
+            print("Developer inventory", action.rawValue, matches.count, matches.reduce(Int64.zero) { $0 + $1.bytes })
+        }
+        let retired = rows.filter { $0.group == .dependencies && $0.id.contains("/Agent Workspaces.noindex/retired/") }
+        for action in CleanupAction.allCases {
+            let subset = retired.filter { $0.action(unchecked: model.uncheckedCleanupPaths) == action }
+            print("Retired dependencies", action.rawValue, subset.count, subset.reduce(Int64.zero) { $0 + $1.bytes })
+        }
+        let modulesFound = rows.filter { $0.id.hasSuffix("/ModuleCache") && $0.quickClean }
+        print("Swift module caches", modulesFound.count, modulesFound.reduce(Int64.zero) { $0 + $1.bytes })
         #expect(model.developerCleanupOutcome == nil)
     }
 }

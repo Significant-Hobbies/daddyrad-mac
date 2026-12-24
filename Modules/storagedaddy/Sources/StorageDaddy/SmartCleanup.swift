@@ -29,7 +29,7 @@ struct CleanupSummary: Codable, Sendable {
     static func grouped(_ rows: [CleanupRow]) -> [Category] {
         Dictionary(grouping: rows, by: \.group).map { key, group in
             let ready = group.filter(\.inBatch).reduce(Int64(0)) { $0 + $1.bytes }
-            let review = group.contains { $0.item != nil || $0.trashable || $0.file?.vm != nil || $0.file?.knownKind == .uv }
+            let review = group.contains { $0.action(unchecked: []) == .review }
             return Category(id: key.rawValue, title: key.title, bytes: group.reduce(0) { $0 + $1.bytes },
                             count: group.count, readyBytes: ready, status: ready > 0 ? "ready" : review ? "review" : "protected")
         }.sorted { $0.bytes > $1.bytes }
@@ -131,7 +131,7 @@ struct CleanupSummary: Codable, Sendable {
     }
 
     var unchecked: Set<String> { model.uncheckedCleanupPaths }
-    var quickSelection: [CleanupRow] { rows.filter { $0.quickClean && !unchecked.contains($0.id) } }
+    var quickSelection: [CleanupRow] { rows.filter { $0.action(unchecked: unchecked) == .clean } }
 
     func rememberChoices(_ rows: [CleanupRow], selected: Set<String>) {
         let paths = Set(rows.filter(\.quickClean).map(\.id))
