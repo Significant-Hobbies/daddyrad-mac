@@ -80,25 +80,25 @@ extension View {
 
 /// Shared by the host window and the embedded storage workspace.
 public enum Ember {
-    public static let canvas = rgb(0x16151e)
-    public static let sidebar = rgb(0x1e1c28)
-    public static let panel = rgb(0x262333)
+    public static let canvas = rgb(0x141414)
+    public static let sidebar = rgb(0x1c1c1c)
+    public static let panel = rgb(0x242424)
     public static let accent = rgb(0xffba76)
     public static let palette: SMPalette = {
         var p = SMPalette.ink.dark.brand(accent, foreground: canvas)
         p.background = canvas
         p.card = panel
         p.surface = panel
-        p.foreground = rgb(0xf1f6ff)
-        p.mutedForeground = rgb(0xbab5cc)
-        p.border = rgb(0x3b3749)
+        p.foreground = rgb(0xf5f5f5)
+        p.mutedForeground = rgb(0xbbbbbb)
+        p.border = rgb(0x393939)
         p.hairline = p.border
         return p
     }()
     static let tiles: [[Color]] = [
-        [rgb(0xc25867), rgb(0x482060)], [rgb(0x9d4d23), rgb(0xba532e)],
-        [rgb(0x8350b6), rgb(0x3e3568)], [rgb(0x2e778a), rgb(0x234357)],
-        [rgb(0x705186), rgb(0x453059)]
+        [rgb(0x167869), rgb(0x103c39)], [rgb(0xb05c30), rgb(0x65341e)],
+        [rgb(0x356e99), rgb(0x1d394e)], [rgb(0x9c4740), rgb(0x542d25)],
+        [rgb(0x58674a), rgb(0x303e2c)]
     ]
     private static func rgb(_ value: Int) -> Color {
         Color(red: Double(value >> 16) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)

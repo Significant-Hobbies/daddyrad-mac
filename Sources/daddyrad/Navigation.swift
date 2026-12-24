@@ -24,7 +24,7 @@ enum Workspace: String, CaseIterable, Identifiable {
         case .performance: Color(red: 0.96, green: 0.56, blue: 0.48)
         case .network: Color(red: 0.36, green: 0.78, blue: 0.83)
         case .agents: Color(red: 0.42, green: 0.79, blue: 0.62)
-        case .browser: Color(red: 0.74, green: 0.66, blue: 0.98)
+        case .browser: Color(red: 0.48, green: 0.72, blue: 0.94)
         }
     }
 

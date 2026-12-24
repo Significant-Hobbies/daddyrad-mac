@@ -8,10 +8,10 @@ extension SpaceKind {
         case .apps: .blue
         case .caches, .builds: .mint
         case .tools: .orange
-        case .projects, .source: .indigo
+        case .projects, .source: .teal
         case .personal: .pink
         case .dependencies: .teal
-        case .workspaces, .ai: .purple
+        case .workspaces, .ai: .green
         case .history: .yellow
         case .support: .cyan
         case .trash: .red

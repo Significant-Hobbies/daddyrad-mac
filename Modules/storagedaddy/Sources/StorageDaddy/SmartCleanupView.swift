@@ -11,9 +11,9 @@ extension CleanupSummary.Category {
         case .packages: .mint
         case .builds: .orange
         case .dependencies: .cyan
-        case .fleet: .indigo
+        case .fleet: .teal
         case .images: .pink
-        case .evidence: .purple
+        case .evidence: .green
         default: .blue
         }
     }
