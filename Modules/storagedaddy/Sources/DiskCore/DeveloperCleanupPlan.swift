@@ -246,7 +246,7 @@ public struct DeveloperCleanupPlan: Sendable {
               !CleanupGuidance.isInstalledRuntime(path: url.path) else {
             throw DiskAnalysisError.unsafePath(path: url.path, reason: "Reserved workspace or installed runtime")
         }
-        if ["node_modules", ".next", ".metro-cache", ".build", ".turbo", "build", "dist", ".cache", "target"].contains(url.lastPathComponent) {
+        if ["node_modules", ".next", ".metro-cache", ".build", ".turbo", "build", "dist", ".cache", "target", "DerivedData"].contains(url.lastPathComponent) {
             try checkDependencyOwner(url, openFiles: nil)
         }
     }

@@ -50,14 +50,20 @@ struct CleanupFolders {
         }
         // Moving a primary checkout can strand external linked worktrees.
         // A .git file also marks a linked checkout or submodule.
-        for record in scan.nodes where record.name.lowercased() == ".git" {
-            guard record.isDirectory, !record.isSymlink,
-                  !record.children.contains(where: { scan.nodes[$0].name.lowercased() == "worktrees" }) else {
+        for record in scan.nodes {
+            let name = record.name.lowercased()
+            if name == "worktrees" || (name == ".git" && (!record.isDirectory || record.isSymlink)) {
                 throw DiskAnalysisError.unsafePath(path: path, reason: "Review linked checkouts in Workspaces")
             }
-        }
-        guard !scan.nodes.contains(where: { ["agent workspaces.noindex", ".fleet", "task-evidence"].contains($0.name.lowercased()) }) else {
-            throw DiskAnalysisError.unsafePath(path: path, reason: "Review managed workspaces and AI files separately")
+            if ["agent workspaces.noindex", ".fleet", "task-evidence"].contains(name) {
+                throw DiskAnalysisError.unsafePath(path: path, reason: "Review managed workspaces and AI files separately")
+            }
+            guard record.isDirectory else { continue }
+            if ["node-runtime", "node-tools", ".nvm", ".volta"].contains(name) ||
+                (name == "node_modules" && record.parent.map { scan.nodes[$0].name.lowercased() == "lib" } == true) ||
+                [".app", ".framework", ".xpc"].contains(where: name.hasSuffix) {
+                throw DiskAnalysisError.unsafePath(path: path, reason: "Contains an installed app or runtime")
+            }
         }
         node.name = url.lastPathComponent
         try CleanupSafety.validate(url: url, expected: node, root: parent)
