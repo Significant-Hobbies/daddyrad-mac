@@ -1059,8 +1059,8 @@ struct FileTypeStats: Sendable {
         try FileManager.default.trashItem(at: url, resultingItemURL: &destination)
         return destination as URL?
     }) async throws {
-        if entry.releaseFolder != nil, !(await Self.waitForCleanupConfirmation()) { throw CocoaError(.userCancelled) }
-        guard isFindingStorageCulprits, workspace == .cleanup, let file = entry.ordinaryFile ?? entry.releaseFolder,
+        if (entry.releaseFolder != nil || entry.manualFolder != nil), !(await Self.waitForCleanupConfirmation()) { throw CocoaError(.userCancelled) }
+        guard isFindingStorageCulprits, workspace == .cleanup, let file = entry.manualTarget ?? entry.ordinaryFile ?? entry.releaseFolder,
               storageOperationBlockReason(scheduled: false, allowingDiscovery: true) == nil else {
             throw CocoaError(.userCancelled)
         }
@@ -1070,7 +1070,10 @@ struct FileTypeStats: Sendable {
         progress = "Checking " + entry.title
         let exclusions = currentExcludedFolders
         let check = Task.detached(priority: .userInitiated) {
-            if let build = entry.retiredBuild {
+            if let scan = entry.manualFolder {
+                guard scan.url(for: 1).path == entry.id else { throw CocoaError(.userCancelled) }
+                try await CleanupPreflight.validate(ids: [1], in: scan, excludedFolders: exclusions)
+            } else if let build = entry.retiredBuild {
                 guard entry.url.path == build.url.path, file.root.path == build.tree.id else { throw GitWorktreeError.changed }
                 try await build.revalidate(exclusions: exclusions)
             } else if entry.releaseFolder != nil {

@@ -78,6 +78,8 @@ struct DiskSpaceTable: View {
     let rows: [CleanupRow]
     let unchecked: Set<String>
     let map: Bool
+    @Binding var folders: CleanupFolders
+    @State private var focusedPath: String?
     let explore: (String) -> Void
     let review: (String, [CleanupRow]) -> Void
     @State var expanded: Set<SpaceKind> = [.projects]
@@ -217,6 +219,26 @@ struct DiskSpaceTable: View {
         }
     }
 
+    private func eligible(_ path: String, _ kind: SpaceKind) -> Bool {
+        guard CleanupFolders.eligible(path, kind: kind) else { return false }
+        let location = DiskBreakdown.displayPath(path)
+        return !((survey.exclusions ?? []) + survey.avoided).contains {
+            let skip = DiskBreakdown.displayPath($0)
+            return skip == "/" || location == skip || location.hasPrefix(skip + "/") || skip.hasPrefix(location + "/")
+        }
+    }
+
+    @ViewBuilder private func categoryMenu(_ kind: SpaceKind) -> some View {
+        let paths = Set(disk.locations.filter { $0.key == kind || $0.key.parent == kind }.flatMap { key, locations in
+            locations.map(\.path).filter { eligible($0, key) }
+        })
+        if !paths.isEmpty {
+            Button(paths.isSubset(of: folders.paths) ? "Remove from Cleanup (\(paths.count))" : "Add to Cleanup (\(paths.count))") {
+                folders.toggle(paths)
+            }
+        }
+    }
+
     private func line(_ kind: SpaceKind, _ matches: [CleanupRow]) -> some View {
         let bytes = disk.groups[kind, default: 0]
         let amount = matches.filter { $0.quickClean && !unchecked.contains($0.id) }.reduce(Int64.zero) { $0 + $1.bytes }
@@ -237,6 +259,7 @@ struct DiskSpaceTable: View {
                     Text(space(bytes)).monospacedDigit().frame(width: compact ? 72 : 96, alignment: .trailing)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).help(kind.explanation)
+                .contextMenu { categoryMenu(kind) }
                 .popover(isPresented: kind == .unknown ? $rowAccess : .constant(false)) {
                     DiskAccessDetails(disk: disk, survey: survey)
                 }
@@ -269,19 +292,31 @@ struct DiskSpaceTable: View {
             }
             let visible = query.isEmpty || filtering != kind ? locations : locations.filter { $0.path.localizedCaseInsensitiveContains(query) }
             ForEach(visible.prefix(limit), id: \.path) { location in
+                let path = location.path
+                let added = folders.paths.contains(path)
+                let canAdd = added || eligible(path, kind)
+                let action = added ? "Remove from Cleanup" : "Add to Cleanup"
                 HStack {
-                    Button { explore(location.path) } label: {
+                    Button { focusedPath = focusedPath == path ? nil : path } label: {
                         HStack {
                             Image(systemName: "folder").foregroundStyle(kind.color)
-                            Text(DiskBreakdown.displayPath(location.path)).lineLimit(1).truncationMode(.middle)
+                            Text(DiskBreakdown.displayPath(path)).lineLimit(focusedPath == path ? nil : 1).truncationMode(.middle)
                             Spacer()
                             Text(space(location.bytes)).monospacedDigit()
-                            Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("Open in Disk Explorer · " + location.path)
-                    Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: location.path)]) } label: {
-                        Image(systemName: "magnifyingglass")
-                    }.buttonStyle(.borderless).help("Reveal in Finder")
+                    }.buttonStyle(.plain).help(DiskBreakdown.displayPath(path))
+                    Button(action, systemImage: added ? "checkmark.circle.fill" : "plus.circle") {
+                        folders.toggle([path])
+                    }.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(!canAdd)
+                     .help(canAdd ? action : "Protected or managed location")
+                }
+                .padding(4).background(focusedPath == path ? kind.color.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button(action) { folders.toggle([path]) }.disabled(!canAdd)
+                    Divider()
+                    Button("Open in Disk Explorer") { explore(path) }
+                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                 }
             }
             if visible.count > limit { Button("Show more locations") { limit += 30 }.buttonStyle(.link) }
@@ -332,6 +367,7 @@ struct DiskSpaceTable: View {
                     .popover(isPresented: kind == .unknown ? $mapAccess : .constant(false)) {
                         DiskAccessDetails(disk: disk, survey: survey)
                     }
+                    .contextMenu { categoryMenu(kind) }
                     .position(x: rect.midX, y: rect.midY).help(kind.rawValue)
             }
         }

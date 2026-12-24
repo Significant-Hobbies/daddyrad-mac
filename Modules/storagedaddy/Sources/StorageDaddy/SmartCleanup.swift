@@ -55,6 +55,7 @@ struct CleanupSummary: Codable, Sendable {
     @Published private(set) var previous: [CleanupSummary.Category] = []
     @Published var notice: String?
     @Published var reviewing = false
+    @Published var folders = CleanupFolders()
     @Published private(set) var maintaining = false
     private var observers = Set<AnyCancellable>()
     private var started = false

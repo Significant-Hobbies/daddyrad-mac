@@ -15,6 +15,11 @@ struct LargeStorageEntry: Identifiable, Sendable {
     }
 
     var ordinaryFile: ReviewedFile?
+    var manualFolder: ScanResult?
+    var manualTarget: ReviewedFile? {
+        guard let scan = manualFolder, scan.nodes.indices.contains(1) else { return nil }
+        return ReviewedFile(root: url.deletingLastPathComponent(), node: scan.nodes[1])
+    }
     var fleetMedia = false
     var retiredBuild: FleetManagedCheckout.RetiredBuild?
     var releaseFolder: ReviewedFile?

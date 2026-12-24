@@ -36,6 +36,8 @@ private extension CleanupSummary.Category {
     private let openFolder: () -> Void
     @State private var tab = "Disk"
     @State private var review: Review?
+    @State private var added = false
+    @State private var confirmedFolder: LargeStorageEntry?
     private let details: () -> Void
     private var summary: CleanupSummary { smart.summary }
     private var ready: Int64 { smart.rows.filter(\.inBatch).reduce(0) { $0 + $1.bytes } }
@@ -76,6 +78,14 @@ private extension CleanupSummary.Category {
                 }
             }
             capacity(compact: compact)
+            if !smart.folders.paths.isEmpty {
+                HStack {
+                    Label("\(smart.folders.paths.count) added to Cleanup", systemImage: "folder.badge.plus")
+                    Spacer()
+                    Button("Review added…") { smart.reviewing = true; added = true }
+                        .disabled(smart.maintaining || smart.reviewing)
+                }
+            }
             if let notice = smart.notice ?? model.developerCleanupError {
                 Text(notice).foregroundStyle(.secondary).lineLimit(2).help(notice)
             }
@@ -110,7 +120,7 @@ private extension CleanupSummary.Category {
                         }.font(.callout).foregroundStyle(.secondary)
                     }
                     if let disk = survey.result {
-                        DiskSpaceTable(disk: disk, survey: survey, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map") { path in
+                        DiskSpaceTable(disk: disk, survey: survey, compact: compact, rows: smart.rows, unchecked: smart.unchecked, map: tab == "Map", folders: $smart.folders) { path in
                             survey.folder = path
                             openFolder()
                         } review: { title, rows in
@@ -165,11 +175,28 @@ private extension CleanupSummary.Category {
                 if !smart.reviewing && !model.measuringCulpritInventory { smart.scan(); survey.load(model.currentExcludedFolders) }
             }
         }
+        .sheet(isPresented: $added, onDismiss: finishAddedReview) {
+            AddedFoldersSheet(smart: smart, model: model, survey: survey) { confirmedFolder = $0 }
+        }
         .sheet(item: $review, onDismiss: { smart.endReview() }) { snapshot in
             CleanupSheet(review: snapshot, model: model, smart: smart, details: details) {
                 model.releaseCleanupReview()
                 show(nil)
             }.id(snapshot.id)
+        }
+    }
+
+    private func finishAddedReview() {
+        guard let file = confirmedFolder else { smart.endReview(); return }
+        confirmedFolder = nil
+        Task {
+            defer { smart.endReview() }
+            do {
+                try await model.trashLargeItem(file)
+                smart.folders.moved(DiskBreakdown.root + file.id)
+                smart.notice = file.title + " moved to Trash"
+                survey.rescan()
+            } catch { smart.notice = "Folder kept · " + error.localizedDescription }
         }
     }
 
