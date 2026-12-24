@@ -200,16 +200,16 @@ struct CleanupSummary: Codable, Sendable {
     }
 
     func scan(force: Bool = false, keepNotice: Bool = false) {
+        let rescan = force || needsExclusionRefresh || Date().timeIntervalSince(lastScan) > 900
         guard !maintaining, !reviewing, model.canStartDeveloperCleanup,
-              force || needsExclusionRefresh || !model.isFindingStorageCulprits
-                || Date().timeIntervalSince(lastScan) > 900 else { return }
+              rescan || !model.isFindingStorageCulprits else { return }
         if !summary.categories.isEmpty && !summary.scanning { previous = summary.categories }
         lastScan = .now
         if !keepNotice { notice = nil }
         model.refreshExcludedFolders()
         guard model.canStartDeveloperCleanup else { return }
         needsExclusionRefresh = false
-        model.openSpaceTarget(nil, home: home, rescan: true, measureReviewFolders: true)
+        model.openSpaceTarget(nil, home: home, rescan: rescan, measureReviewFolders: true)
         summary.scanning = true
         rows = []
         Task { await capacity() }

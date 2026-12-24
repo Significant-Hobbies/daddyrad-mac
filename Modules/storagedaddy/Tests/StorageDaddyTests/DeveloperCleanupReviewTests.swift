@@ -107,7 +107,11 @@ struct DeveloperCleanupReviewTests {
         try Data(script.utf8).write(to: executable)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
 
-        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { _, _, _ in
+        let model = ExplorerModel(developerCleanupPreferences: nil, quickProjectPlanner: { roots, _, _ in
+            if roots.map(\.path) == [checkout.deletingLastPathComponent().path] {
+                try await Task.sleep(for: .milliseconds(100))
+                return DeveloperCleanupReview(scopes: [], items: [])
+            }
             try await Task.sleep(for: .seconds(30))
             return DeveloperCleanupReview(scopes: [], items: [])
         })

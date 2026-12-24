@@ -347,7 +347,7 @@ struct FileTypeStats: Sendable {
         }
         excludedFolders = current
         if let resumeHome, canStartDeveloperCleanup {
-            openSpaceTarget(spaceTarget, home: resumeHome, preservingSelection: true)
+            openSpaceTarget(spaceTarget, home: resumeHome, preservingSelection: true, measureReviewFolders: measuringReviewFolders)
         }
     }
 
@@ -925,6 +925,8 @@ struct FileTypeStats: Sendable {
         return savedCleanupReview.key == cleanupReviewKey
     }
 
+    private var measuringReviewFolders = false
+
     func openSpaceTarget(_ capacity: StartupCapacity?, home: URL = FileManager.default.homeDirectoryForCurrentUser,
                          preservingSelection: Bool = false, retainingUnaffectedPlan: Bool = false,
                          rescan: Bool = false, measureReviewFolders: Bool = false) {
@@ -934,6 +936,7 @@ struct FileTypeStats: Sendable {
         if !preservingSelection { quickReviewSelection = nil; culpritSearchID = UUID() }
         if !isFindingStorageCulprits { permanentBeforeTarget = developerCleanupDeletesPermanently }
         culpritSearchHome = home
+        measuringReviewFolders = measureReviewFolders
         spaceTarget = capacity
         spaceTargetResult = nil
         developerCleanupDeletesPermanently = true
@@ -1048,7 +1051,7 @@ struct FileTypeStats: Sendable {
         busy = false
         guard let home = culpritSearchHome else { return }
         if resumeDiscovery, workspace == .cleanup, canStartDeveloperCleanup, !culpritInventoryCancelled {
-            openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
+            openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true, measureReviewFolders: measuringReviewFolders)
         }
     }
 
@@ -1177,7 +1180,7 @@ struct FileTypeStats: Sendable {
             busy = false
             largeItemCheck = nil
             if resumeDiscovery, !cancelled, !Task.isCancelled, workspace == .cleanup, let home = culpritSearchHome {
-                openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true)
+                openSpaceTarget(spaceTarget, home: home, preservingSelection: true, retainingUnaffectedPlan: true, measureReviewFolders: measuringReviewFolders)
             }
         }
         do {
@@ -1441,7 +1444,16 @@ struct FileTypeStats: Sendable {
                 async let managedStores = SpaceTargetCache.discoverManagedStores(home: cacheHome, exclusions: exclusions)
                 async let generatedCaches = GeneratedCacheCandidate.discover(home: cacheHome, excludedFolders: exclusions)
                 async let startupCapacity = StartupCapacity.measure()
-                async let projectPlan = quickPlanner(split ? others : roots, exclusions, cacheHome)
+                // The retired root must finish its open-file checks before du walks it.
+                // Only separate a disjoint root so overlap validation stays intact.
+                let projectRoots = split ? others : roots
+                let retiredRoot = FleetManagedCheckout.registry(home: cacheHome).appendingPathComponent("retired")
+                let retiredRoots = projectRoots.filter { $0.path == retiredRoot.path }
+                let unrelated = projectRoots.filter { $0.path != retiredRoot.path }
+                let separate = retiredRoots.count == 1 && !unrelated.isEmpty &&
+                    !FolderExclusions(paths: unrelated.map(\.path)).blocksCleanup(retiredRoot)
+                async let retiredPlan = separate ? quickPlanner(retiredRoots, exclusions, cacheHome) : DeveloperCleanupReview(scopes: [], items: [])
+                async let projectPlan = quickPlanner(separate ? unrelated : projectRoots, exclusions, cacheHome)
                 async let npmPlan = split ? quickPlanner(npmRoots, exclusions, cacheHome) : DeveloperCleanupReview(scopes: [], items: [])
                 async let inventory = FleetManagedCheckout.idleRetired(home: cacheHome, roots: roots, exclusions: exclusions)
                 var data = stat()
@@ -1496,8 +1508,8 @@ struct FileTypeStats: Sendable {
                 }
                 expanded = expanded.addingGenerated(generated)
                 if !generated.isEmpty { await showInitialCleanupReview(expanded, runID: runID) }
-                // Measure only after the lease and activity probes finish. Retired
-                // trees are separate from project scans and can be reviewed first.
+                let retiredProjects = try await retiredPlan
+                if !separate && !retired.isEmpty { _ = try await projectPlan }
                 let reports = try await fleetReviews
                 try Task.checkCancellation()
                 let sized = try GitWorktreeManager.measure(retired)
@@ -1513,7 +1525,7 @@ struct FileTypeStats: Sendable {
                     await showInitialCleanupReview(expanded.addingWorktrees(verified), runID: runID)
                 }
                 let remaining = try await projectPlan
-                let projects = split ? DeveloperCleanupReview.projectScopes(npm.scopes + remaining.scopes) : remaining
+                let projects = split || separate ? DeveloperCleanupReview.projectScopes(npm.scopes + retiredProjects.scopes + remaining.scopes) : remaining
                 var measured = projects.reclaimable(on: device, caches: allCaches, exclusions: exclusions).addingGenerated(generated)
                 measured.projectsMeasured = true
                 measured.managedInventory = sized

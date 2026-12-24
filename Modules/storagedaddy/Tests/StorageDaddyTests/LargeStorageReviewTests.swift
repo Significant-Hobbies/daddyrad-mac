@@ -215,7 +215,11 @@ struct LargeStorageReviewTests {
         var inventory = LargeStorageEntry.Inventory(entries: [first])
         let row = try #require(CleanupRow.ranked(plan: nil, outcome: nil, entries: [first]).first)
         #expect(row.action(unchecked: []) == .trash)
-        inventory.omitCleanedLocations(Set(try #require(first.trashBatch).paths))
+        let members = try #require(first.trashBatch).paths
+        var nested = inventory
+        nested.omitCleanedLocations([try #require(members.first) + "/artifact"])
+        #expect(nested.entries.isEmpty)
+        inventory.omitCleanedLocations(Set(members))
         #expect(inventory.entries.isEmpty)
         let remaining = try #require(await LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
             exclusions: [newest.appendingPathComponent("artifact").path], minimumBytes: 1).first)
