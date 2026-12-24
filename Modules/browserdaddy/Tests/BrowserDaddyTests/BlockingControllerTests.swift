@@ -328,6 +328,30 @@ final class BlockingControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testConcurrentRemovalDoesNotBecomeLocalOnRejectedSync() async throws {
+        let file = try rulesFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let baseline = try CommittedBlockingRules(catalog: Self.catalog)
+        let original = BlockingFilterState(enabled: true, payload: try baseline.providerPayload().data)
+        let preferences = MemoryBlockingPreferences(state: original)
+        let controller = BlockingController(rulesURL: file, preview: false, preferences: preferences,
+            extensionAvailable: true, extensionActivation: { $0() })
+        try await waitUntil { controller.ready && !controller.busy }
+        let removed = BlockingHostname("temporary.test")!
+        let native = try baseline.addingSite(removed)
+        preferences.state = BlockingFilterState(enabled: true, payload: try native.providerPayload().data)
+        preferences.beforeApply = { [weak preferences] in preferences?.state = original }
+        XCTAssertTrue(controller.addSite("keep.test"))
+        try await waitUntil { !controller.busy && controller.error.contains("not updated") }
+        XCTAssertFalse(try BlockingConfiguration.load(from: file).sites.contains(removed))
+        preferences.beforeApply = nil
+        controller.sync()
+        try await waitUntil { controller.nativeRulesMatch && !controller.busy }
+        XCTAssertFalse(controller.configuration.sites.contains(removed))
+        XCTAssertTrue(controller.configuration.sites.contains(BlockingHostname("keep.test")!))
+    }
+
+    @MainActor
     func testStaleV3RecoveryPreservesAllSchedulesAndExtrasWithVerifiedFloor() async throws {
         for enabled in [false, true] {
             let file = try rulesFile()
@@ -339,7 +363,10 @@ final class BlockingControllerTests: XCTestCase {
             local.sites = [BlockingHostname("local-extra.test")!]
             local.scheduledSites = [localSchedule]
             try local.save(to: file)
-            var native = try CommittedBlockingRules(catalog: Self.catalog).configuration
+            let extra = BlockingHostname("native-extra.test")!
+            var native = try CommittedBlockingRules(catalog: Self.catalog).addingScheduledSite(xSchedule).addingSite(extra)
+                .settingPause(.schedule(xSchedule), until: .distantFuture)
+                .settingPause(.site(extra), until: .distantFuture).configuration
             native.scheduledSites = [xSchedule, twitterSchedule]
             native.sites = [BlockingHostname("native-extra.test")!]
             native.lists[.gambling] = [BlockingHostname("inline-extra.test")!]
@@ -348,7 +375,7 @@ final class BlockingControllerTests: XCTestCase {
             XCTAssertThrowsError(try BlockingConfiguration.decodeProvider(raw, catalog: Self.catalog))
             let preferences = MemoryBlockingPreferences(state: BlockingFilterState(enabled: enabled, payload: raw))
             let controller = BlockingController(rulesURL: file, preview: false, preferences: preferences,
-                extensionAvailable: true, extensionActivation: { $0() })
+                extensionAvailable: true, pauseSupport: { true }, extensionActivation: { $0() })
             try await waitUntil { !controller.busy && (enabled ? controller.status.contains("runtime unverified") : controller.ready) }
             XCTAssertTrue(controller.ready)
             XCTAssertEqual(controller.configuration.scheduledSites, [localSchedule, xSchedule, twitterSchedule])
@@ -362,6 +389,8 @@ final class BlockingControllerTests: XCTestCase {
             if !enabled { controller.enable() }
             try await waitUntil { preferences.applyCount == 1 && !controller.busy }
             let applied = try BlockingConfiguration.decodeProvider(XCTUnwrap(preferences.state.payload), catalog: Self.catalog)
+            XCTAssertEqual(applied.pauseEnd(for: .schedule(xSchedule)), .distantFuture)
+            XCTAssertEqual(applied.pauseEnd(for: .site(extra)), .distantFuture)
             XCTAssertEqual(applied, controller.configuration)
             for _ in 0..<3 { controller.refresh(); await Task.yield() }
             try await waitUntil { !controller.busy }
@@ -1146,6 +1175,7 @@ private final class MemoryBlockingPreferences: BlockingPreferences {
     func apply(_ payload: CommittedBlockingPayload, expected: BlockingFilterState, afterActivation: Bool) async throws {
         activationFlags.append(afterActivation)
         beforeApply?()
+        guard state.matchesSnapshot(expected) else { throw CocoaError(.fileWriteUnknown) }
         applyCount += 1
         if let applyFailure { throw applyFailure }
         state = BlockingFilterState(enabled: true, payload: payload.data)

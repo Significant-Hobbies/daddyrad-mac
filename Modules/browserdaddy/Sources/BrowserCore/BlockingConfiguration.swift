@@ -173,7 +173,10 @@ public struct BlockingConfiguration: Codable, Sendable, Equatable {
         var result = Self()
         result.sites = value.sites
         result.scheduledSites = value.scheduledSites
-        var incomplete = value.incomplete
+        // Only carry pauses for recovered explicit rules. A damaged list
+        // reference is never authority to disable a bundled category.
+        result.pauses = value.pauses.filter { result.contains($0.key) }
+        var incomplete = value.incomplete || result.pauses.count != value.pauses.count
         for category in value.categories {
             guard let source = value.sources[category]?.value else { incomplete = true; continue }
             switch source {
@@ -590,7 +593,8 @@ private struct BlockingProviderRecoveryConfiguration: Decodable {
     let incomplete: Bool
     let scheduledSites: Set<ScheduledSiteBlock>
 
-    private enum CodingKeys: String, CodingKey { case version, sites, categories, sources, scheduledSites }
+    let pauses: [BlockingRule: Date]
+    private enum CodingKeys: String, CodingKey { case version, sites, categories, sources, scheduledSites, pauses }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -604,6 +608,7 @@ private struct BlockingProviderRecoveryConfiguration: Decodable {
             throw CocoaError(.fileReadCorruptFile)
         }
         scheduledSites = Set(schedules)
+        pauses = try values.decodeIfPresent([BlockingRule: Date].self, forKey: .pauses) ?? [:]
         let sites = try? values.decode(RecoverableBlockingValues<BlockingHostname>.self, forKey: .sites)
         let categories = try? values.decode(RecoverableBlockingValues<BlockingCategory>.self, forKey: .categories)
         self.sites = sites?.values ?? []

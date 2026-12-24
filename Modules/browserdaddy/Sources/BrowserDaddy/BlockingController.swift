@@ -476,7 +476,10 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                 let value = try await Task.detached(priority: .userInitiated) {
                     let (previous, warning, incomplete) = try state.maintenanceRules(catalog: Self.bundledListCatalog)
                     let merged = try previous.map { try committed.preserving($0) } ?? committed
-                    let value = try change(merged)
+                    // Validate the combined size, but keep new native-only
+                    // imports staged until the snapshot-checked write succeeds.
+                    let combined = try change(merged)
+                    let value = try state.enabled && merged != committed ? change(committed) : combined
                     let payload = try value.providerPayload()
                     if !warning.isEmpty { try state.preserveNativeRecovery(beside: rulesURL, incomplete: incomplete) }
                     let note = try BlockingFilterState.incompleteRecoveryNote(beside: rulesURL)
@@ -553,14 +556,24 @@ final class BlockingController: NSObject, ObservableObject, OSSystemExtensionReq
                     let payload = try value.providerPayload()
                     if !warning.isEmpty { try state.preserveNativeRecovery(beside: rulesURL, incomplete: incomplete) }
                     let note = try BlockingFilterState.incompleteRecoveryNote(beside: rulesURL)
-                    try value.save(to: rulesURL)
+                    if value != committed { _ = try value.configuration.localData() }
                     return (value, payload, warning, note)
                 }.value
+                if !value.2.isEmpty { nativeRepairWarning = value.2 }
+                try await preferences.apply(value.1, expected: state, afterActivation: afterActivation)
+                if value.0 != committed {
+                    do {
+                        try await Task.detached(priority: .userInitiated) { try value.0.save(to: rulesURL) }.value
+                    } catch {
+                        ruleDelivery = .failed
+                        self.error = "macOS received the rules, but the local copy could not be updated. \(error.localizedDescription)"
+                        finish(nil)
+                        return
+                    }
+                }
                 self.committed = value.0
                 payload = value.1
                 configuration = value.0.configuration
-                if !value.2.isEmpty { nativeRepairWarning = value.2 }
-                try await preferences.apply(value.1, expected: state, afterActivation: afterActivation)
                 if !value.3.isEmpty { nativeRecoveryNote = value.3 }
                 else if !nativeRepairWarning.isEmpty { nativeRecoveryNote = "Protected rules were applied. " + nativeRepairWarning }
                 nativeRepairWarning = ""
