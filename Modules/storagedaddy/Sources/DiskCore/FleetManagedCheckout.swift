@@ -45,7 +45,7 @@ public enum FleetManagedCheckout {
         let unknownIgnored: [String]?
     }
 
-    static func registry(home: URL) -> URL {
+    package static func registry(home: URL) -> URL {
         home.appendingPathComponent("Library/Application Support/Fleet/Agent Workspaces.noindex")
     }
 
