@@ -212,6 +212,9 @@ struct LargeStorageReviewTests {
         #expect(first.url.resolvingSymlinksInPath() == build.resolvingSymlinksInPath())
         #expect(first.knownKind == .releaseBuild && first.ordinaryFile == nil && first.vm == nil)
         #expect(first.explanation.hasPrefix("2 previous builds"))
+        var inventory = LargeStorageEntry.Inventory(entries: [first])
+        inventory.omitCleanedLocations([newest.path])
+        #expect(inventory.entries.isEmpty)
         let remaining = try #require(await LargeStorageEntry.previousReleaseBuilds(in: scratch, onVolume: scratch,
             exclusions: [newest.appendingPathComponent("artifact").path], minimumBytes: 1).first)
         #expect(remaining.explanation.hasPrefix("1 previous build"))

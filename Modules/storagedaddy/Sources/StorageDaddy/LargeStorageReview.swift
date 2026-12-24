@@ -39,7 +39,9 @@ struct LargeStorageEntry: Identifiable, Sendable {
 
         mutating func omitCleanedLocations(_ paths: Set<String>) {
             let removed = FolderExclusions(paths: Array(paths), resolveAliases: false)
-            entries.removeAll { removed.contains($0.id) }
+            entries.removeAll { entry in
+                removed.contains(entry.id) || entry.trashBatch?.paths.contains(where: { removed.contains($0) }) == true
+            }
         }
     }
 
