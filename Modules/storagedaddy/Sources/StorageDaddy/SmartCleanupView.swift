@@ -1,10 +1,11 @@
 import SwiftUI
+import SaaSMakerUI
 
 func space(_ value: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
 }
 
-private extension CleanupSummary.Category {
+extension CleanupSummary.Category {
     var tint: Color {
         switch CleanupGroup(rawValue: id) {
         case .packages: .mint
@@ -34,7 +35,7 @@ private extension CleanupSummary.Category {
     @ObservedObject private var model: ExplorerModel
     @ObservedObject private var survey: DiskSurvey
     private let openFolder: () -> Void
-    @State private var tab = "Disk"
+    @State private var tab = "Overview"
     @State private var review: Review?
     @State private var added = false
     @State private var confirmedFolder: LargeStorageEntry?
@@ -60,24 +61,29 @@ private extension CleanupSummary.Category {
     }
 
     public var body: some View {
-        GeometryReader { bounds in content(compact: bounds.size.width < 620) }
+        GeometryReader { bounds in content(compact: bounds.size.width < 700) }
+            .environment(\.smPalette, Ember.palette)
+            .foregroundStyle(Ember.palette.foreground)
+            .background(Ember.canvas)
+            .tint(Ember.accent)
+            .environment(\.colorScheme, .dark)
     }
 
     private func content(compact: Bool) -> some View {
         let header = compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 16) {
             header {
-                Text("Smart Cleanup").font(.largeTitle.bold())
+                Text("Smart Cleanup").font(.system(size: 32, weight: .semibold)).tracking(-0.8)
                 if !compact { Spacer() }
                 HStack {
                 Picker("View", selection: $tab) {
-                    ForEach(["Disk", "Map", "Review", "Activity"], id: \.self) { Text($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 292)
+                    ForEach(["Overview", "Disk", "Map", "Review", "Activity"], id: \.self) { Text($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 350)
                 Button("Refresh", systemImage: "arrow.clockwise") { smart.scan(force: true); survey.load(model.currentExcludedFolders, force: true) }
                     .labelStyle(.iconOnly).disabled(!model.canStartDeveloperCleanup || smart.maintaining)
                 }
             }
-            capacity(compact: compact)
+            if tab != "Overview" { capacity(compact: compact) }
             if !smart.folders.paths.isEmpty {
                 HStack {
                     Label("\(smart.folders.paths.count) added to Cleanup", systemImage: "folder.badge.plus")
@@ -89,7 +95,10 @@ private extension CleanupSummary.Category {
             if let notice = smart.notice ?? model.developerCleanupError {
                 Text(notice).foregroundStyle(.secondary).lineLimit(2).help(notice)
             }
-            if tab == "Activity" { activity }
+            if tab == "Overview" {
+                overview(compact: compact)
+                footer
+            } else if tab == "Activity" { activity }
             else {
                 HStack {
                     Text(tab == "Review" ? "Cleanup candidates" : "Storage breakdown").font(.title3.bold())
@@ -183,6 +192,46 @@ private extension CleanupSummary.Category {
                 model.releaseCleanupReview()
                 show(nil)
             }.id(snapshot.id)
+        }
+    }
+
+    private func overview(compact: Bool) -> some View {
+        let total = survey.result?.total ?? summary.totalBytes
+        let free = survey.result?.free ?? summary.freeBytes
+        let selection = smart.quickSelection
+        let bytes = selection.reduce(Int64.zero) { $0 + $1.bytes }
+        let snapshot = smart.rowPlanID
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 16) {
+            layout {
+                if total > 0 {
+                    Text(space(free) + " free").fontWeight(.semibold) + Text(" of " + space(total)).foregroundColor(.secondary)
+                }
+                if !compact { Spacer() }
+                if summary.scanning {
+                    ProgressView().controlSize(.small)
+                    Text(model.culpritScanStage?.detail ?? "Checking storage…").lineLimit(1)
+                    Button("Stop checks") {
+                        if model.measuringCulprits { model.freezeCleanupReview() }
+                        model.cancelCulpritInventory()
+                    }.buttonStyle(.link)
+                } else if model.busy { Text(model.progress).lineLimit(1) }
+                else { Button("Detailed review", action: details).buttonStyle(.link) }
+            }
+            CleanupOverview(categories: summary.categories, cached: cached, scanning: summary.scanning,
+                            disabled: !model.canEditCleanupReview || smart.maintaining || smart.reviewing,
+                            eligible: ready, review: show) {
+                if bytes > 0 && !summary.scanning {
+                    HStack {
+                        Button("Clean now · " + space(bytes), role: .destructive) {
+                            smart.cleanNow(selection, snapshot: snapshot)
+                        }.buttonStyle(SMMacButtonStyle(.secondary))
+                            .disabled(!model.canEditCleanupReview || smart.maintaining || smart.reviewing)
+                        Text("Permanently deletes verified idle caches and builds.").font(.caption)
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
         }
     }
 

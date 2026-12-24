@@ -66,7 +66,7 @@ struct MacOverview: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Button(storage.cleanupCandidates.isEmpty ? "Find storage culprits" : "Review cleanup findings", systemImage: "magnifyingglass") {
                             sessions.nav.open(.storage, "smart-cleanup")
-                        }.buttonStyle(PrimaryActionStyle())
+                        }.buttonStyle(SMMacButtonStyle(.primary))
                     }.padding(.trailing, 54)
                         .overlay(alignment: .topTrailing) {
                             if let artwork = Self.artwork {
@@ -103,16 +103,6 @@ struct MacOverview: View {
     }
     private func format(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal) }
 }
-private struct PrimaryActionStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 13, weight: .semibold))
-            .padding(.horizontal, 13).padding(.vertical, 7)
-            .foregroundStyle(Color(white: 0.09))
-            .background(Workspace.agents.tint.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-    }
-}
-
 private struct CapacityStrip: View {
     let used: Double
 
@@ -124,7 +114,7 @@ private struct CapacityStrip: View {
                 let rect = CGRect(x: CGFloat(index) * step, y: 0, width: max(1, step - 2), height: size.height)
                 let filled = Double(index) < (used * Double(count)).rounded()
                 context.fill(Path(roundedRect: rect, cornerRadius: 1),
-                             with: .color(filled ? Color(red: 0.57, green: 0.66, blue: 0.98) : Color(white: 0.23)))
+                             with: .color(filled ? Ember.accent : Color(white: 0.23)))
             }
         }.frame(height: 10).accessibilityHidden(true)
     }
@@ -132,7 +122,7 @@ private struct CapacityStrip: View {
 
 extension View {
     func macPanel() -> some View {
-        background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 13))
-            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color(white: 0.22), lineWidth: 1) }
+        background(Ember.panel, in: RoundedRectangle(cornerRadius: 13))
+            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Ember.palette.border, lineWidth: 1) }
     }
 }

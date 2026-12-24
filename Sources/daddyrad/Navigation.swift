@@ -1,3 +1,4 @@
+import StorageWorkspaceKit
 import SwiftUI
 import SaaSMakerUI
 
@@ -18,8 +19,8 @@ enum Workspace: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
-        case .overview: Color(red: 0.97, green: 0.72, blue: 0.25)
-        case .storage: Color(red: 0.53, green: 0.70, blue: 0.98)
+        case .overview: Ember.accent
+        case .storage: Ember.accent
         case .performance: Color(red: 0.96, green: 0.56, blue: 0.48)
         case .network: Color(red: 0.36, green: 0.78, blue: 0.83)
         case .agents: Color(red: 0.42, green: 0.79, blue: 0.62)
@@ -116,12 +117,7 @@ struct WorkspaceSidebar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
     private static let mascot = Bundle.module.url(forResource: "FieldDoctor", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
-    private static let palette: SMPalette = {
-        var palette = SMPalette.ink.dark.brand(Color(red: 0.97, green: 0.72, blue: 0.25), foreground: .black)
-        palette.surface = Color(white: 0.14)
-        palette.mutedForeground = Color(white: 0.75)
-        return palette
-    }()
+    private static let palette = Ember.palette
     @State private var browsingTools = false
     @State private var hovered: String?
 
@@ -182,7 +178,7 @@ struct WorkspaceSidebar: View {
                     }.padding(20).frame(width: 540, height: 470)
                         .preferredColorScheme(.dark)
                 }
-        }.padding(.horizontal, 14).background(Color(white: 0.10))
+        }.padding(.horizontal, 14).background(Ember.sidebar)
             .environment(\.smPalette, Self.palette)
     }
 

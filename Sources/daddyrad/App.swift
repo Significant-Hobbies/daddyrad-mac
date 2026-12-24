@@ -1,3 +1,4 @@
+import SaaSMakerUI
 import AppKit
 import BrowserWorkspaceKit
 import ContextDaddy
@@ -325,14 +326,15 @@ struct Shell: View {
             WorkspaceSidebar(nav: nav)
                 .padding(.top, 28)
                 .frame(minWidth: 218, idealWidth: 248, maxWidth: 278, maxHeight: .infinity)
-                .background(Color(white: 0.10))
+                .background(Ember.sidebar)
             GeometryReader { bounds in
                 workspaceContent
                     .frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
                     .clipped()
             }
-            .background(Color(white: 0.08))
+            .background(Ember.canvas)
         }
+        .environment(\.smPalette, Ember.palette)
         .sheet(item: $explanation) { $0.sheet() }
         .background(WindowChrome())
         .ignoresSafeArea(.container, edges: .top)
@@ -388,7 +390,7 @@ private struct WindowChrome: NSViewRepresentable {
             if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor, editor.string.isEmpty {
                 window.makeFirstResponder(nil)
             }
-            window.backgroundColor = NSColor(white: 0.08, alpha: 1)
+            window.backgroundColor = NSColor(Ember.canvas)
             window.styleMask.insert(.fullSizeContentView)
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true

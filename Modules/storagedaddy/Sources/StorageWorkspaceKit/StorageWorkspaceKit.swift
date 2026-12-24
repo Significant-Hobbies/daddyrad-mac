@@ -7,3 +7,4 @@ public typealias StorageWorkspaceCandidate = StorageDaddy.StorageWorkspaceCandid
 
 public typealias CodexWorkspaceExplanation = StorageDaddy.CodexWorkspaceExplanation
 public typealias SmartCleanupView = StorageDaddy.SmartCleanupView
+public typealias Ember = StorageDaddy.Ember
