@@ -44,6 +44,12 @@ public enum PerformanceRoute: String, CaseIterable, Identifiable, Sendable {
         diagnosis.attach(to: live)
     }
 
+    /// Only a completion signal crosses the workspace boundary. No report or sample data.
+    public var onDiagnosisCompleted: (() -> Void)? {
+        get { diagnosis.onDiagnosisCompleted }
+        set { diagnosis.onDiagnosisCompleted = newValue }
+    }
+
     /// The host owns the notification delegate. Supply an opener for reviewed alert actions.
     public func start(openPerformance: @escaping () -> Void) {
         start { _ in openPerformance() }
