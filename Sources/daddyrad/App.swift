@@ -9,6 +9,10 @@ import SwiftUI
 
 @main enum Entry {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--diagnosis-usage"]) {
+            FileHandle.standardOutput.write(DiagnosisUsage().report())
+            return
+        }
         if CommandLine.arguments.dropFirst().elementsEqual(["--verify-site-blocking"]) {
             BrowserWorkspaceRuntime.runFilterCheck()
         }
@@ -51,6 +55,11 @@ import SwiftUI
     func start(opener: @escaping () -> Void) {
         guard !started else { return }
         started = true
+        if Bundle.main.bundleURL.pathExtension == "app", !CommandLine.arguments.contains("--preview-fixture") {
+            let usage = DiagnosisUsage()
+            usage.enable()
+            performance.onDiagnosisCompleted = { usage.record() }
+        }
         storage.start()
         context.startAllowanceMonitoring()
         performance.start { [weak self] route in

@@ -6,6 +6,7 @@ import PerformanceCore
 
 @MainActor
 final class DiagnosisViewModel: ObservableObject {
+    var onDiagnosisCompleted: (() -> Void)?
     var completionPreferences: UserDefaults = .standard
     enum CaptureLength: String, CaseIterable, Identifiable {
         case quick = "15 sec"
@@ -225,6 +226,13 @@ final class DiagnosisViewModel: ObservableObject {
 
     func accept(_ completed: DiagnosticReport) {
         report = completed
+        let capture = completed.capture
+        let start = capture.marker?.date ?? capture.startedAt
+        if !capture.isFixture, capture.processScope == nil,
+           let first = capture.samples.first(where: { $0.timestamp >= start }),
+           capture.samples.contains(where: { $0.timestamp > first.timestamp && $0.timestamp <= capture.endedAt }) {
+            onDiagnosisCompleted?()
+        }
         restoreFollowUp(completed)
         recentReports.insert(completed, at: 0)
         if recentReports.count > 10 { recentReports.removeLast(recentReports.count - 10) }

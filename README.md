@@ -19,6 +19,20 @@ account or device identifiers, logs, or workspace contents. The SDK uses a
 temporary in-memory session ID. Website traffic and native sessions are
 separate measurements.
 
+## Local diagnosis counts
+
+The packaged app keeps a daily count of completed interactive performance
+diagnoses in its own preferences. A run needs two distinct observations at
+or after its start or incident marker. Previews, CLI captures, failures and
+reviewing a saved report do not count. No report data or identifiers enter
+the counter. The counter sends no requests.
+
+Run the packaged executable with `--diagnosis-usage` to read the aggregate
+without starting a session. JSON includes the first enabled UTC date and
+positive counts for the current UTC date and the preceding 29 dates.
+A null first date means no measurement is available. Missing dates do not
+prove inactivity. Reports from earlier builds are never imported.
+
 ## Build and run
 
 On a Mac with macOS 15 or later and a Swift 6 toolchain, run the native tests. The four workspace packages live in the Modules directory.
