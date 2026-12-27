@@ -5,6 +5,29 @@ import XCTest
 
 @MainActor
 final class DiagnosisHistoryTests: XCTestCase {
+    func testCompletionSignalRequiresNewMeasuredReportAndNeverFiresOnReview() async throws {
+        let file = temporaryFile("diagnostic-history.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let model = DiagnosisViewModel(historyStore: DiagnosticHistoryStore(fileURL: file))
+        var completions = 0
+        model.onDiagnosisCompleted = { completions += 1 }
+        let fixture = DiagnosticFixtures.settledCapture()
+        let engine = DiagnosticEngine()
+        model.accept(engine.analyze(fixture))
+        model.accept(engine.analyze(DiagnosticCapture(startedAt: fixture.startedAt, endedAt: fixture.endedAt, samples: [])))
+        let marker = IncidentMarker(date: fixture.endedAt, symptom: "test", foreground: nil)
+        model.accept(engine.analyze(DiagnosticCapture(startedAt: fixture.startedAt, endedAt: fixture.endedAt,
+                                                     samples: fixture.samples, marker: marker)))
+        XCTAssertEqual(completions, 0)
+        let report = engine.analyze(DiagnosticCapture(startedAt: fixture.startedAt, endedAt: fixture.endedAt,
+                                                     samples: fixture.samples))
+        model.accept(report)
+        model.review(report)
+        model.clearReport()
+        await model.waitForHistoryPersistence()
+        XCTAssertEqual(completions, 1)
+    }
+
     func testEveryReportIsRetainedUpToTenAndReviewDoesNotRewriteHistory() async throws {
         let fixture = temporaryFile("diagnostic-history.json")
         defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
